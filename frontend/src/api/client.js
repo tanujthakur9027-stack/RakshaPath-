@@ -139,12 +139,12 @@ export const api = {
     }
   },
 
-  setOperatingMode: async (mode, reason = '') => {
-    return await apiFetch('/mode', {
+  setOperatingMode: async (mode, reason = '', regionId = 'prayagraj') => {
+    return await apiFetch(`/mode?region_id=${encodeURIComponent(regionId)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ mode, reason }),
-    });
+    }, 8000);
   },
 
   getModeComparison: async () => {
@@ -374,7 +374,10 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-    } catch {
+    } catch (err) {
+      if (err.status === 403 || err.status === 404 || err.status === 401) {
+        return { success: false, error: err.message, status: err.status };
+      }
       realtimeClient.publishLocalFallback('crew.location_updated', payload, payload.region_id);
       return { success: true, fallback: true, telemetry: payload };
     }

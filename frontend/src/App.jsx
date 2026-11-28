@@ -19,6 +19,7 @@ import NationalDashboardView from './components/NationalDashboardView';
 import OpsStatusView from './components/OpsStatusView';
 import { api } from './api/client';
 import { realtimeClient } from './api/realtimeClient';
+import { getDevicePosition } from './api/geolocation';
 import { CITY_PRESETS, NETWORK_NODES, VEHICLE_PROFILES } from './api/embeddedEngine';
 
 export default function App() {
@@ -86,6 +87,8 @@ export default function App() {
   const [isPitchOpen, setIsPitchOpen] = useState(false);
   const [isReportOpen, setIsReportOpen] = useState(false);
   const [vehicleLivePos, setVehicleLivePos] = useState(null);
+  const [userGpsCoords, setUserGpsCoords] = useState(null);
+  const [gpsBanner, setGpsBanner] = useState(null);
   const [selectedIncident, setSelectedIncident] = useState(null);
 
   // States & Districts derived from NETWORK_NODES
@@ -151,37 +154,42 @@ export default function App() {
     setMapCenter([nodeData.lon, nodeData.lat]);
   };
 
-  // GPS Geolocation
-  const handleGeolocate = () => {
-    if (!navigator.geolocation) {
-      alert('Geolocation is not supported by your browser.');
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const { latitude, longitude } = pos.coords;
-        setMapCenter([longitude, latitude]);
+  // GPS Geolocation (Resilient high-accuracy -> network fallback)
+  const handleGeolocate = async () => {
+    setGpsBanner({ ok: true, text: 'Acquiring live device GPS location...' });
+    try {
+      const { pos, mode } = await getDevicePosition();
+      const { latitude, longitude, accuracy } = pos.coords;
+      setUserGpsCoords([longitude, latitude]);
+      setMapCenter([longitude, latitude]);
 
-        // Find nearest node
-        let nearest = null;
-        let minDist = Infinity;
-        Object.entries(NETWORK_NODES).forEach(([id, n]) => {
-          const d = Math.hypot(n.lat - latitude, n.lon - longitude);
-          if (d < minDist) {
-            minDist = d;
-            nearest = { id, ...n };
-          }
-        });
-        if (nearest) {
-          setSelectedState(nearest.state);
-          setSelectedDistrict(nearest.district);
-          setOriginNodeId(nearest.id);
+      // Find nearest node
+      let nearest = null;
+      let minDist = Infinity;
+      Object.entries(NETWORK_NODES).forEach(([id, n]) => {
+        const d = Math.hypot(n.lat - latitude, n.lon - longitude);
+        if (d < minDist) {
+          minDist = d;
+          nearest = { id, ...n };
         }
-      },
-      (err) => {
-        alert('Could not determine your GPS location. Please check browser permissions.');
+      });
+      if (nearest) {
+        setSelectedState(nearest.state);
+        setSelectedDistrict(nearest.district);
+        setOriginNodeId(nearest.id);
       }
-    );
+      setGpsBanner({
+        ok: true,
+        text: `GPS Locked (${mode === 'network_fallback' ? 'Wi-Fi/Network' : 'High Accuracy'}): ${latitude.toFixed(5)}, ${longitude.toFixed(5)}${accuracy ? ` (±${Math.round(accuracy)}m)` : ''}`,
+      });
+      setTimeout(() => setGpsBanner(null), 6000);
+    } catch (err) {
+      setGpsBanner({
+        ok: false,
+        text: err.message || 'Could not determine your GPS location. Check browser/OS Location permissions.',
+      });
+      setTimeout(() => setGpsBanner(null), 7000);
+    }
   };
 
   // Hackathon Scenario Quick Launcher
@@ -381,6 +389,21 @@ export default function App() {
         operatingMode={operatingMode}
       />
 
+      {gpsBanner && (
+        <div
+          className={`px-4 py-1.5 text-xs font-semibold flex items-center justify-between border-b ${
+            gpsBanner.ok
+              ? 'bg-emerald-950/80 border-emerald-700 text-emerald-200'
+              : 'bg-rose-950/80 border-rose-700 text-rose-200'
+          }`}
+        >
+          <span>{gpsBanner.text}</span>
+          <button onClick={() => setGpsBanner(null)} className="text-[11px] underline opacity-80 hover:opacity-100">
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* 2. Multi-Page Router View */}
       {activeView === 'landing' && (
         <IntroLandingPage
@@ -523,6 +546,7 @@ export default function App() {
                   originName={originName}
                   destName={destName}
                   vehicleLivePos={vehicleLivePos}
+                  userGpsCoords={userGpsCoords}
                   vehicleProfile={VEHICLE_PROFILES[vehicleType]}
                 />
 

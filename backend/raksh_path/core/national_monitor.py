@@ -20,7 +20,7 @@ MAJOR_RIVER_BASINS: List[Dict[str, Any]] = [
         "basin_id": "ganga",
         "name": "Ganga Basin",
         "states": ["Uttarakhand", "Uttar Pradesh", "Bihar", "Jharkhand", "West Bengal", "Delhi"],
-        "regions": ["prayagraj", "patna", "delhi", "kolkata"],
+        "regions": ["prayagraj", "lucknow", "agra", "varanasi", "dehradun", "patna", "delhi", "kolkata"],
         "center": {"lat": 25.6, "lon": 83.0},
     },
     {

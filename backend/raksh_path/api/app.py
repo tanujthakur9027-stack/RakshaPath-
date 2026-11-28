@@ -264,8 +264,9 @@ def get_operating_mode():
 
 
 @app.post("/mode")
-def switch_operating_mode(
+async def switch_operating_mode(
     req: OperatingModeRequest,
+    region_id: str = Query("prayagraj"),
     user: Optional[Dict[str, Any]] = Depends(get_optional_user),
 ):
     if user and user.get("role") not in ("commander", "admin", "dispatcher"):
@@ -277,9 +278,20 @@ def switch_operating_mode(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
+    synced_sources = None
+    if req.mode in ("live", "hybrid"):
+        reg = region_manager.get_region(region_id)
+        center = reg.get("center", {"lat": 25.4358, "lon": 81.8463})
+        try:
+            om_w = await adapter_registry.adapters["open_meteo_weather"].fetch(region_id, center["lat"], center["lon"])
+            om_f = await adapter_registry.adapters["open_meteo_flood"].fetch(region_id, center["lat"], center["lon"])
+            synced_sources = [om_w.to_dict(), om_f.to_dict()]
+        except Exception:
+            synced_sources = None
+
     write_audit_log(actor_id=actor, actor_role=actor_role, action="mode.changed", details={"mode": req.mode, "reason": req.reason})
     ws_manager.broadcast_sync(event_type="mode.changed", payload=state)
-    return {"success": True, **state}
+    return {"success": True, **state, "live_sync": synced_sources}
 
 
 @app.get("/mode/comparison")

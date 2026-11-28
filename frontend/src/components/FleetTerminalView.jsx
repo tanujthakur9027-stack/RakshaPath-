@@ -23,6 +23,7 @@ import {
 import MapView from './MapView';
 import { VEHICLE_PROFILES } from '../api/embeddedEngine';
 import { api } from '../api/client';
+import { getDevicePosition, watchDevicePosition, getGeolocationPermissionState } from '../api/geolocation';
 
 export default function FleetTerminalView({
   currentCityId = 'prayagraj',
@@ -48,13 +49,14 @@ export default function FleetTerminalView({
   const [selectedUnitId, setSelectedUnitId] = useState('AMB-01');
   const [gpsEnabled, setGpsEnabled] = useState(false);
   const [gpsPermissionState, setGpsPermissionState] = useState('prompt');
+  const [gpsNotice, setGpsNotice] = useState(null);
   const [liveCoords, setLiveCoords] = useState(null);
   const [liveSpeedKph, setLiveSpeedKph] = useState(null);
   const [batteryPct, setBatteryPct] = useState(null);
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [crewStatus, setCrewStatus] = useState('en_route');
   const [routeSafetyAlert, setRouteSafetyAlert] = useState(null);
-  const watchIdRef = useRef(null);
+  const stopWatchRef = useRef(null);
 
   // Advanced Field Crew Report State (Module 5)
   const [hazardType, setHazardType] = useState('flooded_road');
@@ -97,19 +99,22 @@ export default function FleetTerminalView({
       }).catch(() => {});
     }
 
+    getGeolocationPermissionState().then((st) => setGpsPermissionState(st));
+
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
-      if (watchIdRef.current !== null && navigator.geolocation) {
-        navigator.geolocation.clearWatch(watchIdRef.current);
+      if (stopWatchRef.current) {
+        stopWatchRef.current();
+        stopWatchRef.current = null;
       }
     };
   }, []);
 
-  const transmitGPS = async (lat, lon, speedMps, accuracy, heading) => {
+  const transmitGPS = async (lat, lon, speedMps, accuracy, heading, mode = 'high_accuracy') => {
     const kph = speedMps != null && !Number.isNaN(speedMps) ? Math.round(speedMps * 3.6 * 10) / 10 : 0.0;
     const fixedAt = new Date().toISOString();
-    setLiveCoords({ lat, lon, accuracy, fixedAt });
+    setLiveCoords({ lat, lon, accuracy, fixedAt, mode });
     setLiveSpeedKph(kph);
     const res = await api.sendCrewGPS({
       unit_id: selectedUnitId,
@@ -123,66 +128,68 @@ export default function FleetTerminalView({
       connectivity: isOnline ? '4G/Online' : 'Offline',
       crew_status: crewStatus,
     });
+    if (res?.success === false && res?.error) {
+      setGpsNotice({ ok: false, text: `Backend rejected telemetry (${res.status}): ${res.error}` });
+    } else {
+      setGpsNotice({
+        ok: true,
+        text: `GPS lock (${mode === 'network_fallback' ? 'Wi-Fi/Network' : 'High Accuracy'}): ${lat.toFixed(5)}, ${lon.toFixed(5)} transmitted for ${selectedUnitId}`,
+      });
+    }
     if (res?.route_safety_alert) {
       setRouteSafetyAlert(res.route_safety_alert);
     }
   };
 
-  const requestSingleGPSFix = () => {
-    if (!navigator.geolocation) {
-      setGpsPermissionState('unsupported');
-      return;
+  const requestSingleGPSFix = async () => {
+    setGpsNotice({ ok: true, text: 'Acquiring browser GPS / location fix...' });
+    try {
+      const { pos, mode } = await getDevicePosition();
+      setGpsPermissionState('granted');
+      await transmitGPS(
+        pos.coords.latitude,
+        pos.coords.longitude,
+        pos.coords.speed,
+        pos.coords.accuracy,
+        pos.coords.heading,
+        mode
+      );
+    } catch (err) {
+      setGpsPermissionState(err.state || 'unavailable');
+      setGpsNotice({ ok: false, text: err.message || 'Could not acquire GPS fix.' });
     }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setGpsPermissionState('granted');
-        transmitGPS(
-          pos.coords.latitude,
-          pos.coords.longitude,
-          pos.coords.speed,
-          pos.coords.accuracy,
-          pos.coords.heading
-        );
-      },
-      () => {
-        setGpsPermissionState('denied');
-      },
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
-    );
   };
 
   const toggleLiveGPS = () => {
     if (gpsEnabled) {
-      if (watchIdRef.current !== null && navigator.geolocation) {
-        navigator.geolocation.clearWatch(watchIdRef.current);
-        watchIdRef.current = null;
+      if (stopWatchRef.current) {
+        stopWatchRef.current();
+        stopWatchRef.current = null;
       }
       setGpsEnabled(false);
-      return;
-    }
-
-    if (!navigator.geolocation) {
-      setGpsPermissionState('unsupported');
+      setGpsNotice({ ok: true, text: 'Live GPS streaming paused.' });
       return;
     }
 
     setGpsEnabled(true);
-    watchIdRef.current = navigator.geolocation.watchPosition(
-      (pos) => {
+    setGpsNotice({ ok: true, text: 'Starting continuous device GPS watch...' });
+    stopWatchRef.current = watchDevicePosition(
+      (pos, mode) => {
         setGpsPermissionState('granted');
         transmitGPS(
           pos.coords.latitude,
           pos.coords.longitude,
           pos.coords.speed,
           pos.coords.accuracy,
-          pos.coords.heading
+          pos.coords.heading,
+          mode
         );
       },
-      () => {
-        setGpsPermissionState('denied');
+      (err) => {
+        setGpsPermissionState(err.state || 'unavailable');
         setGpsEnabled(false);
-      },
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+        setGpsNotice({ ok: false, text: err.message || 'Live GPS tracking failed.' });
+      }
     );
   };
 
@@ -354,6 +361,19 @@ export default function FleetTerminalView({
             </button>
           </div>
         </div>
+
+        {/* GPS Status Notice Banner */}
+        {gpsNotice && (
+          <div
+            className={`px-4 py-2.5 rounded-2xl border text-xs font-semibold ${
+              gpsNotice.ok
+                ? 'bg-emerald-950/60 border-emerald-700 text-emerald-200'
+                : 'bg-rose-950/60 border-rose-700 text-rose-200'
+            }`}
+          >
+            {gpsNotice.text}
+          </div>
+        )}
 
         {/* Live Dispatch / Hungarian Route Update Banner */}
         {liveCrewDispatch && (

@@ -14,6 +14,7 @@ import {
   Plus,
 } from 'lucide-react';
 import { api } from '../api/client';
+import { getDevicePosition } from '../api/geolocation';
 
 const CONTACTS_STORAGE_KEY = 'rakshapath_emergency_contacts';
 
@@ -30,7 +31,8 @@ export default function CivilianSOSModal({
   const [phoneNumber, setPhoneNumber] = useState('');
   const [userConfirmed, setUserConfirmed] = useState(false);
   const [enableLiveShare, setEnableLiveShare] = useState(true);
-  const [gpsStatus, setGpsStatus] = useState('ready'); // 'ready' | 'granted' | 'denied'
+  const [gpsStatus, setGpsStatus] = useState('ready'); // 'ready' | 'granted' | 'denied' | 'unavailable'
+  const [gpsError, setGpsError] = useState('');
   const [coords, setCoords] = useState({ lat: userLocation?.[1] || 25.4358, lon: userLocation?.[0] || 81.8463 });
   const [contacts, setContacts] = useState(() => {
     try {
@@ -60,19 +62,16 @@ export default function CivilianSOSModal({
     { id: 'landslide', label: 'Landslide / Rockfall', icon: Mountain, color: 'text-emerald-400' },
   ];
 
-  const handleAcquireGPS = () => {
-    if (!navigator.geolocation) {
-      setGpsStatus('denied');
-      return;
+  const handleAcquireGPS = async () => {
+    setGpsError('');
+    try {
+      const { pos } = await getDevicePosition();
+      setCoords({ lat: pos.coords.latitude, lon: pos.coords.longitude });
+      setGpsStatus('granted');
+    } catch (err) {
+      setGpsStatus(err.state || 'denied');
+      setGpsError(err.message || 'Location unavailable');
     }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setCoords({ lat: pos.coords.latitude, lon: pos.coords.longitude });
-        setGpsStatus('granted');
-      },
-      () => setGpsStatus('denied'),
-      { enableHighAccuracy: true, timeout: 8000 }
-    );
   };
 
   const handleAddContact = () => {
@@ -197,6 +196,7 @@ export default function CivilianSOSModal({
                   <div className="font-mono text-[11px] text-slate-400">
                     {coords.lat.toFixed(5)}, {coords.lon.toFixed(5)}
                   </div>
+                  {gpsError && <div className="text-[10px] text-rose-400 mt-0.5">{gpsError}</div>}
                 </div>
                 <button
                   type="button"

@@ -33,6 +33,7 @@ export default function MapView({
   originName = 'Origin',
   destName = 'Destination',
   vehicleLivePos = null,
+  userGpsCoords = null,
   vehicleProfile
 }) {
   const mapContainer = useRef(null);
@@ -393,7 +394,18 @@ export default function MapView({
         .addTo(map.current);
       markersRef.current.endpoints.push(destMarker);
     }
-  }, [hospitals, fleet, incidents, selectedIncident, originCoords, destCoords]);
+
+    if (userGpsCoords) {
+      const elGps = document.createElement('div');
+      elGps.className = 'flex items-center justify-center w-8 h-8 rounded-full bg-sky-500 border-2 border-white text-white font-bold shadow-xl ring-4 ring-sky-400/40';
+      elGps.innerHTML = '📍';
+      const gpsMarker = new maplibregl.Marker({ element: elGps })
+        .setLngLat(userGpsCoords)
+        .setPopup(new maplibregl.Popup({ offset: 12, closeButton: false }).setHTML('<div style="background:#0f172a;color:#38bdf8;padding:6px 10px;border-radius:6px;font-size:11px;font-weight:700;">Your Live GPS Location</div>'))
+        .addTo(map.current);
+      markersRef.current.endpoints.push(gpsMarker);
+    }
+  }, [hospitals, fleet, incidents, selectedIncident, originCoords, destCoords, userGpsCoords]);
 
   // Fullscreen toggle
   const toggleFullscreen = () => {

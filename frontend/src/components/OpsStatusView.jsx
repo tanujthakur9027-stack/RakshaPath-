@@ -55,12 +55,18 @@ export default function OpsStatusView({
 
   const handleModeSwitch = async (mode) => {
     try {
-      await api.setOperatingMode(mode, `Switched from Ops Console`);
+      const res = await api.setOperatingMode(mode, `Switched from Ops Console`, regionId);
       onModeChanged(mode);
-      setStatusMsg(`Operating mode switched to ${mode.toUpperCase()}`);
-      loadAll();
+      setOps((prev) => (prev ? { ...prev, operating_mode: { ...(prev.operating_mode || {}), mode } } : prev));
+      setStatusMsg(
+        `Operating mode switched to ${mode.toUpperCase()}${
+          mode === 'live' ? ' — Synthetic scenarios hidden; live Open-Meteo & verified reports active.' : ''
+        }`
+      );
+      await loadAll();
+      return res;
     } catch (err) {
-      setStatusMsg(err.message || 'Mode switch failed (requires Commander/Dispatcher role)');
+      setStatusMsg(`Mode switch failed: ${err.message}`);
     }
   };
 
