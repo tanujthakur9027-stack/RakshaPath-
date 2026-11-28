@@ -34,13 +34,14 @@ export default function MapView({
   destName = 'Destination',
   vehicleLivePos = null,
   userGpsCoords = null,
-  vehicleProfile
+  vehicleProfile,
+  highlightAlternative = false,
 }) {
   const mapContainer = useRef(null);
   const map = useRef(null);
   const markersRef = useRef({ hospitals: [], fleet: [], incidents: [], endpoints: [], vehicleBeacon: null });
   const [activePopupInfo, setActivePopupInfo] = useState(null);
-  const [mapStyleMode, setMapStyleMode] = useState('tactical'); // 'tactical' | 'satellite'
+  const [mapStyleMode, setMapStyleMode] = useState('street'); // 'street' | 'satellite'
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   // 1. Initialize MapLibre
@@ -81,9 +82,9 @@ export default function MapView({
             minzoom: 0,
             maxzoom: 19,
             paint: {
-              'raster-brightness-max': 0.8,
-              'raster-contrast': 0.12,
-              'raster-saturation': -0.35,
+              'raster-brightness-max': 1.0,
+              'raster-contrast': 0.04,
+              'raster-saturation': -0.1,
             },
             layout: { visibility: 'visible' },
           },
@@ -91,13 +92,13 @@ export default function MapView({
       },
       center: regionCenter,
       zoom: 12.5,
-      pitch: 15,
+      pitch: 10,
     });
 
     map.current.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'bottom-right');
 
     map.current.on('load', () => {
-      // 1. Naive Direct Route (Red Dashed)
+      // 1. Alternative / Direct Naive Route (Subtle Slate Dashed)
       map.current.addSource('naive-route', {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: [] },
@@ -108,14 +109,14 @@ export default function MapView({
         source: 'naive-route',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
-          'line-width': 4.5,
-          'line-color': '#ef4444',
-          'line-dasharray': [3, 2],
-          'line-opacity': 0.85,
+          'line-width': 4,
+          'line-color': '#64748B',
+          'line-dasharray': [2.5, 2],
+          'line-opacity': 0.78,
         },
       });
 
-      // 2. Safe Corridor Glow (Emerald)
+      // 2. Recommended Safe Route Highlight (Primary Orange #F28C45 with Peach Glow)
       map.current.addSource('safe-corridor', {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: [] },
@@ -127,8 +128,8 @@ export default function MapView({
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
           'line-width': 12,
-          'line-color': '#10b981',
-          'line-opacity': 0.35,
+          'line-color': '#F6B17A',
+          'line-opacity': 0.45,
         },
       });
       map.current.addLayer({
@@ -138,8 +139,8 @@ export default function MapView({
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
           'line-width': 6,
-          'line-color': '#10b981',
-          'line-opacity': 0.95,
+          'line-color': '#F28C45',
+          'line-opacity': 0.98,
         },
       });
     });
@@ -152,7 +153,7 @@ export default function MapView({
     };
   }, []);
 
-  // 2. Toggle Map Base Layer (Tactical vs Satellite)
+  // 2. Toggle Map Base Layer (Street vs Satellite) + Alternative Route Emphasis
   useEffect(() => {
     if (!map.current) return;
     const isSat = mapStyleMode === 'satellite';
@@ -162,7 +163,12 @@ export default function MapView({
     if (map.current.getLayer('osm-tiles-layer')) {
       map.current.setLayoutProperty('osm-tiles-layer', 'visibility', isSat ? 'none' : 'visible');
     }
-  }, [mapStyleMode]);
+    if (map.current.getLayer('naive-route-line')) {
+      map.current.setPaintProperty('naive-route-line', 'line-color', highlightAlternative ? '#334155' : '#64748B');
+      map.current.setPaintProperty('naive-route-line', 'line-width', highlightAlternative ? 5.5 : 3.5);
+      map.current.setPaintProperty('naive-route-line', 'line-opacity', highlightAlternative ? 0.95 : 0.72);
+    }
+  }, [mapStyleMode, highlightAlternative]);
 
   // 3. Pan/FlyTo when regionCenter changes
   useEffect(() => {
@@ -419,33 +425,32 @@ export default function MapView({
   };
 
   return (
-    <div className="relative w-full h-full overflow-hidden bg-slate-950">
+    <div className="relative w-full h-full overflow-hidden bg-[#FFF9F5]">
       {/* Map Element */}
       <div ref={mapContainer} className="w-full h-full" />
 
-      {/* Top-Right GIS Layer & View Controls */}
-      <div className="absolute top-4 right-4 z-10 flex items-center gap-2 select-none">
-        {/* Layer Mode Toggle (Tactical Dark vs Satellite) */}
-        <div className="bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-xl p-1 flex items-center gap-1 shadow-xl">
+      {/* Top-Right Map Layer & View Controls */}
+      <div className="absolute top-3 right-3 z-10 flex items-center gap-2 select-none">
+        <div className="bg-white/95 backdrop-blur-md border border-[#F0E5DD] rounded-xl p-1 flex items-center gap-1 shadow-md">
           <button
-            onClick={() => setMapStyleMode('tactical')}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition ${
-              mapStyleMode === 'tactical'
-                ? 'bg-cyan-500 text-slate-950 font-bold shadow'
-                : 'text-slate-400 hover:text-white hover:bg-slate-800'
+            onClick={() => setMapStyleMode('street')}
+            className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition ${
+              mapStyleMode === 'street'
+                ? 'bg-[#F28C45] text-white shadow-sm'
+                : 'text-[#737373] hover:text-[#202124] hover:bg-[#FFF9F5]'
             }`}
-            title="Tactical Dark Map"
+            title="Street Map View"
           >
             <MapIcon className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Tactical</span>
+            <span className="hidden sm:inline">Map</span>
           </button>
 
           <button
             onClick={() => setMapStyleMode('satellite')}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition ${
+            className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition ${
               mapStyleMode === 'satellite'
-                ? 'bg-cyan-500 text-slate-950 font-bold shadow'
-                : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                ? 'bg-[#F28C45] text-white shadow-sm'
+                : 'text-[#737373] hover:text-[#202124] hover:bg-[#FFF9F5]'
             }`}
             title="Satellite Imagery Layer"
           >
@@ -457,32 +462,28 @@ export default function MapView({
         {/* Fullscreen Button */}
         <button
           onClick={toggleFullscreen}
-          className="p-2 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 hover:bg-slate-800 rounded-xl text-slate-300 hover:text-white shadow-xl transition"
+          className="p-2 bg-white/95 backdrop-blur-md border border-[#F0E5DD] hover:bg-[#FFF9F5] rounded-xl text-[#202124] shadow-md transition"
           title={isFullscreen ? 'Exit Fullscreen' : 'View Fullscreen Map'}
         >
           {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
         </button>
       </div>
 
-      {/* Map Legend Overlay */}
-      <div className="absolute bottom-4 left-4 z-10 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-xl p-2.5 shadow-xl text-white text-xs select-none">
-        <div className="font-bold text-[11px] uppercase tracking-wider text-slate-400 mb-1.5 flex items-center justify-between">
-          <span>Map Intelligence</span>
-          <span className="text-[10px] text-cyan-400 font-mono">LIVE GIS</span>
-        </div>
-        <div className="space-y-1">
+      {/* Compact Clean Map Legend */}
+      <div className="hidden sm:block absolute bottom-4 left-4 z-10 bg-white/95 backdrop-blur-md border border-[#F0E5DD] rounded-2xl p-3 shadow-md text-[#202124] text-xs select-none">
+        <div className="space-y-1.5">
           <div className="flex items-center gap-2">
-            <span className="w-4 h-1 bg-emerald-500 rounded-full inline-block shadow-sm"></span>
-            <span className="text-[11px] font-medium text-slate-200">AI Safe Corridor (Risk-Weighted A*)</span>
+            <span className="w-5 h-1.5 bg-[#F28C45] rounded-full inline-block" />
+            <span className="text-[11px] font-bold text-[#202124]">Recommended Safe Route</span>
           </div>
           <div className="flex items-center gap-2">
-            <span className="w-4 h-0.5 border-t-2 border-dashed border-rose-500 inline-block"></span>
-            <span className="text-[11px] font-medium text-slate-400">Naive Shortest Path (Hazard Risk)</span>
+            <span className="w-5 h-0.5 border-t-2 border-dashed border-slate-500 inline-block" />
+            <span className="text-[11px] font-medium text-[#737373]">Alternative / Direct Path</span>
           </div>
-          <div className="flex items-center gap-2 pt-1 border-t border-slate-800 text-[10px] text-slate-400">
-            <span>⚠️ Hazard Pin</span>
-            <span>🏥 Verified Bed Hub</span>
-            <span>🚑 Staged Unit</span>
+          <div className="flex items-center gap-2.5 pt-1 border-t border-[#F0E5DD] text-[10px] text-[#737373]">
+            <span>🟢 Start</span>
+            <span>🏁 Destination</span>
+            <span>⚠️ Hazard</span>
           </div>
         </div>
       </div>

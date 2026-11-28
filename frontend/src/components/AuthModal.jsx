@@ -1,16 +1,15 @@
 import React, { useState } from 'react';
-import { Shield, X } from 'lucide-react';
+import { ShieldCheck, X } from 'lucide-react';
 import { api } from '../api/client';
 
 export default function AuthModal({
   isOpen,
   onClose,
-  currentRole = 'NDRF Tactical Lead',
   onSelectRole,
   onAuthSuccess = () => {},
   onSelectView = () => {},
 }) {
-  const [activeTab, setActiveTab] = useState('commander'); // 'citizen' | 'field_crew' | 'dispatcher' | 'commander' | 'admin'
+  const [activeTab, setActiveTab] = useState('commander');
   const [userId, setUserId] = useState('NDRF-7701');
   const [displayName, setDisplayName] = useState('NDRF Tactical Lead');
   const [unitId, setUnitId] = useState('AMB-01');
@@ -19,11 +18,11 @@ export default function AuthModal({
   if (!isOpen) return null;
 
   const roleConfigs = [
-    { id: 'citizen', label: 'Citizen', defaultName: 'Civilian Evacuee', view: 'citizen', desc: 'Public safety, evacuation routes, shelters, and SOS.' },
-    { id: 'field_crew', label: 'Field Crew', defaultName: 'Rescue Crew AMB-01', view: 'crew', desc: 'Live GPS beacon, turn-by-turn navigation, and photo/voice reporting.' },
-    { id: 'dispatcher', label: 'Dispatcher', defaultName: 'EMS Dispatcher', view: 'officer', desc: 'Claim/lock incidents, verify crew reports, approve dispatch re-optimizations.' },
-    { id: 'commander', label: 'Commander', defaultName: 'NDRF Tactical Lead', view: 'officer', desc: 'Override incident locks, switch Simulation/Live modes, view National Dashboard.' },
-    { id: 'admin', label: 'Admin', defaultName: 'System Administrator', view: 'ops', desc: 'Full operational health, IoT sensor management, and security audit logs.' },
+    { id: 'citizen', label: 'Citizen', defaultName: 'Civilian Evacuee', view: 'home', desc: 'Safe routes, shelters, alerts & SOS.' },
+    { id: 'field_crew', label: 'Field Crew', defaultName: 'Rescue Crew AMB-01', view: 'crew', desc: 'Live GPS beacon, navigation & crew hazard reports.' },
+    { id: 'dispatcher', label: 'Dispatcher', defaultName: 'EMS Dispatcher', view: 'officer', desc: 'Incident queue, locks, verification & Hungarian dispatch.' },
+    { id: 'commander', label: 'Commander', defaultName: 'NDRF Tactical Lead', view: 'officer', desc: 'Command overrides, Live Mode & National Basins.' },
+    { id: 'admin', label: 'Admin', defaultName: 'System Administrator', view: 'ops', desc: 'Ops & Sensors, IoT health & audit logs.' },
   ];
 
   const activeCfg = roleConfigs.find((r) => r.id === activeTab) || roleConfigs[3];
@@ -48,26 +47,26 @@ export default function AuthModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
-      <div className="relative w-full max-w-lg bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl p-6 text-slate-100">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-sm">
+      <div className="relative w-full max-w-lg bg-white border border-[#F0E5DD] rounded-3xl shadow-2xl p-6 text-[#202124]">
         <button
           onClick={onClose}
-          className="absolute top-4 right-4 p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+          className="absolute top-4 right-4 p-1.5 rounded-full text-[#737373] hover:text-[#202124] hover:bg-[#FFF9F5]"
         >
           <X className="w-5 h-5" />
         </button>
 
         <div className="text-center mb-5">
-          <div className="inline-flex p-3 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 mb-2">
-            <Shield className="w-8 h-8" />
+          <div className="inline-flex p-3 rounded-2xl bg-[#FCE9DD] text-[#E87532] mb-2">
+            <ShieldCheck className="w-7 h-7" />
           </div>
-          <h2 className="text-xl font-bold text-white">RakshaPath 3.0 RBAC Portal</h2>
-          <p className="text-xs text-slate-400 mt-1">
-            Role-Based Authentication &amp; WebSocket Authorization
+          <h2 className="font-display text-xl font-extrabold text-[#202124]">Switch Account / Role</h2>
+          <p className="text-xs text-[#737373] mt-1">
+            Role-Based Access &amp; Backend JWT Authorization
           </p>
         </div>
 
-        <div className="grid grid-cols-5 gap-1 p-1 bg-slate-950 rounded-xl mb-4 text-[11px] font-semibold">
+        <div className="grid grid-cols-5 gap-1 p-1 bg-[#FFF9F5] border border-[#F0E5DD] rounded-2xl mb-4 text-[11px] font-bold">
           {roleConfigs.map((r) => (
             <button
               key={r.id}
@@ -76,10 +75,10 @@ export default function AuthModal({
                 setActiveTab(r.id);
                 setDisplayName(r.defaultName);
               }}
-              className={`py-2 px-1 rounded-lg transition ${
+              className={`py-2 px-1 rounded-xl transition ${
                 activeTab === r.id
-                  ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
-                  : 'text-slate-400 hover:text-white'
+                  ? 'bg-[#FCE9DD] text-[#E87532] shadow-sm'
+                  : 'text-[#737373] hover:text-[#202124]'
               }`}
             >
               {r.label}
@@ -87,40 +86,40 @@ export default function AuthModal({
           ))}
         </div>
 
-        <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 text-xs text-slate-300 mb-4">
-          <strong className="text-cyan-300">{activeCfg.label} Role:</strong> {activeCfg.desc}
+        <div className="p-3 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-xs text-[#737373] mb-4">
+          <strong className="text-[#E87532]">{activeCfg.label}:</strong> {activeCfg.desc}
         </div>
 
         <form onSubmit={handleSignIn} className="space-y-3 text-xs">
           <div>
-            <label className="text-slate-400 block mb-1">Operator / User ID</label>
+            <label className="text-[#202124] font-semibold block mb-1">Operator / User ID</label>
             <input
               type="text"
               required
               value={userId}
               onChange={(e) => setUserId(e.target.value)}
-              className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono"
+              className="w-full bg-[#FFF9F5] border border-[#F0E5DD] rounded-xl px-3.5 py-2.5 text-[#202124] font-mono outline-none focus:border-[#F28C45]"
             />
           </div>
 
           <div>
-            <label className="text-slate-400 block mb-1">Display Name / Callsign</label>
+            <label className="text-[#202124] font-semibold block mb-1">Display Name / Callsign</label>
             <input
               type="text"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white"
+              className="w-full bg-[#FFF9F5] border border-[#F0E5DD] rounded-xl px-3.5 py-2.5 text-[#202124] outline-none focus:border-[#F28C45]"
             />
           </div>
 
           {activeTab === 'field_crew' && (
             <div>
-              <label className="text-slate-400 block mb-1">Assigned Vehicle Unit ID</label>
+              <label className="text-[#202124] font-semibold block mb-1">Assigned Vehicle Unit ID</label>
               <input
                 type="text"
                 value={unitId}
                 onChange={(e) => setUnitId(e.target.value)}
-                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono"
+                className="w-full bg-[#FFF9F5] border border-[#F0E5DD] rounded-xl px-3.5 py-2.5 text-[#202124] font-mono outline-none focus:border-[#F28C45]"
               />
             </div>
           )}
@@ -128,9 +127,9 @@ export default function AuthModal({
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-2.5 mt-2 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-bold rounded-xl shadow-lg transition"
+            className="w-full py-3 mt-2 raksha-btn-primary font-bold rounded-2xl text-xs"
           >
-            {loading ? 'Issuing JWT Session...' : `Authenticate as ${activeCfg.label}`}
+            {loading ? 'Updating Session...' : `Switch to ${activeCfg.label}`}
           </button>
         </form>
       </div>

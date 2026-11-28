@@ -529,30 +529,65 @@ export const api = {
     return calculateHazardRisk(waterDepth, damage, debris, vehicleType);
   },
 
-  computeRoute: async (source, target, vehicle, waterDepth, damage, debris, incidents, regionId = 'prayagraj', disasterType = 'flood') => {
+  computeRoute: async (
+    source,
+    target,
+    vehicle,
+    waterDepth,
+    damage,
+    debris,
+    incidents,
+    regionId = 'prayagraj',
+    disasterType = 'flood',
+    options = {}
+  ) => {
     const origNode = NETWORK_NODES[source];
     const destNode = NETWORK_NODES[target];
-    if (origNode && destNode) {
+    const customOrigin = options?.originCoords; // [lon, lat]
+    const customDest = options?.destCoords; // [lon, lat]
+    const originLat = customOrigin ? customOrigin[1] : origNode?.lat;
+    const originLon = customOrigin ? customOrigin[0] : origNode?.lon;
+    const destLat = customDest ? customDest[1] : destNode?.lat;
+    const destLon = customDest ? customDest[0] : destNode?.lon;
+
+    // Map citizen modes ('walking', 'car') onto supported backend road-clearance class while tuning speed accurately
+    const backendVehicle =
+      vehicle === 'walking' || vehicle === 'car' ? 'ambulance' : vehicle;
+
+    if (originLat != null && originLon != null && destLat != null && destLon != null) {
       try {
         const res = await apiFetch('/api/route', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             region_id: regionId,
-            origin_lat: origNode.lat,
-            origin_lon: origNode.lon,
-            dest_lat: destNode.lat,
-            dest_lon: destNode.lon,
-            vehicle_type: vehicle,
+            origin_lat: originLat,
+            origin_lon: originLon,
+            dest_lat: destLat,
+            dest_lon: destLon,
+            vehicle_type: backendVehicle,
             disaster_type: disasterType,
+            severity: options?.severity || 3,
             water_depth_cm: waterDepth,
             damage_level: damage,
             debris_level: debris,
           }),
         }, 4500);
-        if (res?.safe_corridor) return res;
+        if (res?.safe_corridor) {
+          if (vehicle === 'walking' && res.safe_corridor.total_distance_km) {
+            const walkMins = Math.max(2, Math.round((res.safe_corridor.total_distance_km / 4.8) * 60));
+            return {
+              ...res,
+              safe_corridor: {
+                ...res.safe_corridor,
+                estimated_transit_time_min: walkMins,
+              },
+            };
+          }
+          return res;
+        }
       } catch {
-        // fall through to embedded edge fallback when backend is offline
+        // fall through to embedded edge fallback when backend is offline or origin is outside road graph
       }
     }
     const fallback = computeUnifiedRoute(source, target, vehicle, waterDepth, damage, debris, incidents || dynamicIncidents);

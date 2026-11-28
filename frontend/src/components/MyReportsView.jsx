@@ -1,0 +1,367 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  Camera,
+  Mic,
+  Square,
+  MapPin,
+  Crosshair,
+  Send,
+  CheckCircle2,
+  Clock,
+  XCircle,
+  AlertTriangle,
+  CloudOff,
+  RefreshCw,
+} from 'lucide-react';
+import { api } from '../api/client';
+import { getDevicePosition } from '../api/geolocation';
+
+/**
+ * Citizen & Field Report Center (#/reports)
+ * Clean ride-app styled interface preserving photo upload, voice note, GPS lock,
+ * offline queue synchronization, and backend verification status badges.
+ */
+export default function MyReportsView({
+  currentCityId = 'lucknow',
+  selectedState = 'Uttar Pradesh',
+  selectedDistrict = 'Lucknow',
+  disasterType = 'flood',
+  incidents = [],
+  mapCenter = [80.9462, 26.8467],
+  onRefreshIncidents = () => {},
+}) {
+  const [hazardType, setHazardType] = useState('flooded_road');
+  const [waterDepthCm, setWaterDepthCm] = useState(40);
+  const [severity, setSeverity] = useState(3);
+  const [notes, setNotes] = useState('');
+  const [coords, setCoords] = useState(null);
+  const [gpsMsg, setGpsMsg] = useState('');
+  const [photoFile, setPhotoFile] = useState(null);
+  const [voiceBlob, setVoiceBlob] = useState(null);
+  const [isRecording, setIsRecording] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [feedback, setFeedback] = useState(null);
+  const [reports, setReports] = useState([]);
+  const [offlineCount, setOfflineCount] = useState(() => api.getOfflineFieldReports().length);
+  const recorderRef = useRef(null);
+
+  const loadReports = async () => {
+    try {
+      const list = await api.getFieldReports(currentCityId);
+      setReports(Array.isArray(list) ? list : []);
+    } catch {
+      setReports([]);
+    }
+  };
+
+  useEffect(() => {
+    loadReports();
+  }, [currentCityId]);
+
+  const handleLockGps = async () => {
+    setGpsMsg('Acquiring GPS fix...');
+    try {
+      const { pos, mode } = await getDevicePosition();
+      setCoords({ lat: pos.coords.latitude, lon: pos.coords.longitude });
+      setGpsMsg(
+        `GPS locked (${mode === 'network_fallback' ? 'Network' : 'High Accuracy'}): ${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`
+      );
+    } catch (err) {
+      setGpsMsg(err.message || 'Location unavailable — using selected city area.');
+    }
+  };
+
+  const toggleVoice = async () => {
+    if (isRecording && recorderRef.current) {
+      recorderRef.current.stop();
+      setIsRecording(false);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const rec = new MediaRecorder(stream);
+      const chunks = [];
+      rec.ondataavailable = (e) => chunks.push(e.data);
+      rec.onstop = () => {
+        setVoiceBlob(new Blob(chunks, { type: 'audio/webm' }));
+        stream.getTracks().forEach((t) => t.stop());
+      };
+      recorderRef.current = rec;
+      rec.start();
+      setIsRecording(true);
+    } catch {
+      setFeedback({ ok: false, text: 'Microphone permission denied or unavailable.' });
+    }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setSubmitting(true);
+    setFeedback(null);
+    const lat = coords?.lat ?? mapCenter[1];
+    const lon = coords?.lon ?? mapCenter[0];
+    try {
+      const fd = new FormData();
+      fd.append('region_id', currentCityId);
+      fd.append('hazard_type', hazardType);
+      fd.append('water_depth_cm', String(waterDepthCm));
+      fd.append('vehicle_accessibility', severity >= 4 ? 'impassable' : 'passable_with_caution');
+      fd.append('severity', String(severity));
+      fd.append('lat', String(lat));
+      fd.append('lon', String(lon));
+      fd.append('notes', notes || `${hazardType.replace('_', ' ')} reported in ${selectedDistrict}, ${selectedState}`);
+      if (photoFile) fd.append('photo', photoFile);
+      if (voiceBlob) fd.append('voice_note', voiceBlob, 'report-voice.webm');
+
+      const res = await api.submitFieldReport(fd);
+      if (res.offline_queued) {
+        setOfflineCount(api.getOfflineFieldReports().length);
+        setFeedback({ ok: true, text: 'Saved offline — will automatically sync once connected.' });
+      } else {
+        setFeedback({
+          ok: true,
+          text: `Report submitted (${res.report?.id || 'saved'}). Status: ${res.report?.verification_status || 'pending verification'}.`,
+        });
+      }
+      setNotes('');
+      setPhotoFile(null);
+      setVoiceBlob(null);
+      await Promise.all([loadReports(), onRefreshIncidents()]);
+    } catch (err) {
+      setFeedback({ ok: false, text: err.message || 'Could not submit report.' });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSyncOffline = async () => {
+    const res = await api.syncOfflineFieldReports();
+    setOfflineCount(res.remaining);
+    setFeedback({ ok: true, text: `Synced ${res.synced} queued offline report(s).` });
+    await Promise.all([loadReports(), onRefreshIncidents()]);
+  };
+
+  return (
+    <div className="flex-1 overflow-y-auto bg-[#FFF9F5] pb-24 md:pb-12">
+      <div className="raksha-peach-banner px-4 sm:px-6 py-6 border-b border-[#F0E5DD]">
+        <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="font-display text-2xl font-extrabold text-[#202124]">My Road &amp; Hazard Reports</h1>
+            <p className="text-sm text-[#737373] mt-0.5">
+              Report flooded roads, blockages or debris in {selectedDistrict}. Verified reports update safe routes.
+            </p>
+          </div>
+          {offlineCount > 0 && (
+            <button
+              type="button"
+              onClick={handleSyncOffline}
+              className="px-3.5 py-2 rounded-xl bg-white border border-[#F6B17A] text-[#E87532] text-xs font-bold flex items-center gap-1.5 shadow-sm"
+            >
+              <CloudOff className="w-4 h-4" />
+              <span>Sync {offlineCount} Offline</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Submit Hazard Form */}
+        <form onSubmit={handleSubmit} className="lg:col-span-6 raksha-card p-5 space-y-4">
+          <h2 className="font-display text-base font-extrabold text-[#202124]">Submit a New Hazard Report</h2>
+
+          {feedback && (
+            <div
+              className={`p-3 rounded-2xl text-xs font-semibold flex items-center gap-2 border ${
+                feedback.ok
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-red-50 border-red-200 text-red-700'
+              }`}
+            >
+              {feedback.ok ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertTriangle className="w-4 h-4 shrink-0" />}
+              <span>{feedback.text}</span>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-bold text-[#202124] mb-1.5">What did you observe?</label>
+            <select
+              value={hazardType}
+              onChange={(e) => setHazardType(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-sm text-[#202124] outline-none focus:border-[#F28C45]"
+            >
+              <option value="flooded_road">Flooded Road</option>
+              <option value="roadblock">Blocked Road / Collapse</option>
+              <option value="debris">Fallen Tree / Debris</option>
+              <option value="waterlogging">Urban Waterlogging</option>
+              <option value={disasterType || 'flood'}>Other ({disasterType})</option>
+            </select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-[#202124] mb-1.5">Water Depth (cm)</label>
+              <input
+                type="number"
+                min="0"
+                max="300"
+                value={waterDepthCm}
+                onChange={(e) => setWaterDepthCm(Number(e.target.value))}
+                className="w-full px-3.5 py-2.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-sm text-[#202124] outline-none focus:border-[#F28C45]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#202124] mb-1.5">Severity (1–5)</label>
+              <select
+                value={severity}
+                onChange={(e) => setSeverity(Number(e.target.value))}
+                className="w-full px-3.5 py-2.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-sm text-[#202124] outline-none focus:border-[#F28C45]"
+              >
+                <option value={1}>1 - Minor</option>
+                <option value={2}>2 - Caution</option>
+                <option value={3}>3 - Moderate</option>
+                <option value={4}>4 - High Risk</option>
+                <option value={5}>5 - Critical Blocked</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-xs font-bold text-[#202124]">Location Coordinates</label>
+              <button
+                type="button"
+                onClick={handleLockGps}
+                className="text-xs font-bold text-[#E87532] flex items-center gap-1 hover:underline"
+              >
+                <Crosshair className="w-3.5 h-3.5" />
+                <span>Attach My GPS</span>
+              </button>
+            </div>
+            <div className="px-3.5 py-2.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-xs text-[#737373] flex items-center gap-2">
+              <MapPin className="w-4 h-4 text-[#F28C45] shrink-0" />
+              <span className="truncate">
+                {gpsMsg ||
+                  (coords
+                    ? `${coords.lat.toFixed(5)}, ${coords.lon.toFixed(5)}`
+                    : `Area center (${mapCenter[1].toFixed(4)}, ${mapCenter[0].toFixed(4)})`)}
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <label className="cursor-pointer flex items-center justify-center gap-2 px-3 py-2.5 rounded-2xl bg-[#FFF9F5] hover:bg-[#FCE9DD]/60 border border-[#F0E5DD] text-xs font-bold text-[#202124] transition">
+              <Camera className="w-4 h-4 text-[#F28C45]" />
+              <span className="truncate">{photoFile ? photoFile.name : 'Add Photo'}</span>
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => setPhotoFile(e.target.files?.[0] || null)}
+              />
+            </label>
+
+            <button
+              type="button"
+              onClick={toggleVoice}
+              className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-2xl border text-xs font-bold transition ${
+                isRecording
+                  ? 'bg-red-50 border-red-300 text-red-700'
+                  : 'bg-[#FFF9F5] hover:bg-[#FCE9DD]/60 border-[#F0E5DD] text-[#202124]'
+              }`}
+            >
+              {isRecording ? <Square className="w-4 h-4" /> : <Mic className="w-4 h-4 text-[#F28C45]" />}
+              <span>{isRecording ? 'Stop Voice' : voiceBlob ? 'Voice Attached' : 'Voice Note'}</span>
+            </button>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-[#202124] mb-1.5">Notes</label>
+            <textarea
+              rows={3}
+              placeholder="Describe blocked road name, nearby bridge or water level..."
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-sm text-[#202124] outline-none focus:border-[#F28C45]"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full py-3.5 rounded-2xl raksha-btn-primary font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-60"
+          >
+            <Send className="w-4 h-4" />
+            <span>{submitting ? 'Submitting Report...' : 'Submit Hazard Report'}</span>
+          </button>
+        </form>
+
+        {/* Submitted Reports & Recent Incidents */}
+        <div className="lg:col-span-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-base font-extrabold text-[#202124]">
+              Recent Community &amp; Field Reports
+            </h2>
+            <button
+              type="button"
+              onClick={loadReports}
+              className="text-xs font-bold text-[#E87532] flex items-center gap-1 hover:underline"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Refresh</span>
+            </button>
+          </div>
+
+          {reports.length === 0 && incidents.length === 0 ? (
+            <div className="raksha-card p-6 text-center text-xs text-[#737373]">
+              No road hazard reports recorded for {selectedDistrict} yet.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {reports.map((r) => (
+                <div key={r.id} className="raksha-card p-4 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-[#202124] capitalize">
+                      {(r.hazard_type || 'hazard').replace('_', ' ')}
+                    </span>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase border ${
+                        r.verification_status === 'verified'
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : r.verification_status === 'rejected'
+                          ? 'bg-red-50 text-red-700 border-red-200'
+                          : 'bg-yellow-50 text-yellow-800 border-yellow-200'
+                      }`}
+                    >
+                      {r.verification_status || 'pending'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#737373]">{r.notes || 'Observation uploaded'}</p>
+                  <div className="flex items-center gap-3 text-[11px] text-[#737373] pt-1">
+                    <span className="flex items-center gap-1">
+                      <Clock className="w-3 h-3" />
+                      {r.created_at ? new Date(r.created_at).toLocaleString() : 'Recent'}
+                    </span>
+                    <span>Water: {r.water_depth_cm ?? 0} cm</span>
+                  </div>
+                </div>
+              ))}
+
+              {incidents.slice(0, 5).map((inc) => (
+                <div key={inc.id} className="raksha-card p-4 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-[#202124]">{inc.title}</span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#FCE9DD] text-[#E87532] text-[10px] font-bold">
+                      {inc.severity}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#737373]">{inc.description}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

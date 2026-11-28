@@ -1,299 +1,317 @@
 import React, { useState } from 'react';
 import {
-  Shield,
-  Search,
-  Crosshair,
-  Waves,
-  Activity,
-  Wind,
-  Mountain,
-  CloudRain,
-  Droplets,
-  Users,
   ShieldCheck,
+  Home,
+  Route,
+  FileWarning,
+  Bell,
+  User,
   PhoneCall,
-  BookOpen,
-  MapPin,
-  Trophy
+  ChevronDown,
+  Menu,
+  X,
+  LogOut,
+  Layers,
+  Crosshair,
 } from 'lucide-react';
-import { CITY_PRESETS, NETWORK_NODES } from '../api/embeddedEngine';
 
+/**
+ * Unified Clean Navigation System (IMAGE 1 Palette)
+ * - Desktop: Clean warm white top navbar with citizen primary items, role-permitted Operations dropdown, notification alerts, SOS & profile/logout.
+ * - Mobile: Compact top brand + SOS bar, and touch-friendly bottom navigation with More drawer.
+ */
 export default function Header({
-  currentRegion = 'lucknow',
-  onSelectCity,
-  disasterType = 'flood',
-  onSelectDisaster = () => {},
-  isCivilianMode = false,
-  onToggleMode = () => {},
-  onSearchSelect,
-  onGeolocate,
-  currentRole = 'NDRF Tactical Lead',
-  onOpenAuth,
-  onOpenSOS,
-  onOpenGuide,
-  onOpenHackathonPitch = () => {},
-  activeView = 'officer',
+  activeView = 'home',
   onSelectView = () => {},
+  currentUser = null,
+  currentRole = 'Citizen',
+  allowedOpsTabs = [],
+  onOpenAuth = () => {},
+  onOpenSOS = () => {},
+  onLogout = () => {},
+  onGeolocate = () => {},
   wsStatus = 'disconnected',
-  operatingMode = 'hybrid'
+  operatingMode = 'hybrid',
+  incidentsCount = 0,
 }) {
-  const [searchQuery, setSearchQuery] = useState('');
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [opsOpen, setOpsOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
 
-  // Search filtering
-  const searchResults = searchQuery.trim().length > 1
-    ? Object.entries(NETWORK_NODES).filter(([id, n]) =>
-        n.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        n.district.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        n.state.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        id.toLowerCase().includes(searchQuery.toLowerCase())
-      ).slice(0, 8)
-    : [];
-
-  const disasters = [
-    { id: 'flood', label: 'Flood', icon: Waves, color: 'text-cyan-400' },
-    { id: 'earthquake', label: 'Earthquake', icon: Activity, color: 'text-rose-400' },
-    { id: 'landslide', label: 'Landslide', icon: Mountain, color: 'text-emerald-400' },
-    { id: 'cyclone', label: 'Cyclone', icon: Wind, color: 'text-amber-400' },
-    { id: 'severe_rainfall', label: 'Severe Rain', icon: CloudRain, color: 'text-sky-400' },
-    { id: 'urban_waterlogging', label: 'Waterlogging', icon: Droplets, color: 'text-indigo-400' },
+  const primaryTabs = [
+    { id: 'home', label: 'Home', icon: Home },
+    { id: 'route', label: 'Find Safe Route', shortLabel: 'Route', icon: Route },
+    { id: 'reports', label: 'My Reports', shortLabel: 'Reports', icon: FileWarning },
+    { id: 'alerts', label: 'Alerts', shortLabel: 'Alerts', icon: Bell, badge: incidentsCount > 0 ? incidentsCount : null },
+    { id: 'profile', label: 'Profile', shortLabel: 'Profile', icon: User },
   ];
 
-  const viewTabs = [
-    { id: 'landing', label: 'Intro / Login' },
-    { id: 'officer', label: 'Officer Command' },
-    { id: 'citizen', label: 'Citizen Safety' },
-    { id: 'crew', label: 'Fleet Terminal' },
-    { id: 'national', label: 'National Basins' },
-    { id: 'ops', label: 'Ops & Sensors' },
-    { id: 'simulation', label: 'Simulation Lab' }
-  ];
+  const isOpsViewActive = allowedOpsTabs.some((t) => t.id === activeView);
 
   return (
-    <header className="sticky top-0 z-40 bg-slate-950/95 backdrop-blur-md px-4 py-2 border-b border-slate-800 flex flex-col gap-2 shadow-xl select-none">
-      {/* Top Main Row */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {/* Brand & Status */}
-        <div className="flex items-center gap-3">
+    <>
+      {/* Top Desktop & Mobile Header */}
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#F0E5DD] px-4 sm:px-6 py-2.5 select-none">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
+          {/* Brand */}
           <button
-            onClick={() => onSelectView('landing')}
-            className="flex items-center gap-2.5 text-left group transition"
-            title="Return to Intro Page"
+            type="button"
+            onClick={() => onSelectView('home')}
+            className="flex items-center gap-2.5 text-left group shrink-0"
           >
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-cyan-600 to-blue-700 border border-cyan-400/30 flex items-center justify-center shadow-lg group-hover:scale-105 transition-transform">
-              <Shield className="w-4 h-4 text-white" />
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#F28C45] to-[#E87532] flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
+              <ShieldCheck className="w-5 h-5 text-white" />
             </div>
             <div>
-              <div className="flex items-center gap-1.5">
-                <span className="font-extrabold text-sm sm:text-base text-white tracking-tight group-hover:text-cyan-300 transition-colors">
-                  RAKSHAPATH <span className="text-xs text-slate-400 font-normal">(रक्षापथ)</span>
+              <div className="flex items-center gap-2">
+                <span className="font-display font-extrabold text-base text-[#202124] tracking-tight">
+                  RakshaPath
                 </span>
                 <span
-                  className={`hidden sm:inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full border ${
+                  className={`hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                     wsStatus === 'connected'
-                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
-                      : wsStatus === 'reconnecting'
-                      ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
-                      : 'bg-slate-800 text-slate-300 border-slate-700'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-[#FFF9F5] text-[#737373] border-[#F0E5DD]'
                   }`}
                 >
-                  ● {wsStatus === 'connected' ? '3.0 WS LIVE' : wsStatus === 'reconnecting' ? 'WS SYNC...' : 'EDGE MODE'}
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      wsStatus === 'connected' ? 'bg-emerald-500' : 'bg-amber-500'
+                    }`}
+                  />
+                  {wsStatus === 'connected' ? 'Live' : 'Ready'}
                 </span>
-                <span
-                  className={`hidden md:inline-flex items-center text-[9px] font-bold px-1.5 py-0.5 rounded-full uppercase border ${
-                    operatingMode === 'live'
-                      ? 'bg-emerald-950 text-emerald-300 border-emerald-700'
-                      : operatingMode === 'hybrid'
-                      ? 'bg-amber-950 text-amber-300 border-amber-700'
-                      : 'bg-indigo-950 text-indigo-300 border-indigo-700'
-                  }`}
-                >
-                  {operatingMode}
-                </span>
+                {allowedOpsTabs.length > 0 && (
+                  <span className="hidden lg:inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[#FCE9DD] text-[#E87532]">
+                    {operatingMode}
+                  </span>
+                )}
               </div>
-              <div className="text-[10px] text-slate-400 font-medium hidden sm:block">
-                National Emergency Mobility GIS Network
-              </div>
+              <span className="block text-[11px] text-[#737373] hidden sm:block">
+                Safe Route Navigation
+              </span>
             </div>
           </button>
+
+          {/* Desktop Navigation */}
+          <nav className="hidden md:flex items-center gap-1 bg-[#FFF9F5] border border-[#F0E5DD] p-1 rounded-2xl">
+            {primaryTabs.map((tab) => {
+              const Icon = tab.icon;
+              const isActive =
+                activeView === tab.id ||
+                (tab.id === 'alerts' && activeView === 'citizen');
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setOpsOpen(false);
+                    onSelectView(tab.id);
+                  }}
+                  className={`relative px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+                    isActive
+                      ? 'bg-gradient-to-r from-[#F28C45] to-[#E87532] text-white shadow-sm'
+                      : 'text-[#737373] hover:text-[#202124] hover:bg-white'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{tab.label}</span>
+                  {tab.badge && (
+                    <span
+                      className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold ${
+                        isActive ? 'bg-white text-[#E87532]' : 'bg-[#FCE9DD] text-[#E87532]'
+                      }`}
+                    >
+                      {tab.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+
+            {/* Role-Gated Operations Dropdown */}
+            {allowedOpsTabs.length > 0 && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setOpsOpen(!opsOpen)}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+                    isOpsViewActive
+                      ? 'bg-[#202124] text-white shadow-sm'
+                      : 'text-[#202124] hover:bg-white'
+                  }`}
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>Operations</span>
+                  <ChevronDown className="w-3.5 h-3.5" />
+                </button>
+
+                {opsOpen && (
+                  <div className="absolute right-0 top-full mt-2 w-60 bg-white border border-[#F0E5DD] rounded-2xl shadow-xl p-1.5 z-50">
+                    {allowedOpsTabs.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setOpsOpen(false);
+                          onSelectView(item.id);
+                        }}
+                        className={`w-full text-left px-3 py-2 rounded-xl transition ${
+                          activeView === item.id
+                            ? 'bg-[#FCE9DD] text-[#E87532]'
+                            : 'hover:bg-[#FFF9F5] text-[#202124]'
+                        }`}
+                      >
+                        <div className="text-xs font-bold">{item.label}</div>
+                        <div className="text-[11px] text-[#737373]">{item.desc}</div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </nav>
+
+          {/* Right Quick Actions */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onGeolocate}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FFF9F5] hover:bg-[#FCE9DD]/70 border border-[#F0E5DD] text-xs font-bold text-[#202124] transition"
+              title="Use my current GPS location"
+            >
+              <Crosshair className="w-3.5 h-3.5 text-[#F28C45]" />
+              <span className="hidden lg:inline">My GPS</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenAuth}
+              className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FCE9DD]/70 hover:bg-[#FCE9DD] text-[#E87532] border border-[#F6B17A]/50 text-xs font-bold transition max-w-[150px] truncate"
+              title="Account & Role"
+            >
+              <span className="truncate">{currentUser?.display_name || currentRole}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenSOS}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-sm transition"
+            >
+              <PhoneCall className="w-3.5 h-3.5" />
+              <span>SOS</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onLogout}
+              className="hidden md:inline-flex p-2 rounded-xl bg-[#FFF9F5] hover:bg-red-50 text-[#737373] hover:text-red-600 border border-[#F0E5DD] transition"
+              title="Log out"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
         </div>
+      </header>
 
-        {/* View Switcher Tabs (Senior Google SDE Multi-Page Architecture) */}
-        <nav className="flex items-center bg-slate-900/90 border border-slate-800 p-1 rounded-xl gap-1">
-          {viewTabs.map((tab) => {
-            const isActive = activeView === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => onSelectView(tab.id)}
-                className={`px-3 py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${
-                  isActive
-                    ? 'bg-gradient-to-r from-cyan-600 to-blue-600 text-white shadow-md shadow-cyan-950'
-                    : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
-                }`}
-              >
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </nav>
+      {/* Mobile Bottom Navigation Bar */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#F0E5DD] px-2 py-1.5 flex items-center justify-around shadow-lg">
+        {primaryTabs.slice(0, 4).map((tab) => {
+          const Icon = tab.icon;
+          const isActive =
+            activeView === tab.id || (tab.id === 'alerts' && activeView === 'citizen');
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                setMoreOpen(false);
+                onSelectView(tab.id);
+              }}
+              className={`flex flex-col items-center justify-center px-3 py-1 rounded-xl min-w-[58px] transition ${
+                isActive ? 'text-[#E87532] bg-[#FCE9DD]/60' : 'text-[#737373]'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              <span className="text-[10px] font-bold mt-0.5">{tab.shortLabel || tab.label}</span>
+            </button>
+          );
+        })}
 
-        {/* Search, GPS, Personnel Badge & Actions */}
-        <div className="flex items-center gap-2 flex-wrap">
-          {/* Landmark Search */}
-          <div className="relative">
-            <div className="flex items-center bg-slate-900 border border-slate-700/80 rounded-lg px-2.5 py-1.5 w-48 sm:w-64 text-xs text-white focus-within:border-cyan-500">
-              <Search className="w-3.5 h-3.5 text-slate-400 mr-2 shrink-0" />
-              <input
-                type="text"
-                placeholder="Search landmark, bridge, AIIMS..."
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setIsSearchOpen(true);
-                }}
-                onFocus={() => setIsSearchOpen(true)}
-                className="bg-transparent border-none outline-none w-full text-xs text-white placeholder-slate-500"
-              />
-            </div>
+        <button
+          type="button"
+          onClick={() => setMoreOpen(!moreOpen)}
+          className={`flex flex-col items-center justify-center px-3 py-1 rounded-xl min-w-[58px] transition ${
+            moreOpen || activeView === 'profile' || isOpsViewActive
+              ? 'text-[#E87532] bg-[#FCE9DD]/60'
+              : 'text-[#737373]'
+          }`}
+        >
+          {moreOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+          <span className="text-[10px] font-bold mt-0.5">More</span>
+        </button>
+      </nav>
 
-            {/* Dropdown Suggestions */}
-            {isSearchOpen && searchResults.length > 0 && (
-              <div className="absolute left-0 right-0 top-full mt-1 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl z-50 max-h-56 overflow-y-auto">
-                {searchResults.map(([id, n]) => (
+      {/* Mobile More Bottom Sheet */}
+      {moreOpen && (
+        <div className="md:hidden fixed inset-0 z-30 bg-black/30 backdrop-blur-xs" onClick={() => setMoreOpen(false)}>
+          <div
+            className="absolute bottom-16 left-3 right-3 bg-white border border-[#F0E5DD] rounded-3xl shadow-2xl p-4 space-y-2 max-h-[70vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setMoreOpen(false);
+                onSelectView('profile');
+              }}
+              className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-xs font-bold text-[#202124]"
+            >
+              <span className="flex items-center gap-2">
+                <User className="w-4 h-4 text-[#F28C45]" />
+                Profile &amp; Emergency Contacts
+              </span>
+              <span className="text-[11px] text-[#E87532]">{currentUser?.display_name || currentRole}</span>
+            </button>
+
+            {allowedOpsTabs.length > 0 && (
+              <div className="pt-1 space-y-1.5">
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#737373] px-1">
+                  Operations Modules
+                </div>
+                {allowedOpsTabs.map((item) => (
                   <button
-                    key={id}
+                    key={item.id}
+                    type="button"
                     onClick={() => {
-                      onSearchSelect(id, n);
-                      setSearchQuery(n.name);
-                      setIsSearchOpen(false);
+                      setMoreOpen(false);
+                      onSelectView(item.id);
                     }}
-                    className="w-full text-left px-3 py-2 hover:bg-slate-800 border-b border-slate-800 last:border-none flex items-center justify-between text-xs"
+                    className={`w-full text-left p-3 rounded-2xl border text-xs font-bold ${
+                      activeView === item.id
+                        ? 'bg-[#FCE9DD] border-[#F28C45] text-[#E87532]'
+                        : 'bg-[#FFF9F5] border-[#F0E5DD] text-[#202124]'
+                    }`}
                   >
-                    <div>
-                      <div className="font-semibold text-white truncate">{n.name}</div>
-                      <div className="text-[10px] text-slate-400">{n.district}, {n.state} • {n.category}</div>
-                    </div>
-                    <MapPin className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                    {item.label}
                   </button>
                 ))}
               </div>
             )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setMoreOpen(false);
+                onLogout();
+              }}
+              className="w-full flex items-center justify-center gap-2 p-3 rounded-2xl bg-red-50 border border-red-200 text-xs font-bold text-red-700"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Log Out</span>
+            </button>
           </div>
-
-          {/* GPS Location Button */}
-          <button
-            onClick={onGeolocate}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700 text-xs font-medium transition"
-            title="Locate via GPS"
-          >
-            <Crosshair className="w-3.5 h-3.5 text-cyan-400" />
-            <span className="hidden md:inline">My GPS</span>
-          </button>
-
-          {/* Personnel Badge */}
-          <button
-            onClick={onOpenAuth}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-cyan-950/60 hover:bg-cyan-900/60 text-cyan-300 border border-cyan-800/80 text-xs font-semibold transition"
-            title="Change Responder Role / Badge"
-          >
-            <Shield className="w-3.5 h-3.5" />
-            <span className="truncate max-w-[120px]">{currentRole}</span>
-          </button>
-
-          {/* Hackathon Tour & Pitch Button */}
-          <button
-            onClick={onOpenHackathonPitch}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-amber-500/20 via-orange-500/20 to-amber-500/20 hover:from-amber-500/30 hover:to-orange-500/30 text-amber-300 border border-amber-500/50 text-xs font-bold transition shadow-sm animate-pulse"
-            title="Interactive Evaluator Tour & Live Demo Scenarios"
-          >
-            <Trophy className="w-3.5 h-3.5 text-amber-400" />
-            <span>🏆 Hackathon Tour</span>
-          </button>
-
-          {/* Civilian / Dispatcher Mode Toggle */}
-          <button
-            onClick={onToggleMode}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
-              isCivilianMode
-                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/30'
-                : 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40 hover:bg-indigo-500/30'
-            }`}
-          >
-            {isCivilianMode ? <Users className="w-3.5 h-3.5 text-emerald-400" /> : <ShieldCheck className="w-3.5 h-3.5 text-indigo-400" />}
-            <span>{isCivilianMode ? 'Civilian Safety View' : 'Tactical Dispatcher'}</span>
-          </button>
-
-          {/* Guide User Manual */}
-          <button
-            onClick={onOpenGuide}
-            className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-700 transition"
-            title="Operations Manual"
-          >
-            <BookOpen className="w-4 h-4" />
-          </button>
-
-          {/* SOS Hotlines Button */}
-          <button
-            onClick={onOpenSOS}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs rounded-lg shadow-md transition"
-          >
-            <PhoneCall className="w-3.5 h-3.5" />
-            <span>SOS</span>
-          </button>
         </div>
-      </div>
-
-      {/* Second Row: City Quick-Jumps & Multi-Disaster Pills */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800/60">
-        {/* City Quick Jumps */}
-        <div className="flex items-center gap-1.5 overflow-x-auto py-0.5">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1 shrink-0">
-            City Jump:
-          </span>
-          {CITY_PRESETS.map((city) => {
-            const isSelected = currentRegion === city.id;
-            return (
-              <button
-                key={city.id}
-                onClick={() => onSelectCity(city.id)}
-                className={`px-2.5 py-1 rounded-full text-xs font-semibold shrink-0 transition ${
-                  isSelected
-                    ? 'bg-cyan-500 text-slate-950 shadow-md font-bold'
-                    : 'bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white border border-slate-700/60'
-                }`}
-              >
-                {city.name}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Multi-Disaster Types */}
-        <div className="flex items-center gap-1">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1 shrink-0">
-            Hazard:
-          </span>
-          {disasters.map((d) => {
-            const Icon = d.icon;
-            const isSelected = disasterType === d.id;
-            return (
-              <button
-                key={d.id}
-                onClick={() => onSelectDisaster(d.id)}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold transition ${
-                  isSelected
-                    ? 'bg-slate-800 text-white border border-slate-600 shadow'
-                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
-                }`}
-              >
-                <Icon className={`w-3.5 h-3.5 ${d.color}`} />
-                <span>{d.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    </header>
+      )}
+    </>
   );
 }

@@ -1118,6 +1118,24 @@ export const NETWORK_EDGES = [
 ];
 
 export const VEHICLE_PROFILES = {
+  walking: {
+    name: 'Walking / On Foot',
+    max_water_clearance_cm: 20.0,
+    max_damage_tolerance: 7.0,
+    max_debris_tolerance: 6.0,
+    base_speed_kmh: 5.0,
+    is_amphibious: false,
+    description: 'Pedestrian Evacuation & Safe Walkway Access'
+  },
+  car: {
+    name: 'Personal Car / Cab',
+    max_water_clearance_cm: 22.0,
+    max_damage_tolerance: 4.5,
+    max_debris_tolerance: 3.5,
+    base_speed_kmh: 45.0,
+    is_amphibious: false,
+    description: 'Standard Passenger Car (Low Water Clearance)'
+  },
   ambulance: {
     name: 'Life Support Ambulance',
     max_water_clearance_cm: 30.0,
@@ -1128,7 +1146,7 @@ export const VEHICLE_PROFILES = {
     description: 'Standard Emergency Life Support Ambulance'
   },
   ndrf_truck: {
-    name: 'NDRF Heavy Rescue Truck',
+    name: 'Rescue Vehicle (NDRF)',
     max_water_clearance_cm: 85.0,
     max_damage_tolerance: 8.0,
     max_debris_tolerance: 7.5,

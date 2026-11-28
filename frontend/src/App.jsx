@@ -1,5 +1,11 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Header from './components/Header';
+import SplashScreen from './components/SplashScreen';
+import AuthPage from './components/AuthPage';
+import HomeInputView from './components/HomeInputView';
+import RouteOutputView from './components/RouteOutputView';
+import MyReportsView from './components/MyReportsView';
+import ProfileView from './components/ProfileView';
 import MapView from './components/MapView';
 import TacticalSidebar from './components/TacticalSidebar';
 import RouteMetricsHUD from './components/RouteMetricsHUD';
@@ -11,38 +17,100 @@ import AuthModal from './components/AuthModal';
 import HackathonPitchModal from './components/HackathonPitchModal';
 import NationalAlertTicker from './components/NationalAlertTicker';
 import MissionReportModal from './components/MissionReportModal';
-import IntroLandingPage from './components/IntroLandingPage';
 import CitizenPortalView from './components/CitizenPortalView';
 import FleetTerminalView from './components/FleetTerminalView';
 import EngineeringLabView from './components/EngineeringLabView';
 import NationalDashboardView from './components/NationalDashboardView';
 import OpsStatusView from './components/OpsStatusView';
+import { ShieldAlert, ArrowLeft } from 'lucide-react';
 import { api } from './api/client';
 import { realtimeClient } from './api/realtimeClient';
 import { getDevicePosition } from './api/geolocation';
 import { CITY_PRESETS, NETWORK_NODES, VEHICLE_PROFILES } from './api/embeddedEngine';
 
+const ALL_VIEWS = [
+  'splash',
+  'login',
+  'home',
+  'route',
+  'reports',
+  'alerts',
+  'citizen',
+  'profile',
+  'crew',
+  'officer',
+  'national',
+  'ops',
+  'simulation',
+];
+
+const OPS_MODULES = [
+  {
+    id: 'crew',
+    label: 'Fleet Terminal',
+    desc: 'Vehicle GPS, navigation & crew uploads',
+    roles: ['field_crew', 'dispatcher', 'commander', 'admin'],
+  },
+  {
+    id: 'officer',
+    label: 'Officer Command',
+    desc: 'Incident queue, claims & dynamic dispatch',
+    roles: ['dispatcher', 'commander', 'admin'],
+  },
+  {
+    id: 'national',
+    label: 'National Basins',
+    desc: '8 river basins & monitoring grid',
+    roles: ['commander', 'admin'],
+  },
+  {
+    id: 'ops',
+    label: 'Ops & Sensors',
+    desc: 'Backend health, Live Mode & IoT feeds',
+    roles: ['commander', 'admin'],
+  },
+  {
+    id: 'simulation',
+    label: 'Simulation Lab',
+    desc: 'SimPy benchmarks, physics & BOM',
+    roles: ['commander', 'admin'],
+  },
+];
+
+function parseHashView() {
+  const hash = window.location.hash.replace('#/', '').replace('#', '');
+  if (ALL_VIEWS.includes(hash)) return hash;
+  return 'splash';
+}
+
 export default function App() {
-  // Navigation / Page View State (Senior Google SDE Multi-Page Architecture)
-  const getInitialView = () => {
-    const hash = window.location.hash.replace('#/', '').replace('#', '');
-    if (['landing', 'officer', 'citizen', 'crew', 'national', 'ops', 'simulation'].includes(hash)) {
-      return hash;
-    }
-    return 'landing'; // Default to Google-grade Intro & Login Portal
-  };
+  const initialHash = parseHashView();
+  const [showSplash, setShowSplash] = useState(initialHash === 'splash');
+  const [activeView, setActiveView] = useState(initialHash === 'splash' ? 'login' : initialHash);
 
-  const [activeView, setActiveView] = useState(getInitialView);
+  // Core Auth & Role State
+  const [currentUser, setCurrentUser] = useState(() => api.getSession()?.user || null);
+  const [currentRole, setCurrentRole] = useState(() => api.getSession()?.user?.display_name || 'Citizen');
+  const userRole = currentUser?.role || 'citizen';
 
-  const handleSelectView = (view) => {
+  const allowedOpsTabs = useMemo(() => {
+    return OPS_MODULES.filter((m) => m.roles.includes(userRole));
+  }, [userRole]);
+
+  const handleSelectView = useCallback((view) => {
     setActiveView(view);
     window.location.hash = `#/${view}`;
-  };
+  }, []);
 
   useEffect(() => {
     const handleHashChange = () => {
       const hash = window.location.hash.replace('#/', '').replace('#', '');
-      if (['landing', 'officer', 'citizen', 'crew', 'national', 'ops', 'simulation'].includes(hash)) {
+      if (hash === 'splash') {
+        setShowSplash(true);
+        return;
+      }
+      if (ALL_VIEWS.includes(hash)) {
+        setShowSplash(false);
         setActiveView(hash);
       }
     };
@@ -50,12 +118,10 @@ export default function App() {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
-  // 1. Core State
+  // Core City & Hazard State
   const [currentCityId, setCurrentCityId] = useState('lucknow');
   const [disasterType, setDisasterType] = useState('flood');
   const [isCivilianMode, setIsCivilianMode] = useState(false);
-  const [currentRole, setCurrentRole] = useState(() => api.getSession()?.user?.display_name || 'NDRF Tactical Lead');
-  const [currentUser, setCurrentUser] = useState(() => api.getSession()?.user || null);
   const [wsStatus, setWsStatus] = useState('disconnected');
   const [operatingMode, setOperatingMode] = useState('hybrid');
   const [realtimeTick, setRealtimeTick] = useState(0);
@@ -66,12 +132,15 @@ export default function App() {
   const [selectedDistrict, setSelectedDistrict] = useState('Lucknow');
   const [originNodeId, setOriginNodeId] = useState('UP_GOMTI_CHOKE');
   const [destNodeId, setDestNodeId] = useState('UP_SGPGI_LKO');
+  const [customRouteEndpoints, setCustomRouteEndpoints] = useState(null);
 
-  // Vehicle Profile & Hazard Physics
-  const [vehicleType, setVehicleType] = useState('ambulance');
-  const [waterDepth, setWaterDepth] = useState(55);
-  const [damageLevel, setDamageLevel] = useState(3.5);
-  const [debrisLevel, setDebrisLevel] = useState(2.5);
+  // Vehicle Profile, Priority & Hazard Physics
+  const [vehicleType, setVehicleType] = useState('car');
+  const [priority, setPriority] = useState('normal');
+  const [prioritySeverity, setPrioritySeverity] = useState(2);
+  const [waterDepth, setWaterDepth] = useState(40);
+  const [damageLevel, setDamageLevel] = useState(2.5);
+  const [debrisLevel, setDebrisLevel] = useState(1.5);
 
   // Computed Route & Telemetry
   const [routeData, setRouteData] = useState(null);
@@ -91,42 +160,41 @@ export default function App() {
   const [gpsBanner, setGpsBanner] = useState(null);
   const [selectedIncident, setSelectedIncident] = useState(null);
 
-  // States & Districts derived from NETWORK_NODES
   const statesList = useMemo(() => {
-    return Array.from(new Set(Object.values(NETWORK_NODES).map(n => n.state)));
+    return Array.from(new Set(Object.values(NETWORK_NODES).map((n) => n.state)));
   }, []);
 
   const districtsList = useMemo(() => {
-    return Array.from(new Set(
-      Object.values(NETWORK_NODES)
-        .filter(n => n.state === selectedState)
-        .map(n => n.district)
-    ));
+    return Array.from(
+      new Set(
+        Object.values(NETWORK_NODES)
+          .filter((n) => n.state === selectedState)
+          .map((n) => n.district)
+      )
+    );
   }, [selectedState]);
 
-  // Available nodes in current state/district
   const currentNodes = useMemo(() => {
     return Object.entries(NETWORK_NODES)
       .filter(([_, n]) => n.state === selectedState && (n.district === selectedDistrict || districtsList.length <= 1))
       .map(([id, n]) => ({ id, ...n }));
   }, [selectedState, selectedDistrict, districtsList]);
 
-  // Handle City Jump from Top Bar
   const handleSelectCity = useCallback((cityId) => {
-    const preset = CITY_PRESETS.find(c => c.id === cityId);
+    const preset = CITY_PRESETS.find((c) => c.id === cityId);
     if (!preset) return;
     setCurrentCityId(cityId);
     setSelectedState(preset.state);
     setSelectedDistrict(preset.district);
     setOriginNodeId(preset.defaultOrigin);
     setDestNodeId(preset.defaultDest);
+    setCustomRouteEndpoints(null);
     setMapCenter(preset.coords);
   }, []);
 
-  // Handle State & District change from Sidebar
   const handleSelectState = (state) => {
     setSelectedState(state);
-    const firstDistrict = Object.values(NETWORK_NODES).find(n => n.state === state)?.district || '';
+    const firstDistrict = Object.values(NETWORK_NODES).find((n) => n.state === state)?.district || '';
     setSelectedDistrict(firstDistrict);
     const stateNodes = Object.entries(NETWORK_NODES).filter(([_, n]) => n.state === state);
     if (stateNodes.length > 1) {
@@ -146,7 +214,6 @@ export default function App() {
     }
   };
 
-  // Landmark Search Select
   const handleSearchSelect = (nodeId, nodeData) => {
     setSelectedState(nodeData.state);
     setSelectedDistrict(nodeData.district);
@@ -154,7 +221,6 @@ export default function App() {
     setMapCenter([nodeData.lon, nodeData.lat]);
   };
 
-  // GPS Geolocation (Resilient high-accuracy -> network fallback)
   const handleGeolocate = async () => {
     setGpsBanner({ ok: true, text: 'Acquiring live device GPS location...' });
     try {
@@ -163,7 +229,6 @@ export default function App() {
       setUserGpsCoords([longitude, latitude]);
       setMapCenter([longitude, latitude]);
 
-      // Find nearest node
       let nearest = null;
       let minDist = Infinity;
       Object.entries(NETWORK_NODES).forEach(([id, n]) => {
@@ -192,7 +257,6 @@ export default function App() {
     }
   };
 
-  // Hackathon Scenario Quick Launcher
   const handleApplyScenario = (sc) => {
     setCurrentCityId(sc.cityId);
     setSelectedState(sc.state);
@@ -213,42 +277,56 @@ export default function App() {
     }
   };
 
-  // Live Vehicle Hazard Evaluation
   const vehicleEval = useMemo(() => {
     return api.evaluateHazard(waterDepth, damageLevel, debrisLevel, vehicleType);
   }, [waterDepth, damageLevel, debrisLevel, vehicleType]);
 
-  // Recalculate Route whenever Origin, Dest, Vehicle, or Hazards change
-  const recalculateRoute = useCallback(async () => {
-    try {
-      const res = await api.computeRoute(
-        originNodeId,
-        destNodeId,
-        vehicleType,
-        waterDepth,
-        damageLevel,
-        debrisLevel,
-        incidents,
-        currentCityId,
-        disasterType
-      );
-      setRouteData(res);
-    } catch (err) {
-      console.error('Route calculation error:', err);
-    }
-  }, [originNodeId, destNodeId, vehicleType, waterDepth, damageLevel, debrisLevel, incidents, currentCityId, disasterType]);
+  const recalculateRoute = useCallback(
+    async (overrideOpts = null) => {
+      try {
+        const opts = overrideOpts || customRouteEndpoints || {};
+        const res = await api.computeRoute(
+          originNodeId,
+          destNodeId,
+          vehicleType,
+          waterDepth,
+          damageLevel,
+          debrisLevel,
+          incidents,
+          currentCityId,
+          disasterType,
+          { ...opts, severity: prioritySeverity }
+        );
+        setRouteData(res);
+      } catch (err) {
+        console.error('Route calculation error:', err);
+      }
+    },
+    [
+      originNodeId,
+      destNodeId,
+      vehicleType,
+      waterDepth,
+      damageLevel,
+      debrisLevel,
+      incidents,
+      currentCityId,
+      disasterType,
+      customRouteEndpoints,
+      prioritySeverity,
+    ]
+  );
 
   useEffect(() => {
     recalculateRoute();
   }, [recalculateRoute]);
 
-  // Load Hospitals, Fleet, Incidents & Operating Mode for current city
   const loadCityData = useCallback(async () => {
     const [hospData, fleetData, incData, modeRes] = await Promise.all([
       api.getHospitals(currentCityId),
       api.getFleet(currentCityId),
       api.getIncidents(currentCityId, disasterType),
-      api.getOperatingMode()
+      api.getOperatingMode(),
     ]);
     setHospitals(hospData);
     setFleet(fleetData);
@@ -267,7 +345,7 @@ export default function App() {
     recalculateRouteRef.current = recalculateRoute;
   }, [loadCityData, recalculateRoute]);
 
-  // Real-time WebSocket Connection & Event Listeners (Module 2)
+  // Real-time WebSocket Connection & Event Listeners
   useEffect(() => {
     const sess = api.getSession();
     realtimeClient.connect({ token: sess?.access_token || null, regionId: currentCityId });
@@ -336,87 +414,220 @@ export default function App() {
     };
   }, [currentCityId, currentUser?.user_id]);
 
-  // Ground Incident Transmission Handler
   const handleReportIncident = async (newIncidentData) => {
     const created = await api.createIncident(newIncidentData);
-    setIncidents(prev => [created, ...prev]);
-    // Recalculate route with new hazard immediately
+    setIncidents((prev) => [created, ...prev]);
     recalculateRoute();
   };
 
-  // Coords for endpoints
+  const handleLogout = () => {
+    api.logout();
+    setCurrentUser(null);
+    setCurrentRole('Citizen');
+    handleSelectView('login');
+  };
+
   const originCoords = useMemo(() => {
+    if (customRouteEndpoints?.originCoords) return customRouteEndpoints.originCoords;
     const n = NETWORK_NODES[originNodeId];
     return n ? [n.lon, n.lat] : null;
-  }, [originNodeId]);
+  }, [originNodeId, customRouteEndpoints]);
 
   const destCoords = useMemo(() => {
+    if (customRouteEndpoints?.destCoords) return customRouteEndpoints.destCoords;
     const n = NETWORK_NODES[destNodeId];
     return n ? [n.lon, n.lat] : null;
-  }, [destNodeId]);
+  }, [destNodeId, customRouteEndpoints]);
 
-  const originName = NETWORK_NODES[originNodeId]?.name || 'Origin';
-  const destName = NETWORK_NODES[destNodeId]?.name || 'Destination';
+  const originName = customRouteEndpoints?.usingLiveGps
+    ? 'My Live GPS'
+    : NETWORK_NODES[originNodeId]?.name || 'Origin';
+  const destName = customRouteEndpoints?.destLabel || NETWORK_NODES[destNodeId]?.name || 'Destination';
+
+  // Enforce RBAC for operational views in UI (backend continues strict server-side enforcement)
+  const opsRule = OPS_MODULES.find((m) => m.id === activeView);
+  const isOpsRestricted = opsRule && !opsRule.roles.includes(userRole);
+
+  // 1. Splash Screen (~3 seconds -> Login)
+  if (showSplash) {
+    return (
+      <SplashScreen
+        onFinish={() => {
+          setShowSplash(false);
+          handleSelectView('login');
+        }}
+      />
+    );
+  }
+
+  // 2. Full-screen Login / Sign Up Page
+  if (activeView === 'login') {
+    return (
+      <>
+        <AuthPage
+          onAuthComplete={(session) => {
+            setCurrentUser(session.user || null);
+            setCurrentRole(session.user?.display_name || 'Citizen');
+            handleSelectView('home');
+          }}
+          onReplaySplash={() => setShowSplash(true)}
+          onOpenSOS={() => setIsSOSOpen(true)}
+        />
+        <CivilianSOSModal
+          isOpen={isSOSOpen}
+          onClose={() => setIsSOSOpen(false)}
+          regionId={currentCityId}
+          disasterType={disasterType}
+          userLocation={mapCenter}
+          onReportSubmitted={loadCityData}
+        />
+      </>
+    );
+  }
 
   return (
-    <div className="flex flex-col h-screen w-screen bg-slate-950 font-sans overflow-hidden text-slate-100">
-      {/* 1. Top Hero Header Bar with Multi-Page Tabs */}
+    <div className="flex flex-col h-screen w-screen bg-[#FFF9F5] font-sans overflow-hidden text-[#202124]">
       <Header
-        currentRegion={currentCityId}
-        onSelectCity={handleSelectCity}
-        disasterType={disasterType}
-        onSelectDisaster={setDisasterType}
-        isCivilianMode={activeView === 'citizen' || isCivilianMode}
-        onToggleMode={() => {
-          if (activeView === 'citizen') {
-            setIsCivilianMode(false);
-            handleSelectView('officer');
-          } else {
-            setIsCivilianMode(true);
-            handleSelectView('citizen');
-          }
-        }}
-        onSearchSelect={handleSearchSelect}
-        onGeolocate={handleGeolocate}
-        currentRole={currentRole}
-        onOpenAuth={() => setIsAuthOpen(true)}
-        onOpenSOS={() => setIsSOSOpen(true)}
-        onOpenGuide={() => setIsGuideOpen(true)}
-        onOpenHackathonPitch={() => setIsPitchOpen(true)}
         activeView={activeView}
         onSelectView={handleSelectView}
+        currentUser={currentUser}
+        currentRole={currentRole}
+        allowedOpsTabs={allowedOpsTabs}
+        onOpenAuth={() => setIsAuthOpen(true)}
+        onOpenSOS={() => setIsSOSOpen(true)}
+        onLogout={handleLogout}
+        onGeolocate={handleGeolocate}
         wsStatus={wsStatus}
         operatingMode={operatingMode}
+        incidentsCount={incidents.length}
       />
 
-      {gpsBanner && (
+      {gpsBanner && activeView !== 'home' && (
         <div
           className={`px-4 py-1.5 text-xs font-semibold flex items-center justify-between border-b ${
             gpsBanner.ok
-              ? 'bg-emerald-950/80 border-emerald-700 text-emerald-200'
-              : 'bg-rose-950/80 border-rose-700 text-rose-200'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-red-50 border-red-200 text-red-700'
           }`}
         >
           <span>{gpsBanner.text}</span>
-          <button onClick={() => setGpsBanner(null)} className="text-[11px] underline opacity-80 hover:opacity-100">
+          <button onClick={() => setGpsBanner(null)} className="text-[11px] underline">
             Dismiss
           </button>
         </div>
       )}
 
-      {/* 2. Multi-Page Router View */}
-      {activeView === 'landing' && (
-        <IntroLandingPage
-          onSelectView={handleSelectView}
-          onSelectRole={setCurrentRole}
-          currentRole={currentRole}
-          onSelectCity={handleSelectCity}
-          onApplyScenario={handleApplyScenario}
+      {/* Role-Restricted Guard for Operational Modules */}
+      {isOpsRestricted && (
+        <div className="flex-1 flex items-center justify-center p-6 bg-[#FFF9F5]">
+          <div className="raksha-card max-w-md w-full p-6 text-center space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-[#FCE9DD] text-[#E87532] flex items-center justify-center mx-auto">
+              <ShieldAlert className="w-6 h-6" />
+            </div>
+            <h2 className="font-display text-lg font-extrabold text-[#202124]">
+              Authorized Role Required
+            </h2>
+            <p className="text-xs text-[#737373]">
+              <b>{opsRule.label}</b> is restricted to {opsRule.roles.join(', ')} accounts. Switch role or return to your safe navigation Home page.
+            </p>
+            <div className="flex gap-2 justify-center">
+              <button
+                type="button"
+                onClick={() => handleSelectView('home')}
+                className="px-4 py-2 rounded-xl bg-[#FFF9F5] border border-[#F0E5DD] text-xs font-bold text-[#202124] flex items-center gap-1.5"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Go Home</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsAuthOpen(true)}
+                className="px-4 py-2 rounded-xl raksha-btn-primary text-xs font-bold"
+              >
+                Switch Role
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 3. Main Home / Input Page */}
+      {!isOpsRestricted && activeView === 'home' && (
+        <HomeInputView
+          currentUser={currentUser}
           currentCityId={currentCityId}
+          onSelectCity={handleSelectCity}
+          selectedDistrict={selectedDistrict}
+          originNodeId={originNodeId}
+          onSelectOrigin={setOriginNodeId}
+          destNodeId={destNodeId}
+          onSelectDest={setDestNodeId}
+          userGpsCoords={userGpsCoords}
+          gpsBanner={gpsBanner}
+          onGeolocate={handleGeolocate}
+          disasterType={disasterType}
+          onSelectDisaster={setDisasterType}
+          vehicleType={vehicleType}
+          onSelectVehicle={setVehicleType}
+          priority={priority}
+          onSelectPriority={(pId, sev) => {
+            setPriority(pId);
+            setPrioritySeverity(sev);
+          }}
+          waterDepth={waterDepth}
+          onChangeWaterDepth={setWaterDepth}
+          damageLevel={damageLevel}
+          onChangeDamageLevel={setDamageLevel}
+          debrisLevel={debrisLevel}
+          onChangeDebrisLevel={setDebrisLevel}
+          hospitals={hospitals}
+          onOpenSOS={() => setIsSOSOpen(true)}
+          onFindSafeRoute={async (opts) => {
+            setCustomRouteEndpoints(opts || null);
+            await recalculateRoute(opts || {});
+            handleSelectView('route');
+          }}
         />
       )}
 
-      {activeView === 'citizen' && (
+      {/* 4. Separate Route Output Page */}
+      {!isOpsRestricted && activeView === 'route' && (
+        <RouteOutputView
+          currentCityId={currentCityId}
+          disasterType={disasterType}
+          routeData={routeData}
+          hospitals={hospitals}
+          fleet={fleet}
+          incidents={incidents}
+          mapCenter={mapCenter}
+          originCoords={originCoords}
+          destCoords={destCoords}
+          originName={originName}
+          destName={destName}
+          userGpsCoords={userGpsCoords}
+          vehicleType={vehicleType}
+          onRecalculate={() => recalculateRoute()}
+          onBackToHome={() => handleSelectView('home')}
+          onOpenReport={() => setIsReportOpen(true)}
+          onOpenSOS={() => setIsSOSOpen(true)}
+        />
+      )}
+
+      {/* 5. My Reports Page */}
+      {!isOpsRestricted && activeView === 'reports' && (
+        <MyReportsView
+          currentCityId={currentCityId}
+          selectedState={selectedState}
+          selectedDistrict={selectedDistrict}
+          disasterType={disasterType}
+          incidents={incidents}
+          mapCenter={mapCenter}
+          onRefreshIncidents={loadCityData}
+        />
+      )}
+
+      {/* 6. Alerts & Citizen Safety View */}
+      {!isOpsRestricted && (activeView === 'alerts' || activeView === 'citizen') && (
         <CitizenPortalView
           currentCityId={currentCityId}
           selectedState={selectedState}
@@ -434,11 +645,29 @@ export default function App() {
           onGeolocate={handleGeolocate}
           disasterType={disasterType}
           onReportIncident={handleReportIncident}
-          onSwitchToOfficer={() => handleSelectView('officer')}
+          onFindRouteView={() => handleSelectView('home')}
         />
       )}
 
-      {activeView === 'crew' && (
+      {/* 7. Profile Page */}
+      {!isOpsRestricted && activeView === 'profile' && (
+        <ProfileView
+          currentUser={currentUser}
+          currentRole={currentRole}
+          currentCityId={currentCityId}
+          onSelectCity={handleSelectCity}
+          onOpenAuth={() => setIsAuthOpen(true)}
+          onOpenGuide={() => setIsGuideOpen(true)}
+          onOpenHackathonPitch={() => setIsPitchOpen(true)}
+          onOpenSOS={() => setIsSOSOpen(true)}
+          onLogout={handleLogout}
+          onSelectView={handleSelectView}
+          allowedOpsTabs={allowedOpsTabs}
+        />
+      )}
+
+      {/* 8. Fleet Terminal (Field Crew+) */}
+      {!isOpsRestricted && activeView === 'crew' && (
         <FleetTerminalView
           currentCityId={currentCityId}
           routeData={routeData}
@@ -458,7 +687,8 @@ export default function App() {
         />
       )}
 
-      {activeView === 'national' && (
+      {/* 9. National Basins (Commander/Admin) */}
+      {!isOpsRestricted && activeView === 'national' && (
         <NationalDashboardView
           onDeployRegion={(rid) => {
             handleSelectCity(rid);
@@ -467,7 +697,8 @@ export default function App() {
         />
       )}
 
-      {activeView === 'ops' && (
+      {/* 10. Ops & Sensors (Commander/Admin) */}
+      {!isOpsRestricted && activeView === 'ops' && (
         <OpsStatusView
           regionId={currentCityId}
           operatingMode={operatingMode}
@@ -476,23 +707,17 @@ export default function App() {
         />
       )}
 
-      {activeView === 'simulation' && (
-        <EngineeringLabView
-          onSwitchToOfficer={() => handleSelectView('officer')}
-        />
+      {/* 11. Simulation Lab (Commander/Admin) */}
+      {!isOpsRestricted && activeView === 'simulation' && (
+        <EngineeringLabView onSwitchToOfficer={() => handleSelectView('officer')} />
       )}
 
-      {activeView === 'officer' && (
+      {/* 12. Officer Command Center (Dispatcher+) */}
+      {!isOpsRestricted && activeView === 'officer' && (
         <>
-          {/* Real-Time National CWC/NDMA Telemetry Ticker */}
-          <NationalAlertTicker
-            currentRegion={currentCityId}
-            disasterType={disasterType}
-          />
+          <NationalAlertTicker currentRegion={currentCityId} disasterType={disasterType} />
 
-          {/* Main Tactical Command Layout */}
-          <div className="flex flex-1 overflow-hidden relative">
-            {/* Left Docked Tactical Sidebar */}
+          <div className="flex flex-1 overflow-hidden relative pb-16 md:pb-0">
             <TacticalSidebar
               statesList={statesList}
               selectedState={selectedState}
@@ -500,7 +725,11 @@ export default function App() {
               selectedDistrict={selectedDistrict}
               districtsList={districtsList}
               onSelectDistrict={handleSelectDistrict}
-              nodes={currentNodes.length > 0 ? currentNodes : Object.entries(NETWORK_NODES).map(([id, n]) => ({ id, ...n }))}
+              nodes={
+                currentNodes.length > 0
+                  ? currentNodes
+                  : Object.entries(NETWORK_NODES).map(([id, n]) => ({ id, ...n }))
+              }
               originNode={originNodeId}
               onSelectOrigin={setOriginNodeId}
               destNode={destNodeId}
@@ -519,9 +748,7 @@ export default function App() {
               currentRole={currentRole}
             />
 
-            {/* Center/Right Map & Analytics Zone */}
             <div className="flex-1 flex flex-col relative overflow-hidden">
-              {/* Floating HUD Metrics directly over map */}
               <RouteMetricsHUD
                 routeData={routeData}
                 vehicleProfile={VEHICLE_PROFILES[vehicleType]}
@@ -531,7 +758,6 @@ export default function App() {
                 onVehiclePositionUpdate={setVehicleLivePos}
               />
 
-              {/* Interactive OpenStreetMap Map Libre View */}
               <div className="flex-1 relative">
                 <MapView
                   regionCenter={mapCenter}
@@ -550,26 +776,29 @@ export default function App() {
                   vehicleProfile={VEHICLE_PROFILES[vehicleType]}
                 />
 
-                {/* Civilian Mode Overlay Card if active */}
                 {isCivilianMode && (
                   <div className="absolute top-20 right-4 z-30 max-w-sm pointer-events-auto">
                     <CivilianSafetyCard
-                      recommendation={routeData ? {
-                        primary_route: {
-                          travel_time_min: routeData.safe_corridor?.estimated_transit_time_min || 15,
-                          total_length_km: routeData.safe_corridor?.total_distance_km || 10,
-                          max_water_depth_m: (waterDepth * 0.3) / 100
-                        },
-                        assigned_hospital: {
-                          name: destName,
-                          beds_trauma_avail: 16,
-                          beds_icu_avail: 18,
-                          beds_general_avail: 72
-                        },
-                        assigned_vehicle: {
-                          callsign: 'Verified Emergency Corridor'
-                        }
-                      } : null}
+                      recommendation={
+                        routeData
+                          ? {
+                              primary_route: {
+                                travel_time_min: routeData.safe_corridor?.estimated_transit_time_min || 15,
+                                total_length_km: routeData.safe_corridor?.total_distance_km || 10,
+                                max_water_depth_m: (waterDepth * 0.3) / 100,
+                              },
+                              assigned_hospital: {
+                                name: destName,
+                                beds_trauma_avail: 16,
+                                beds_icu_avail: 18,
+                                beds_general_avail: 72,
+                              },
+                              assigned_vehicle: {
+                                callsign: 'Verified Emergency Corridor',
+                              },
+                            }
+                          : null
+                      }
                       disasterType={disasterType}
                       onOpenSOS={() => setIsSOSOpen(true)}
                     />
@@ -577,7 +806,6 @@ export default function App() {
                 )}
               </div>
 
-              {/* Bottom Contextual Tactical Drawer (Tabs) */}
               <TacticalDrawer
                 routeData={routeData}
                 fleet={fleet}
@@ -595,7 +823,7 @@ export default function App() {
         </>
       )}
 
-      {/* 3. Modals */}
+      {/* Global Modals */}
       <AuthModal
         isOpen={isAuthOpen}
         onClose={() => setIsAuthOpen(false)}
@@ -614,10 +842,7 @@ export default function App() {
         onReportSubmitted={loadCityData}
       />
 
-      <GuideModal
-        isOpen={isGuideOpen}
-        onClose={() => setIsGuideOpen(false)}
-      />
+      <GuideModal isOpen={isGuideOpen} onClose={() => setIsGuideOpen(false)} />
 
       <HackathonPitchModal
         isOpen={isPitchOpen}

@@ -1,47 +1,96 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+:root {
+  --bg-primary: #FFF9F5;
+  --bg-secondary: #FFFFFF;
+  --bg-peach: #FCE9DD;
+  --accent-light: #F6B17A;
+  --accent-primary: #F28C45;
+  --accent-dark: #E87532;
+  --text-primary: #202124;
+  --text-secondary: #737373;
+  --border-warm: #F0E5DD;
+}
+
 @layer base {
+  html,
   body {
-    @apply bg-slate-950 text-slate-100 font-sans antialiased overflow-x-hidden;
+    background-color: #FFF9F5;
+    color: #202124;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3 {
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
   }
 }
 
-/* Glassmorphism utility classes */
-.glass-panel {
-  background: rgba(15, 23, 42, 0.85);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+.raksha-card {
+  background-color: #FFFFFF;
+  border: 1px solid #F0E5DD;
+  border-radius: 1.25rem;
+  box-shadow: 0 4px 20px -4px rgba(32, 33, 36, 0.06);
 }
 
-.glass-panel-elevated {
-  background: rgba(30, 41, 59, 0.90);
-  backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5);
+.raksha-peach-banner {
+  background: linear-gradient(135deg, #FCE9DD 0%, #FFF9F5 100%);
+  border: 1px solid #F0E5DD;
 }
 
-/* Custom Scrollbar */
+.raksha-btn-primary {
+  background: linear-gradient(135deg, #F28C45 0%, #E87532 100%);
+  color: #FFFFFF;
+  transition: transform 0.15s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+  box-shadow: 0 8px 20px -6px rgba(232, 117, 50, 0.48);
+}
+
+.raksha-btn-primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px -6px rgba(232, 117, 50, 0.58);
+}
+
+.raksha-btn-primary:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+/* Warm clean scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #0f172a;
+  background: #FFF9F5;
 }
 ::-webkit-scrollbar-thumb {
-  background: #334155;
-  border-radius: 3px;
+  background: #E7D5C8;
+  border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+  background: #F6B17A;
 }
 
-/* Pulse animation for high severity */
+@keyframes splashFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 @keyframes pulse-ring {
   0% { transform: scale(0.95); opacity: 0.8; }
-  50% { transform: scale(1.15); opacity: 0.3; }
+  50% { transform: scale(1.15); opacity: 0.35; }
   100% { transform: scale(0.95); opacity: 0.8; }
+}
+
+.animate-splash-in {
+  animation: splashFadeIn 0.7s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-pulse-ring {

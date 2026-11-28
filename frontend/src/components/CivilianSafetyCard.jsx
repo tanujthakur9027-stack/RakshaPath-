@@ -4,16 +4,8 @@ import {
   CheckCircle2,
   AlertTriangle,
   Building2,
-  Clock,
-  Compass,
   PhoneCall,
   Info,
-  Waves,
-  Activity,
-  Wind,
-  Mountain,
-  ChevronRight,
-  MapPin
 } from 'lucide-react';
 
 export default function CivilianSafetyCard({
@@ -21,152 +13,140 @@ export default function CivilianSafetyCard({
   activeRouteType = 'primary',
   disasterType = 'flood',
   onOpenSOS = () => {},
-  selectedIncident = null
 }) {
   if (!recommendation) {
     return (
-      <div className="rounded-2xl bg-slate-900/90 border border-slate-800 p-5 text-slate-400 space-y-3">
-        <div className="flex items-center space-x-2 text-slate-300">
-          <ShieldCheck className="w-5 h-5 text-emerald-400" />
-          <h3 className="font-semibold text-sm text-white">Civilian Safety & Evacuation Guidance</h3>
+      <div className="raksha-card p-5 text-[#737373] space-y-3">
+        <div className="flex items-center space-x-2 text-[#202124]">
+          <ShieldCheck className="w-5 h-5 text-[#F28C45]" />
+          <h3 className="font-bold text-sm">Civilian Safety &amp; Evacuation Guidance</h3>
         </div>
-        <p className="text-xs leading-relaxed text-slate-400">
-          Select any active emergency incident on the map or left list to view an instant verified safe route, 
-          hospital bed readiness, and hazard avoidance guidance.
+        <p className="text-xs leading-relaxed">
+          Select a starting point and destination on the Home page to compute a safe route,
+          shelter proximity, and hazard avoidance guidance.
         </p>
       </div>
     );
   }
 
   const route = activeRouteType === 'primary' ? recommendation.primary_route : recommendation.backup_route;
-  const vehicle = recommendation.assigned_vehicle;
   const hospital = recommendation.assigned_hospital;
 
-  // Authentic disaster advice based on active threat
   const disasterTips = {
     flood: [
-      "Avoid low-lying underpasses and riverbank roads where water depth can submerge vehicle engines.",
-      "Move to higher ground immediately if flood water approaches premises.",
-      "Do not walk or drive through flowing water. Turn Around, Don't Drown."
+      'Avoid low-lying underpasses and riverbank roads where water depth can stall engines.',
+      'Move to higher ground immediately if flood water approaches your street.',
+      'Never walk or drive through fast-flowing water.',
     ],
     earthquake: [
-      "Keep clear of older masonry overpasses and building facades with visible structural cracks.",
-      "Stay in open spaces away from high-tension utility wires, flyovers, and glass buildings.",
-      "Be prepared for potential aftershocks before re-entering compromised structures."
+      'Keep clear of older masonry overpasses and facades with visible cracks.',
+      'Stay in open spaces away from power lines and glass structures.',
+      'Be prepared for aftershocks before re-entering buildings.',
     ],
     cyclone: [
-      "Stay indoors away from windows until official all-clear advisories are issued.",
-      "Never touch or step near dangling electrical cables or uprooted utility poles.",
-      "Avoid driving through tree-lined avenues prone to sudden canopy collapse."
+      'Stay indoors away from windows until official all-clear advisories are issued.',
+      'Never touch dangling electrical cables or uprooted utility poles.',
+      'Avoid tree-lined avenues prone to falling branches.',
     ],
     landslide: [
-      "Avoid sheer hillside roads and mountain valley passes during intense rainfall.",
-      "Watch for sudden surges of muddy water or rolling stones on road cuts.",
-      "Evacuate hillside structures immediately if ground cracking or tilting trees are noticed."
-    ]
+      'Avoid steep hillside cuts and mountain valley passes during heavy rain.',
+      'Watch for sudden surges of muddy water or rolling stones.',
+      'Evacuate slopes immediately if ground cracks appear.',
+    ],
   };
 
   const tips = disasterTips[disasterType] || disasterTips.flood;
 
-  // Specific hazard avoided callout
   const hazardAvoidedText = {
-    flood: "Bypassed submerged lowland underpass (45+ cm water depth) to prevent engine stalling.",
-    earthquake: "Diverted away from older flyover deck with structural tremor advisory.",
-    cyclone: "Bypassed tree-canopied corridor blocked by uprooted banyan trees and downed power lines.",
-    landslide: "Rerouted around steep hill cut road prone to active rockfalls."
+    flood: 'Bypassed submerged lowland links to keep travel within safe ground clearance.',
+    earthquake: 'Diverted away from older overpass spans with structural advisory.',
+    cyclone: 'Bypassed tree-canopied corridor prone to windfall obstructions.',
+    landslide: 'Rerouted around steep hillside road prone to rockfall.',
   };
 
   return (
-    <div className="rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden shadow-xl space-y-4 p-5">
-      {/* Top Status Header */}
-      <div className="flex items-start justify-between border-b border-slate-800 pb-4">
+    <div className="raksha-card space-y-4 p-5 text-[#202124]">
+      <div className="flex items-start justify-between border-b border-[#F0E5DD] pb-4">
         <div>
           <div className="flex items-center space-x-2">
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="text-[11px] font-mono tracking-wider font-bold uppercase text-emerald-400">
-              Verified Safe Evacuation Path
+            <span className="text-[11px] font-bold tracking-wider uppercase text-emerald-700">
+              Safe Route Advisory
             </span>
           </div>
-          <h3 className="font-bold text-base text-white mt-1">
+          <h3 className="font-display font-extrabold text-base text-[#202124] mt-1">
             {activeRouteType === 'primary' ? 'Recommended Primary Corridor' : 'Alternate Diversion Route'}
           </h3>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Inspected and cleared for emergency transit under active {disasterType} conditions.
+          <p className="text-xs text-[#737373] mt-0.5">
+            Evaluated for safer transit under {disasterType.replace('_', ' ')} conditions.
           </p>
         </div>
 
-        {/* Quick ETA Badge */}
-        <div className="text-right bg-slate-950/80 px-3 py-2 rounded-xl border border-slate-800">
-          <div className="text-lg font-bold font-mono text-emerald-400">
+        <div className="text-right bg-[#FCE9DD] px-3 py-2 rounded-xl border border-[#F6B17A]/60 shrink-0">
+          <div className="text-lg font-extrabold font-mono text-[#E87532]">
             {Math.round(route?.travel_time_min || 12)} min
           </div>
-          <div className="text-[10px] text-slate-400 font-medium">Estimated Time</div>
+          <div className="text-[10px] text-[#737373] font-medium">Estimated Time</div>
         </div>
       </div>
 
-      {/* 3 Plain-Language Safety Reasons */}
       <div className="space-y-2.5">
-        <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-          <Info className="w-3.5 h-3.5 text-cyan-400" />
-          Why This Route Is Safe:
+        <h4 className="text-xs font-bold uppercase tracking-wider text-[#737373] flex items-center gap-1.5">
+          <Info className="w-3.5 h-3.5 text-[#F28C45]" />
+          Why This Route Is Recommended
         </h4>
 
         <div className="space-y-2 text-xs">
-          {/* Reason 1 */}
-          <div className="flex items-start space-x-2.5 p-2.5 rounded-xl bg-slate-950/50 border border-slate-800/80">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+          <div className="flex items-start space-x-2.5 p-2.5 rounded-xl bg-[#FFF9F5] border border-[#F0E5DD]">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
             <div>
-              <span className="font-semibold text-slate-200">High-Elevation Corridor: </span>
-              <span className="text-slate-400">
-                Utilizes structurally sound, dry highway corridors and modern bridges.
+              <span className="font-bold text-[#202124]">Risk-Checked Path: </span>
+              <span className="text-[#737373]">
+                Favors elevated roads and bridges ahead of low-lying chokepoints.
               </span>
             </div>
           </div>
 
-          {/* Reason 2: Hazard Avoided */}
-          <div className="flex items-start space-x-2.5 p-2.5 rounded-xl bg-slate-950/50 border border-amber-900/30">
-            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+          <div className="flex items-start space-x-2.5 p-2.5 rounded-xl bg-orange-50/70 border border-orange-200">
+            <AlertTriangle className="w-4 h-4 text-[#E87532] shrink-0 mt-0.5" />
             <div>
-              <span className="font-semibold text-amber-300">Hazard Diverted: </span>
-              <span className="text-slate-400">
+              <span className="font-bold text-[#E87532]">Hazard Avoided: </span>
+              <span className="text-[#737373]">
                 {hazardAvoidedText[disasterType] || hazardAvoidedText.flood}
               </span>
             </div>
           </div>
 
-          {/* Reason 3: Hospital Beds Verified */}
-          <div className="flex items-start space-x-2.5 p-2.5 rounded-xl bg-slate-950/50 border border-slate-800/80">
-            <Building2 className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+          <div className="flex items-start space-x-2.5 p-2.5 rounded-xl bg-[#FFF9F5] border border-[#F0E5DD]">
+            <Building2 className="w-4 h-4 text-[#F28C45] shrink-0 mt-0.5" />
             <div>
-              <span className="font-semibold text-slate-200">Hospital Bed Pre-Reserved: </span>
-              <span className="text-slate-400">
-                {hospital?.name || 'Nearest Government Hospital'} has verified emergency capacity (Trauma: {hospital?.beds_trauma_avail || 8} open, ICU: {hospital?.beds_icu_avail || 4} open).
+              <span className="font-bold text-[#202124]">Nearest Medical Hub: </span>
+              <span className="text-[#737373]">
+                {hospital?.name || 'District Emergency Hospital'} (Reference capacity: Trauma {hospital?.beds_trauma_avail ?? 'N/A'}, ICU {hospital?.beds_icu_avail ?? 'N/A'}).
               </span>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Official Disaster Safety Advisory */}
-      <div className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800/70 space-y-2">
-        <h4 className="text-[11px] font-semibold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-          <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-          Official Civilian Safety Guidelines:
+      <div className="p-3.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] space-y-2">
+        <h4 className="text-[11px] font-bold text-[#202124] uppercase tracking-wider flex items-center gap-1.5">
+          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+          Safety Guidelines
         </h4>
-        <ul className="space-y-1.5 text-xs text-slate-400">
+        <ul className="space-y-1.5 text-xs text-[#737373]">
           {tips.map((tip, idx) => (
             <li key={idx} className="flex items-start space-x-2">
-              <span className="text-emerald-500 font-bold shrink-0">•</span>
+              <span className="text-[#F28C45] font-bold shrink-0">•</span>
               <span>{tip}</span>
             </li>
           ))}
         </ul>
       </div>
 
-      {/* 1-Click SOS Action Button */}
       <button
         onClick={onOpenSOS}
-        className="w-full py-3 px-4 rounded-xl bg-rose-600/90 hover:bg-rose-600 text-white font-semibold text-xs transition-colors flex items-center justify-center space-x-2 shadow-lg shadow-rose-950/40"
+        className="w-full py-3 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs transition flex items-center justify-center space-x-2 shadow-sm"
       >
         <PhoneCall className="w-4 h-4" />
         <span>Need Emergency Help or Report Danger (SOS)</span>
