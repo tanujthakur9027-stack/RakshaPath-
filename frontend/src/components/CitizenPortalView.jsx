@@ -200,12 +200,14 @@ export default function CitizenPortalView({
                         max_water_depth_m: 0.15,
                       },
                       assigned_hospital: {
-                        name: destName,
-                        beds_trauma_avail: 16,
-                        beds_icu_avail: 18,
-                        beds_general_avail: 72,
+                        name: hospitals[0]?.name || destName,
+                        beds_trauma_avail: hospitals[0]?.beds_trauma_avail ?? 'N/A',
+                        beds_icu_avail: hospitals[0]?.beds_icu_avail ?? 'N/A',
+                        beds_general_avail: hospitals[0]?.beds_general_avail ?? 'N/A',
                       },
-                      assigned_vehicle: { callsign: 'Verified Safe Route' },
+                      assigned_vehicle: {
+                        callsign: routeData.source === 'fastapi_backend_router' ? 'Backend Verified Route' : 'Edge Fallback Route',
+                      },
                     }
                   : null
               }

@@ -103,11 +103,11 @@ def test_sensors_iot_ingestion_abnormal_detection_and_honest_adapters():
 def test_live_crew_gps_tracking_and_eta():
     # Before live GPS update, fleet marks live_gps_available = False (no fabricated GPS!)
     fleet_before = client.get("/fleet?region_id=prayagraj").json()["fleet"]
-    amb = next(u for u in fleet_before if u["unit_id"] == "AMB-01")
+    amb = next(u for u in fleet_before if u["unit_id"] == "AMB-02")
     assert amb["gps_source"] == "station_base"
     assert amb["live_gps_available"] is False
 
-    # Create an incident so AMB-01 or assigned unit can track ETA
+    # Create an incident so AMB-02 or assigned unit can track ETA
     inc_resp = client.post("/incidents", json={
         "lat": 25.4430,
         "lon": 81.8550,
@@ -119,12 +119,12 @@ def test_live_crew_gps_tracking_and_eta():
     inc_id = inc_resp["incident"]["id"]
 
     # Send real GPS telemetry update
-    crew_tok = _get_token("crew-amb01", "field_crew")
+    crew_tok = _get_token("crew-amb02", "field_crew")
     gps_resp = client.post(
         "/telemetry/gps",
         headers={"Authorization": f"Bearer {crew_tok}"},
         json={
-            "unit_id": "AMB-01",
+            "unit_id": "AMB-02",
             "region_id": "prayagraj",
             "lat": 25.4480,
             "lon": 81.8420,

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Header from './components/Header';
 import MapView from './components/MapView';
 import TacticalSidebar from './components/TacticalSidebar';
@@ -58,6 +58,7 @@ export default function App() {
   const [wsStatus, setWsStatus] = useState('disconnected');
   const [operatingMode, setOperatingMode] = useState('hybrid');
   const [realtimeTick, setRealtimeTick] = useState(0);
+  const [liveCrewDispatch, setLiveCrewDispatch] = useState(null);
 
   // Selected Territory & Endpoints
   const [selectedState, setSelectedState] = useState('Uttar Pradesh');
@@ -219,13 +220,15 @@ export default function App() {
         waterDepth,
         damageLevel,
         debrisLevel,
-        incidents
+        incidents,
+        currentCityId,
+        disasterType
       );
       setRouteData(res);
     } catch (err) {
       console.error('Route calculation error:', err);
     }
-  }, [originNodeId, destNodeId, vehicleType, waterDepth, damageLevel, debrisLevel, incidents]);
+  }, [originNodeId, destNodeId, vehicleType, waterDepth, damageLevel, debrisLevel, incidents, currentCityId, disasterType]);
 
   useEffect(() => {
     recalculateRoute();
@@ -249,6 +252,13 @@ export default function App() {
     loadCityData();
   }, [loadCityData]);
 
+  const loadCityDataRef = useRef(loadCityData);
+  const recalculateRouteRef = useRef(recalculateRoute);
+  useEffect(() => {
+    loadCityDataRef.current = loadCityData;
+    recalculateRouteRef.current = recalculateRoute;
+  }, [loadCityData, recalculateRoute]);
+
   // Real-time WebSocket Connection & Event Listeners (Module 2)
   useEffect(() => {
     const sess = api.getSession();
@@ -264,7 +274,7 @@ export default function App() {
 
       if (event_type === 'mode.changed' && payload?.mode) {
         setOperatingMode(payload.mode);
-        loadCityData();
+        loadCityDataRef.current();
       } else if (event_type === 'incident.created' && payload?.incident) {
         setIncidents((prev) => {
           if (prev.some((i) => i.id === payload.incident.id)) return prev;
@@ -279,12 +289,35 @@ export default function App() {
         setFleet((prev) =>
           prev.map((u) =>
             (u.unit_id || u.id) === payload.unit_id
-              ? { ...u, lat: payload.lat, lon: payload.lon, crew_status: payload.crew_status, live_gps_available: true }
+              ? {
+                  ...u,
+                  lat: payload.lat,
+                  lon: payload.lon,
+                  crew_status: payload.crew_status,
+                  current_eta_minutes: payload.current_eta_minutes,
+                  live_gps_available: true,
+                }
               : u
           )
         );
-      } else if (event_type === 'report.verified' && payload?.graph_updated) {
-        recalculateRoute();
+      } else if (event_type === 'dispatch.assigned' && payload?.recommendation) {
+        setLiveCrewDispatch(payload.recommendation);
+        if (payload.recommendation.primary_route?.coordinates?.length > 1) {
+          setRouteData((prev) => ({
+            ...(prev || {}),
+            source: 'websocket_dispatch_update',
+            safe_corridor: {
+              ...(prev?.safe_corridor || {}),
+              coordinates: payload.recommendation.primary_route.coordinates,
+              total_distance_km: payload.recommendation.primary_route.distance_km ?? prev?.safe_corridor?.total_distance_km,
+              estimated_transit_time_min: payload.recommendation.primary_route.eta_minutes ?? prev?.safe_corridor?.estimated_transit_time_min,
+            },
+          }));
+        }
+        loadCityDataRef.current();
+      } else if (['report.verified', 'road.closed', 'dispatch.reoptimized'].includes(event_type)) {
+        recalculateRouteRef.current();
+        loadCityDataRef.current();
       }
     });
 
@@ -293,7 +326,7 @@ export default function App() {
       unsubEvents();
       realtimeClient.disconnect();
     };
-  }, [currentCityId, currentUser, loadCityData, recalculateRoute]);
+  }, [currentCityId, currentUser?.user_id]);
 
   // Ground Incident Transmission Handler
   const handleReportIncident = async (newIncidentData) => {
@@ -395,6 +428,7 @@ export default function App() {
           originName={originName}
           destName={destName}
           vehicleType={vehicleType}
+          liveCrewDispatch={liveCrewDispatch}
           onReportIncident={handleReportIncident}
           selectedState={selectedState}
           selectedDistrict={selectedDistrict}

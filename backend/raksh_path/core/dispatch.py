@@ -403,12 +403,19 @@ class DispatchEngine:
             m for m in active_missions.values()
             if m.get("status") == "in_transit" and m.get("incident", {}).get("region_id", self.region_id) == self.region_id
         ]
-        all_target_incidents = [m["incident"] for m in region_missions] + [
+        active_inc_ids = {m["incident_id"] for m in region_missions}
+        unassigned_pending = [
             inc for inc in pending_incidents
-            if inc.get("status") in ("pending", "claimed") and inc.get("id") not in {m["incident_id"] for m in region_missions}
+            if inc.get("status") in ("pending", "claimed") and inc.get("id") not in active_inc_ids
         ]
+        # Prioritize claimed & highest-severity incidents and bound matrix size for sub-second response
+        unassigned_pending.sort(
+            key=lambda x: (1 if x.get("status") == "claimed" else 0, x.get("severity", 3)),
+            reverse=True,
+        )
+        all_target_incidents = [m["incident"] for m in region_missions] + unassigned_pending[:8]
         if not all_target_incidents:
-            return {"trigger_reason": trigger_reason, "evaluated_incidents": 0, "proposals": []}
+            return {"trigger_reason": trigger_reason, "evaluated_incidents": 0, "proposals": [], "previous_assignments": [], "updated_assignments": []}
 
         candidate_units = [u for u in self.fleet if u.get("status") in ("available", "dispatched")]
         if not candidate_units:
@@ -454,6 +461,8 @@ class DispatchEngine:
 
         row_ind, col_ind = linear_sum_assignment(cost_matrix)
         proposals: List[Dict[str, Any]] = []
+        previous_assignments: List[Dict[str, Any]] = []
+        updated_assignments: List[Dict[str, Any]] = []
 
         for i_idx, u_idx in zip(row_ind, col_ind):
             if cost_matrix[i_idx, u_idx] >= 900000.0:
@@ -462,8 +471,79 @@ class DispatchEngine:
             inc_id = inc["id"]
             trip = best_triplets[(i_idx, u_idx)]
             existing_mission = current_assignment_by_inc.get(inc_id)
+            proposed_unit = trip["unit"]
+            proposed_hosp = trip["hospital"]
+
+            primary_coords = trip["leg1"]["primary_route"]["coordinates"] + trip["leg2"]["primary_route"]["coordinates"]
+            backup_coords = trip["leg1"]["backup_route"]["coordinates"] + trip["leg2"]["backup_route"]["coordinates"]
+            new_rec = {
+                "success": True,
+                "incident_id": inc_id,
+                "recommended_unit": proposed_unit,
+                "recommended_hospital": proposed_hosp,
+                "total_eta_minutes": trip["total_eta_min"],
+                "total_distance_km": trip["total_distance_km"],
+                "combined_reliability_pct": trip["combined_reliability_pct"],
+                "explanation": self.generate_explanation(inc, trip, scenario_id),
+                "primary_route": {
+                    "coordinates": primary_coords,
+                    "path_nodes": trip["leg1"]["primary_route"].get("path_nodes", []),
+                    "overall_reliability_pct": trip["combined_reliability_pct"],
+                    "eta_minutes": trip["total_eta_min"],
+                    "distance_km": trip["total_distance_km"],
+                },
+                "backup_route": {
+                    "coordinates": backup_coords,
+                    "overall_reliability_pct": round((trip["leg1"]["backup_route"]["overall_reliability_pct"] * trip["leg2"]["backup_route"]["overall_reliability_pct"]) / 100.0, 1),
+                    "eta_minutes": round(trip["leg1"]["backup_route"]["total_duration_minutes"] + trip["leg2"]["backup_route"]["total_duration_minutes"], 1),
+                    "distance_km": round(trip["leg1"]["backup_route"]["total_distance_km"] + trip["leg2"]["backup_route"]["total_distance_km"], 2),
+                },
+            }
 
             if not existing_mission:
+                # Assign unassigned pending/claimed incident directly via Hungarian optimizer
+                for u in self.fleet:
+                    if u["unit_id"] == proposed_unit["unit_id"]:
+                        u["status"] = "dispatched"
+                        u["current_incident_id"] = inc_id
+                active_missions[f"MSN-{inc_id}"] = {
+                    "mission_id": f"MSN-{inc_id}",
+                    "incident_id": inc_id,
+                    "incident": inc,
+                    "unit": proposed_unit,
+                    "hospital": proposed_hosp,
+                    "primary_route": new_rec["primary_route"],
+                    "backup_route": new_rec["backup_route"],
+                    "active_route_type": "primary",
+                    "initial_reliability_pct": trip["combined_reliability_pct"],
+                    "current_reliability_pct": trip["combined_reliability_pct"],
+                    "status": "in_transit",
+                    "created_at_hour": start_hour,
+                }
+                record_assignment_history(
+                    incident_id=inc_id,
+                    unit_id=proposed_unit["unit_id"],
+                    hospital_id=proposed_hosp["id"],
+                    assigned_by=actor_id,
+                    action="hungarian_assigned",
+                    eta_minutes=trip["total_eta_min"],
+                    reliability_pct=trip["combined_reliability_pct"],
+                    reason=trigger_reason,
+                )
+                updated_assignments.append({
+                    "incident_id": inc_id,
+                    "unit_id": proposed_unit["unit_id"],
+                    "hospital_id": proposed_hosp["id"],
+                    "eta_minutes": trip["total_eta_min"],
+                    "reliability_pct": trip["combined_reliability_pct"],
+                    "primary_route": new_rec["primary_route"],
+                    "action": "hungarian_assigned",
+                })
+                ws_manager.broadcast_sync(
+                    event_type="dispatch.assigned",
+                    payload={"incident_id": inc_id, "recommendation": new_rec, "assigned_by": actor_id, "reason": trigger_reason},
+                    region_id=inc.get("region_id", self.region_id),
+                )
                 continue
 
             orig_unit = existing_mission["unit"]
@@ -471,15 +551,48 @@ class DispatchEngine:
             orig_eta = float(existing_mission["primary_route"].get("eta_minutes") or trip["total_eta_min"])
             orig_rel = float(existing_mission.get("current_reliability_pct") or 100.0)
 
-            proposed_unit = trip["unit"]
-            proposed_hosp = trip["hospital"]
+            previous_assignments.append({
+                "incident_id": inc_id,
+                "unit_id": orig_unit["unit_id"],
+                "hospital_id": orig_hosp["id"],
+                "eta_minutes": orig_eta,
+                "reliability_pct": orig_rel,
+            })
+
+            # Always refresh the active mission's route geometry/ETA when road conditions change
+            if proposed_unit["unit_id"] == orig_unit["unit_id"] and proposed_hosp["id"] == orig_hosp["id"]:
+                existing_mission["primary_route"] = new_rec["primary_route"]
+                existing_mission["backup_route"] = new_rec["backup_route"]
+                existing_mission["current_reliability_pct"] = trip["combined_reliability_pct"]
+                updated_assignments.append({
+                    "incident_id": inc_id,
+                    "unit_id": orig_unit["unit_id"],
+                    "hospital_id": orig_hosp["id"],
+                    "eta_minutes": trip["total_eta_min"],
+                    "reliability_pct": trip["combined_reliability_pct"],
+                    "primary_route": new_rec["primary_route"],
+                    "action": "route_recalculated",
+                })
+                ws_manager.broadcast_sync(
+                    event_type="dispatch.assigned",
+                    payload={"incident_id": inc_id, "recommendation": new_rec, "assigned_by": actor_id, "reason": trigger_reason},
+                    region_id=inc.get("region_id", self.region_id),
+                )
+                continue
+
             eta_imp = round(orig_eta - trip["total_eta_min"], 1)
             rel_gain = round(trip["combined_reliability_pct"] - orig_rel, 1)
 
             # Threshold check: do NOT propose reassignment for small/marginal updates
-            if proposed_unit["unit_id"] == orig_unit["unit_id"] and proposed_hosp["id"] == orig_hosp["id"]:
-                continue
             if eta_imp < self.min_eta_improvement_min and rel_gain < self.min_reliability_gain_pct:
+                updated_assignments.append({
+                    "incident_id": inc_id,
+                    "unit_id": orig_unit["unit_id"],
+                    "hospital_id": orig_hosp["id"],
+                    "eta_minutes": orig_eta,
+                    "reliability_pct": orig_rel,
+                    "action": "kept_within_hysteresis",
+                })
                 continue
 
             prop = {
@@ -502,13 +615,22 @@ class DispatchEngine:
             }
             save_reoptimization_proposal(prop)
             proposals.append(prop)
+            updated_assignments.append({
+                "incident_id": inc_id,
+                "unit_id": proposed_unit["unit_id"],
+                "hospital_id": proposed_hosp["id"],
+                "eta_minutes": trip["total_eta_min"],
+                "reliability_pct": trip["combined_reliability_pct"],
+                "primary_route": new_rec["primary_route"],
+                "action": "proposal_pending",
+            })
             ws_manager.broadcast_sync(
                 event_type="dispatch.proposal_created",
                 payload=prop,
                 region_id=prop["region_id"],
             )
 
-        return {
+        reopt_summary = {
             "trigger_reason": trigger_reason,
             "evaluated_incidents": len(all_target_incidents),
             "thresholds": {
@@ -516,8 +638,17 @@ class DispatchEngine:
                 "min_reliability_gain_pct": self.min_reliability_gain_pct,
                 "hysteresis_penalty": self.reassignment_hysteresis_penalty,
             },
+            "previous_assignments": previous_assignments,
+            "updated_assignments": updated_assignments,
             "proposals": proposals,
         }
+        if updated_assignments or proposals:
+            ws_manager.broadcast_sync(
+                event_type="dispatch.reoptimized",
+                payload=reopt_summary,
+                region_id=self.region_id,
+            )
+        return reopt_summary
 
     def decide_reoptimization_proposal(
         self,
@@ -544,6 +675,7 @@ class DispatchEngine:
             mission = active_missions.get(mission_id)
             new_unit = next((u for u in self.fleet if u["unit_id"] == prop["proposed_unit_id"]), None)
             new_hosp = next((h for h in self.hospitals if h["id"] == prop["proposed_hospital_id"]), None)
+            new_route_payload = None
             if mission and new_unit and new_hosp:
                 old_unit_id = mission["unit"]["unit_id"]
                 for u in self.fleet:
@@ -555,6 +687,34 @@ class DispatchEngine:
                         u["current_incident_id"] = prop["incident_id"]
                 mission["unit"] = new_unit
                 mission["hospital"] = new_hosp
+                triplet = self.evaluate_triplet(mission["incident"], new_unit, new_hosp)
+                if triplet:
+                    new_route_payload = {
+                        "coordinates": triplet["leg1"]["primary_route"]["coordinates"] + triplet["leg2"]["primary_route"]["coordinates"],
+                        "path_nodes": triplet["leg1"]["primary_route"].get("path_nodes", []),
+                        "overall_reliability_pct": triplet["combined_reliability_pct"],
+                        "eta_minutes": triplet["total_eta_min"],
+                        "distance_km": triplet["total_distance_km"],
+                    }
+                    mission["primary_route"] = new_route_payload
+                    ws_manager.broadcast_sync(
+                        event_type="dispatch.assigned",
+                        payload={
+                            "incident_id": prop["incident_id"],
+                            "recommendation": {
+                                "success": True,
+                                "incident_id": prop["incident_id"],
+                                "recommended_unit": new_unit,
+                                "recommended_hospital": new_hosp,
+                                "total_eta_minutes": triplet["total_eta_min"],
+                                "combined_reliability_pct": triplet["combined_reliability_pct"],
+                                "primary_route": new_route_payload,
+                            },
+                            "assigned_by": actor_id,
+                            "reason": f"Approved re-optimization {proposal_id}",
+                        },
+                        region_id=prop["region_id"],
+                    )
 
             record_assignment_history(
                 incident_id=prop["incident_id"],

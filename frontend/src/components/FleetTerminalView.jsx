@@ -36,6 +36,7 @@ export default function FleetTerminalView({
   originName,
   destName,
   vehicleType = 'ambulance',
+  liveCrewDispatch = null,
   onReportIncident,
   selectedState,
   selectedDistrict,
@@ -107,7 +108,8 @@ export default function FleetTerminalView({
 
   const transmitGPS = async (lat, lon, speedMps, accuracy, heading) => {
     const kph = speedMps != null && !Number.isNaN(speedMps) ? Math.round(speedMps * 3.6 * 10) / 10 : 0.0;
-    setLiveCoords({ lat, lon, accuracy });
+    const fixedAt = new Date().toISOString();
+    setLiveCoords({ lat, lon, accuracy, fixedAt });
     setLiveSpeedKph(kph);
     const res = await api.sendCrewGPS({
       unit_id: selectedUnitId,
@@ -124,6 +126,29 @@ export default function FleetTerminalView({
     if (res?.route_safety_alert) {
       setRouteSafetyAlert(res.route_safety_alert);
     }
+  };
+
+  const requestSingleGPSFix = () => {
+    if (!navigator.geolocation) {
+      setGpsPermissionState('unsupported');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGpsPermissionState('granted');
+        transmitGPS(
+          pos.coords.latitude,
+          pos.coords.longitude,
+          pos.coords.speed,
+          pos.coords.accuracy,
+          pos.coords.heading
+        );
+      },
+      () => {
+        setGpsPermissionState('denied');
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
+    );
   };
 
   const toggleLiveGPS = () => {
@@ -192,6 +217,7 @@ export default function FleetTerminalView({
     try {
       const lat = liveCoords?.lat ?? mapCenter[1];
       const lon = liveCoords?.lon ?? mapCenter[0];
+      const reportedAt = new Date().toISOString();
       const res = await api.submitFieldReport(
         {
           region_id: currentCityId,
@@ -204,6 +230,7 @@ export default function FleetTerminalView({
           vehicle_accessibility: vehicleAccess,
           severity: severityRating,
           description: blockReason,
+          reported_at: reportedAt,
         },
         photoFile,
         voiceBlob
@@ -213,7 +240,7 @@ export default function FleetTerminalView({
       setReportFeedback(
         res.queued_offline
           ? 'Offline: Report queued locally and will auto-sync when connectivity returns.'
-          : `Report ${res.report?.id} submitted as PENDING VERIFICATION (awaiting Dispatcher review).`
+          : `Report ${res.report?.id} saved & added to Officer Incident Queue (${res.report?.linked_incident_id || 'Pending Verification'}).`
       );
       setPhotoFile(null);
       setVoiceBlob(null);
@@ -281,13 +308,20 @@ export default function FleetTerminalView({
                 </select>
               </div>
               <p className="text-xs text-slate-400 font-medium mt-1">
-                {vehicleProfile.name} • Wading Clearance: <b className="text-cyan-300">{vehicleProfile.max_water_depth_cm} cm</b>
+                {vehicleProfile.name} • Wading Clearance: <b className="text-cyan-300">{vehicleProfile.max_water_clearance_cm || 30} cm</b>
               </p>
             </div>
           </div>
 
           {/* Genuine Hardware/Browser Telemetry Indicators */}
           <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+            <button
+              onClick={requestSingleGPSFix}
+              className="px-3 py-1.5 rounded-xl border border-cyan-700 bg-cyan-950/40 hover:bg-cyan-900/50 text-cyan-300 font-bold flex items-center gap-1.5 transition"
+            >
+              <MapPin className="w-3.5 h-3.5" />
+              <span>GET GPS FIX</span>
+            </button>
             <button
               onClick={toggleLiveGPS}
               className={`px-3 py-1.5 rounded-xl border font-bold flex items-center gap-1.5 transition ${
@@ -320,6 +354,24 @@ export default function FleetTerminalView({
             </button>
           </div>
         </div>
+
+        {/* Live Dispatch / Hungarian Route Update Banner */}
+        {liveCrewDispatch && (
+          <div className="p-4 rounded-2xl bg-cyan-950/60 border border-cyan-500/60 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="space-y-1">
+              <div className="font-bold text-cyan-200 flex items-center gap-1.5">
+                <Navigation className="w-4 h-4 text-cyan-400" />
+                Live Dispatch Update via WebSocket: Incident {liveCrewDispatch.incident_id}
+              </div>
+              <div className="text-slate-300">
+                Unit: <b>{liveCrewDispatch.recommended_unit?.unit_id}</b> → Hospital: <b>{liveCrewDispatch.recommended_hospital?.name}</b> • ETA: <b>{liveCrewDispatch.total_eta_minutes} min</b> • Reliability: <b>{liveCrewDispatch.combined_reliability_pct}%</b>
+              </div>
+            </div>
+            <span className="px-2.5 py-1 rounded-lg bg-emerald-950 text-emerald-300 border border-emerald-700 font-mono font-bold">
+              ROUTE UPDATED
+            </span>
+          </div>
+        )}
 
         {/* Route Safety Watchdog Confirmation Banner */}
         {routeSafetyAlert && (
@@ -391,10 +443,10 @@ export default function FleetTerminalView({
               <Compass className="w-3.5 h-3.5 text-amber-400" /> GPS Coordinates
             </div>
             <div className="text-xs font-bold font-mono text-emerald-400 mt-2">
-              {liveCoords ? `${liveCoords.lat.toFixed(4)}, ${liveCoords.lon.toFixed(4)}` : 'NO LIVE FIX'}
+              {liveCoords ? `${liveCoords.lat.toFixed(5)}, ${liveCoords.lon.toFixed(5)}` : 'NO LIVE FIX'}
             </div>
             <div className="text-[10px] text-slate-400 mt-0.5">
-              {liveCoords?.accuracy ? `±${Math.round(liveCoords.accuracy)}m accuracy` : 'Station Base'}
+              {liveCoords?.accuracy ? `±${Math.round(liveCoords.accuracy)}m • ${new Date(liveCoords.fixedAt).toLocaleTimeString()}` : `Permission: ${gpsPermissionState}`}
             </div>
           </div>
         </div>
@@ -545,8 +597,13 @@ export default function FleetTerminalView({
                 </button>
               </div>
 
-              <div className="text-[10px] text-slate-400">
-                Auto-Geotag: {liveCoords ? `${liveCoords.lat.toFixed(5)}, ${liveCoords.lon.toFixed(5)} (GPS)` : 'Map Center Fallback'} • Requires Dispatcher verification before updating hazard map.
+              <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-[11px] font-mono text-slate-300 space-y-1">
+                <div>
+                  GPS Coords: <b>{liveCoords ? `${liveCoords.lat.toFixed(5)}, ${liveCoords.lon.toFixed(5)} (Device GPS)` : `${mapCenter[1].toFixed(5)}, ${mapCenter[0].toFixed(5)} (Map Center — Grant GPS for live fix)`}</b>
+                </div>
+                <div>
+                  Timestamp: <b>{new Date().toISOString()}</b> • Verification: <span className="text-amber-300">Pending Dispatcher Review</span>
+                </div>
               </div>
 
               <button

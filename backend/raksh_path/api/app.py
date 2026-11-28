@@ -507,6 +507,95 @@ def list_sensor_observations(
     return {"success": True, "mode": mode_manager.mode, "observations": obs}
 
 
+@app.get("/weather/live")
+async def get_live_weather_and_river(region_id: str = Query("prayagraj")):
+    """
+    Fetches live Open-Meteo weather & GloFAS river discharge for the region
+    and reports honest connection/freshness metadata for all official feeds.
+    """
+    reg = region_manager.get_region(region_id)
+    center = reg.get("center", {"lat": 25.4358, "lon": 81.8463})
+    om_weather = await adapter_registry.adapters["open_meteo_weather"].fetch(region_id, center["lat"], center["lon"])
+    om_flood = await adapter_registry.adapters["open_meteo_flood"].fetch(region_id, center["lat"], center["lon"])
+    return {
+        "success": True,
+        "region_id": region_id,
+        "region_name": reg.get("name", region_id),
+        "synced_at": datetime.now(timezone.utc).isoformat(),
+        "weather": om_weather.to_dict(),
+        "river_discharge": om_flood.to_dict(),
+        "all_sources": adapter_registry.list_health(),
+    }
+
+
+@app.post("/api/route")
+def compute_backend_route(payload: Dict[str, Any]):
+    """
+    Computes flood-safe emergency corridor vs naive shortest route on the backend road graph.
+    Accepts either lat/lon coordinates or region node coordinates.
+    """
+    region_id = payload.get("region_id", "prayagraj")
+    if router.region_id != region_id:
+        router.switch_region(region_id)
+
+    origin_lat = payload.get("origin_lat")
+    origin_lon = payload.get("origin_lon")
+    dest_lat = payload.get("dest_lat")
+    dest_lon = payload.get("dest_lon")
+
+    G = router.G
+    nodes_list = list(G.nodes(data=True))
+    if (origin_lat is None or origin_lon is None) and nodes_list:
+        origin_lat = nodes_list[0][1]["y"]
+        origin_lon = nodes_list[0][1]["x"]
+    if (dest_lat is None or dest_lon is None) and nodes_list:
+        dest_lat = nodes_list[-1][1]["y"]
+        dest_lon = nodes_list[-1][1]["x"]
+
+    vehicle = payload.get("vehicle_type", "ambulance")
+    disaster_type = payload.get("disaster_type", "flood")
+    res = router.compute_dual_routes(
+        origin_lat=float(origin_lat),
+        origin_lon=float(origin_lon),
+        dest_lat=float(dest_lat),
+        dest_lon=float(dest_lon),
+        vehicle_class=vehicle,
+        start_hour=updater.current_hour,
+        scenario_id=updater.active_scenario_id,
+        severity=int(payload.get("severity", 3)),
+        disaster_type=disaster_type,
+    )
+    if not res.get("success"):
+        raise HTTPException(status_code=400, detail=res.get("message", "No route found"))
+    prim = res["primary_route"]
+    bak = res["backup_route"]
+    return {
+        "success": True,
+        "source": "fastapi_backend_router",
+        "safe_corridor": {
+            "coordinates": prim["coordinates"],
+            "total_distance_km": prim["total_distance_km"],
+            "estimated_transit_time_min": prim["total_duration_minutes"],
+            "average_risk_multiplier": round(100.0 / max(10.0, prim["overall_reliability_pct"]), 2),
+            "safety_grade": "GRADE A - OPTIMAL" if prim["overall_reliability_pct"] >= 85 else "GRADE B - CAUTION",
+            "is_fully_passable": prim["overall_reliability_pct"] >= 50,
+            "segments": prim.get("segments", []),
+        },
+        "shortest_naive": {
+            "coordinates": bak["coordinates"],
+            "total_distance_km": bak["total_distance_km"],
+            "estimated_transit_time_min": bak["total_duration_minutes"],
+            "average_risk_multiplier": round(100.0 / max(10.0, bak["overall_reliability_pct"]), 2),
+            "is_fully_passable": bak["overall_reliability_pct"] >= 50,
+        },
+        "comparison": {
+            "distance_diff_km": round(max(0.0, prim["total_distance_km"] - bak["total_distance_km"]), 2),
+            "risk_reduction_pct": round(max(0.0, prim["overall_reliability_pct"] - bak["overall_reliability_pct"]), 1),
+            "hazards_avoided_count": len(updater.blocked_reports),
+        },
+    }
+
+
 # ----------------- CREW GPS TRACKING (MODULE 3) -----------------
 
 @app.post("/telemetry/gps")
@@ -849,13 +938,27 @@ def claim_incident_endpoint(
     req: IncidentClaimRequest,
     user: Dict[str, Any] = Depends(require_roles("dispatcher", "commander", "admin")),
 ):
-    return claim_incident(
+    res = claim_incident(
         incident_id=incident_id,
         actor_id=user["sub"],
         actor_role=user["role"],
         ttl_minutes=req.ttl_minutes,
         force_override=req.force_override,
     )
+    inc = res["incident"]
+    region_id = inc.get("region_id", "prayagraj")
+    if dispatch_engine.region_id != region_id:
+        dispatch_engine.switch_region(region_id)
+    reopt = dispatch_engine.reoptimize_active_dispatches(
+        active_missions=updater.active_missions,
+        pending_incidents=[i for i in get_all_incidents() if i.get("region_id") == region_id],
+        trigger_reason=f"Incident {incident_id} claimed by {user['sub']}",
+        scenario_id=updater.active_scenario_id,
+        start_hour=updater.current_hour,
+        actor_id=user["sub"],
+    )
+    res["reoptimization"] = reopt
+    return res
 
 
 @app.post("/incidents/{incident_id}/release")
@@ -916,6 +1019,7 @@ def get_command_center_overview(region_id: Optional[str] = Query(None)):
         "success": True,
         **get_command_center_state(region_id=region_id),
         "pending_reoptimizations": dispatch_engine.list_proposals(status_filter="pending"),
+        "reoptimization_proposals": dispatch_engine.list_proposals(),
         "pending_route_confirmations": live_tracker.get_pending_confirmations(),
     }
 
@@ -1185,6 +1289,7 @@ async def create_field_report(
     severity: int = Form(3),
     description: str = Form(""),
     client_report_id: Optional[str] = Form(None),
+    reported_at: Optional[str] = Form(None),
     photo: Optional[UploadFile] = File(None),
     voice_note: Optional[UploadFile] = File(None),
     user: Optional[Dict[str, Any]] = Depends(get_optional_user),
@@ -1214,6 +1319,8 @@ async def create_field_report(
         photo_path=photo_path,
         voice_note_path=voice_path,
         client_report_id=client_report_id,
+        reported_at=reported_at,
+        create_linked_incident=True,
         data_origin="live",
     )
     return {"success": True, "report": saved}
@@ -1320,6 +1427,15 @@ def report_blocked_road(report: BlockedRoadReportRequest):
         region_id=router.region_id,
     )
     live_tracker.evaluate_all_active_missions_safety(reason=report.reason)
+    reopt = dispatch_engine.reoptimize_active_dispatches(
+        active_missions=updater.active_missions,
+        pending_incidents=[i for i in get_all_incidents() if i.get("region_id") == router.region_id],
+        trigger_reason=f"Blocked road reported ({report.u_node} <-> {report.v_node}): {report.reason}",
+        scenario_id=updater.active_scenario_id,
+        start_hour=updater.current_hour,
+        actor_id=report.reporter_callsign,
+    )
+    result["reoptimization"] = reopt
     return result
 
 

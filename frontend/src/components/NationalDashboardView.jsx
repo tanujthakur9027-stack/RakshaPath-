@@ -22,7 +22,11 @@ export default function NationalDashboardView({ onDeployRegion = () => {} }) {
 
   const loadDashboard = async () => {
     setLoading(true);
-    const data = await api.getNationalDashboard();
+    let data = await api.getNationalDashboard();
+    if (data && data.summary?.actively_monitored_basins === 0) {
+      await api.getLiveWeather('prayagraj');
+      data = await api.getNationalDashboard();
+    }
     setDashboard(data);
     setLoading(false);
   };

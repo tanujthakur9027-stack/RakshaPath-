@@ -34,6 +34,7 @@ export default function CollaborativeCommandPanel({
   });
   const [fieldReports, setFieldReports] = useState([]);
   const [routeAlerts, setRouteAlerts] = useState({ data_sufficiency: 'insufficient', alerts: [] });
+  const [lastReoptResult, setLastReoptResult] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [toast, setToast] = useState(null);
 
@@ -71,8 +72,9 @@ export default function CollaborativeCommandPanel({
     setBusyId(incId);
     try {
       await ensureAuth();
-      await api.claimIncident(incId, force);
-      showToast(`Claimed lock on ${incId}`);
+      const res = await api.claimIncident(incId, force);
+      if (res?.reoptimization) setLastReoptResult(res.reoptimization);
+      showToast(`Claimed lock on ${incId}${res?.reoptimization?.updated_assignments?.length ? ` • Hungarian assigned ${res.reoptimization.updated_assignments[0].unit_id}` : ''}`);
       await Promise.all([loadAll(), onRefreshIncidents()]);
     } catch (err) {
       showToast(err.message || 'Could not claim incident (may be locked)', false);
@@ -127,7 +129,8 @@ export default function CollaborativeCommandPanel({
     setBusyId('reopt');
     try {
       const res = await api.triggerReoptimization(regionId, 'Dispatcher manual Hungarian re-optimization');
-      showToast(`Evaluated ${res.evaluated_incidents || 0} incidents; ${res.proposals?.length || 0} proposal(s) generated.`);
+      setLastReoptResult(res);
+      showToast(`Evaluated ${res.evaluated_incidents || 0} incidents; ${res.updated_assignments?.length || 0} assignment(s), ${res.proposals?.length || 0} proposal(s).`);
       await loadAll();
     } catch (err) {
       showToast(err.message || 'Re-optimization failed', false);
@@ -309,12 +312,12 @@ export default function CollaborativeCommandPanel({
         </div>
       )}
 
-      {/* 2. Dynamic Hungarian Re-Optimization Proposals */}
+      {/* 2. Dynamic Hungarian Re-Optimization (Previous vs Updated Assignments) */}
       {subTab === 'reopt' && (
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-slate-400">
-              Hungarian assignment re-evaluation with stability hysteresis (prevents unnecessary fleet churn)
+              Hungarian assignment re-evaluation with stability hysteresis (shows previous vs updated assignments)
             </span>
             <button
               disabled={busyId === 'reopt'}
@@ -326,38 +329,70 @@ export default function CollaborativeCommandPanel({
             </button>
           </div>
 
-          {cmdState.pending_reoptimizations?.length === 0 ? (
+          {lastReoptResult && (lastReoptResult.previous_assignments?.length > 0 || lastReoptResult.updated_assignments?.length > 0) && (
+            <div className="p-3 rounded-xl bg-slate-950 border border-cyan-800/60 space-y-2">
+              <div className="font-bold text-cyan-300">
+                Latest Hungarian Run ({lastReoptResult.trigger_reason})
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px]">
+                <div className="p-2 rounded-lg bg-slate-900 border border-slate-800">
+                  <div className="font-bold text-slate-400 uppercase text-[10px] mb-1">Previous Assignments</div>
+                  {lastReoptResult.previous_assignments?.length ? (
+                    lastReoptResult.previous_assignments.map((a, idx) => (
+                      <div key={idx} className="font-mono text-slate-300">
+                        {a.incident_id}: {a.unit_id} → {a.hospital_id} ({a.eta_minutes}m)
+                      </div>
+                    ))
+                  ) : (
+                    <div className="text-slate-500">None (newly assigned)</div>
+                  )}
+                </div>
+                <div className="p-2 rounded-lg bg-slate-900 border border-emerald-900/50">
+                  <div className="font-bold text-emerald-400 uppercase text-[10px] mb-1">Updated Assignments</div>
+                  {lastReoptResult.updated_assignments?.map((a, idx) => (
+                    <div key={idx} className="font-mono text-emerald-300">
+                      {a.incident_id}: {a.unit_id} → {a.hospital_id} ({a.eta_minutes}m) [{a.action}]
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {(cmdState.reoptimization_proposals || cmdState.pending_reoptimizations || []).length === 0 ? (
             <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800 text-slate-400 text-center">
               All active dispatches are within stability thresholds. No critical reassignment proposals pending.
             </div>
           ) : (
-            cmdState.pending_reoptimizations.map((p) => (
+            (cmdState.reoptimization_proposals || cmdState.pending_reoptimizations).slice(0, 6).map((p) => (
               <div key={p.id} className="p-3 rounded-xl bg-slate-950 border border-amber-800/60 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-amber-300">
                     Proposal {p.id} • Incident {p.incident_id}
                   </span>
                   <span className="px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800 font-mono">
-                    -{p.eta_improvement_min} min ETA
+                    -{p.eta_improvement_min} min ETA • {p.confirmation_status}
                   </span>
                 </div>
                 <div className="text-[11px] text-slate-300">
                   Original: <b>{p.original_unit_id}</b> ({p.original_eta_min}m) → Proposed: <b>{p.proposed_unit_id}</b> ({p.proposed_eta_min}m) • Reason: {p.reason}
                 </div>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => handleDecideProposal(p.id, 'approved')}
-                    className="px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold"
-                  >
-                    Approve Reassignment
-                  </button>
-                  <button
-                    onClick={() => handleDecideProposal(p.id, 'rejected')}
-                    className="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
-                  >
-                    Reject (Keep Original)
-                  </button>
-                </div>
+                {p.confirmation_status === 'pending' && (
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => handleDecideProposal(p.id, 'approved')}
+                      className="px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold"
+                    >
+                      Approve Reassignment
+                    </button>
+                    <button
+                      onClick={() => handleDecideProposal(p.id, 'rejected')}
+                      className="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
+                    >
+                      Reject (Keep Original)
+                    </button>
+                  </div>
+                )}
               </div>
             ))
           )}

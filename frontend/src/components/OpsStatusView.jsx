@@ -194,9 +194,11 @@ export default function OpsStatusView({
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
           <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
             <div className="text-slate-400 flex items-center gap-1.5">
-              <Wifi className="w-3.5 h-3.5 text-cyan-400" /> WebSocket Layer
+              <Wifi className="w-3.5 h-3.5 text-cyan-400" /> Backend &amp; WebSocket
             </div>
-            <div className="font-bold text-white uppercase">{wsStatus}</div>
+            <div className={`font-bold uppercase ${ops?.api_status === 'healthy' ? 'text-emerald-300' : 'text-rose-400'}`}>
+              {ops?.api_status === 'healthy' ? `API HEALTHY • WS ${wsStatus}` : 'BACKEND UNREACHABLE'}
+            </div>
             <div className="text-[11px] text-slate-400">
               Active Sockets: {ops?.websocket?.active_connections ?? 0}
             </div>
@@ -205,9 +207,9 @@ export default function OpsStatusView({
             <div className="text-slate-400 flex items-center gap-1.5">
               <Cpu className="w-3.5 h-3.5 text-emerald-400" /> Flood ML Model
             </div>
-            <div className="font-bold text-white">{ops?.model?.version || 'flood_lightgbm_v2.1'}</div>
-            <div className="text-[11px] text-emerald-400">
-              {ops?.model?.loaded ? 'Loaded & Calibrated' : 'Offline Fallback'}
+            <div className="font-bold text-white">{ops?.model?.version || 'Unavailable'}</div>
+            <div className={`text-[11px] ${ops?.model?.loaded ? 'text-emerald-400' : 'text-rose-400'}`}>
+              {ops?.model?.loaded ? 'Loaded on FastAPI' : 'Backend Not Connected'}
             </div>
           </div>
           <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
@@ -218,7 +220,7 @@ export default function OpsStatusView({
               {ops?.sensors_summary?.online || 0} Online / {ops?.sensors_summary?.delayed || 0} Delayed
             </div>
             <div className="text-[11px] text-slate-400">
-              Offline: {ops?.sensors_summary?.offline || 0}
+              Offline: {ops?.sensors_summary?.offline || 0} (Total: {ops?.sensors_summary?.total || 0})
             </div>
           </div>
           <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
@@ -226,10 +228,10 @@ export default function OpsStatusView({
               <Database className="w-3.5 h-3.5 text-indigo-400" /> Background Worker
             </div>
             <div className="font-bold text-white">
-              {ops?.background_worker?.running ? 'RUNNING' : 'IDLE / STANDBY'}
+              {ops?.api_status !== 'healthy' ? 'UNREACHABLE' : ops?.background_worker?.running ? 'RUNNING' : 'STANDBY'}
             </div>
             <div className="text-[11px] text-slate-400 truncate">
-              Last Sync: {ops?.last_successful_sync ? new Date(ops.last_successful_sync).toLocaleTimeString() : 'Not synced yet'}
+              Last Sync: {ops?.last_successful_sync ? new Date(ops.last_successful_sync).toLocaleTimeString() : 'Never'}
             </div>
           </div>
         </div>

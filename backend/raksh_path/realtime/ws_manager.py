@@ -63,6 +63,7 @@ class WebSocketManager:
         self._connections: Dict[str, WSConnection] = {}
         self._recent_events: List[Dict[str, Any]] = []
         self._seen_event_ids: Set[str] = set()
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
 
     def authenticate_handshake(self, token: Optional[str]) -> Dict[str, Any]:
         """
@@ -86,6 +87,7 @@ class WebSocketManager:
         token: Optional[str] = None,
         region_id: Optional[str] = None,
     ) -> WSConnection:
+        self._loop = asyncio.get_running_loop()
         claims = self.authenticate_handshake(token)
         await websocket.accept()
         conn_id = f"WS-{uuid.uuid4().hex[:8].upper()}"
@@ -233,30 +235,37 @@ class WebSocketManager:
         event_id: Optional[str] = None,
     ) -> None:
         """
-        Fire-and-forget helper usable from synchronous FastAPI handlers or core engines.
+        Thread-safe fire-and-forget helper usable from both async loop and sync FastAPI threadpool endpoints.
         """
+        coro = self.broadcast(
+            event_type=event_type,
+            payload=payload,
+            region_id=region_id,
+            data_origin=data_origin,
+            event_id=event_id,
+        )
         try:
             loop = asyncio.get_running_loop()
-            loop.create_task(
-                self.broadcast(
-                    event_type=event_type,
-                    payload=payload,
-                    region_id=region_id,
-                    data_origin=data_origin,
-                    event_id=event_id,
-                )
-            )
+            loop.create_task(coro)
+            return
         except RuntimeError:
-            # No running event loop (e.g. unit test calling sync core directly)
-            event = self._build_event(
-                event_type=event_type,
-                payload=payload,
-                region_id=region_id,
-                data_origin=data_origin,
-                event_id=event_id,
-            )
-            self._recent_events.insert(0, event)
-            self._recent_events = self._recent_events[:100]
+            pass
+
+        if self._loop is not None and self._loop.is_running():
+            asyncio.run_coroutine_threadsafe(coro, self._loop)
+            return
+
+        # Close unused coroutine cleanly and record event for non-loop unit tests
+        coro.close()
+        event = self._build_event(
+            event_type=event_type,
+            payload=payload,
+            region_id=region_id,
+            data_origin=data_origin,
+            event_id=event_id,
+        )
+        self._recent_events.insert(0, event)
+        self._recent_events = self._recent_events[:100]
 
 
 ws_manager = WebSocketManager()

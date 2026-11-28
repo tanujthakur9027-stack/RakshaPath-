@@ -19,10 +19,9 @@ const OFFLINE_REPORTS_KEY = 'rakshapath_offline_field_reports';
 
 let isBackendAvailable = null;
 
-async function checkBackend(force = false) {
-  if (!force && isBackendAvailable !== null) return isBackendAvailable;
+async function checkBackend() {
   try {
-    const res = await fetch(`${API_BASE}/`, { method: 'GET', signal: AbortSignal.timeout(1200) });
+    const res = await fetch(`${API_BASE}/`, { method: 'GET', signal: AbortSignal.timeout(2500) });
     isBackendAvailable = res.ok;
   } catch {
     isBackendAvailable = false;
@@ -57,7 +56,7 @@ function authHeaders(extra = {}) {
   return headers;
 }
 
-async function apiFetch(path, options = {}, timeoutMs = 2500) {
+async function apiFetch(path, options = {}, timeoutMs = 5000) {
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers: authHeaders(options.headers || {}),
@@ -507,9 +506,17 @@ export const api = {
     }
   },
 
+  getLiveWeather: async (regionId = 'prayagraj') => {
+    try {
+      return await apiFetch(`/weather/live?region_id=${regionId}`, {}, 7000);
+    } catch {
+      return null;
+    }
+  },
+
   getNationalDashboard: async () => {
     try {
-      return await apiFetch('/national/dashboard', {}, 3000);
+      return await apiFetch('/national/dashboard', {}, 5000);
     } catch {
       return null;
     }
@@ -519,8 +526,34 @@ export const api = {
     return calculateHazardRisk(waterDepth, damage, debris, vehicleType);
   },
 
-  computeRoute: async (source, target, vehicle, waterDepth, damage, debris, incidents) => {
-    return computeUnifiedRoute(source, target, vehicle, waterDepth, damage, debris, incidents || dynamicIncidents);
+  computeRoute: async (source, target, vehicle, waterDepth, damage, debris, incidents, regionId = 'prayagraj', disasterType = 'flood') => {
+    const origNode = NETWORK_NODES[source];
+    const destNode = NETWORK_NODES[target];
+    if (origNode && destNode) {
+      try {
+        const res = await apiFetch('/api/route', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            region_id: regionId,
+            origin_lat: origNode.lat,
+            origin_lon: origNode.lon,
+            dest_lat: destNode.lat,
+            dest_lon: destNode.lon,
+            vehicle_type: vehicle,
+            disaster_type: disasterType,
+            water_depth_cm: waterDepth,
+            damage_level: damage,
+            debris_level: debris,
+          }),
+        }, 4500);
+        if (res?.safe_corridor) return res;
+      } catch {
+        // fall through to embedded edge fallback when backend is offline
+      }
+    }
+    const fallback = computeUnifiedRoute(source, target, vehicle, waterDepth, damage, debris, incidents || dynamicIncidents);
+    return { ...fallback, source: 'embedded_edge_fallback' };
   },
 
   sendCivilianSOS: async (data) => {

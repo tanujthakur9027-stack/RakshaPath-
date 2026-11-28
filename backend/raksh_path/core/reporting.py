@@ -19,6 +19,7 @@ from raksh_path.db.database import (
     update_field_report_verification,
     save_ml_feedback_sample,
     get_ml_feedback_samples,
+    save_incident,
     add_activity_event,
     write_audit_log,
 )
@@ -63,15 +64,19 @@ def submit_field_report(
     photo_path: Optional[str] = None,
     voice_note_path: Optional[str] = None,
     client_report_id: Optional[str] = None,
+    reported_at: Optional[str] = None,
+    create_linked_incident: bool = True,
     data_origin: str = "live",
 ) -> Dict[str, Any]:
     """
-    Persists a field crew report in `pending` state.
+    Persists a field crew report in `pending` state and optionally registers
+    a linked incident in the Officer Command queue.
     NEVER modifies road passability or ML training datasets until verified.
     """
     if vehicle_accessibility not in VALID_ACCESSIBILITY:
         vehicle_accessibility = "impassable"
 
+    created_ts = reported_at or datetime.now(timezone.utc).isoformat()
     report = {
         "id": f"FREP-{uuid.uuid4().hex[:8].upper()}",
         "client_report_id": client_report_id,
@@ -93,10 +98,31 @@ def submit_field_report(
         "voice_note_path": voice_note_path,
         "verification_status": "pending",
         "data_origin": data_origin,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": created_ts,
     }
 
     saved = save_field_report(report)
+
+    linked_incident = None
+    if create_linked_incident and lat is not None and lon is not None:
+        inc_id = f"INC-REP-{saved['id'].split('-')[-1]}"
+        linked_incident = {
+            "id": inc_id,
+            "region_id": region_id,
+            "lat": float(lat),
+            "lon": float(lon),
+            "incident_type": "water_rescue" if hazard_type in ("flooded_road", "deep_water") else "structural_collapse",
+            "disaster_type": "flood" if hazard_type in ("flooded_road", "deep_water") else (
+                "landslide" if hazard_type == "landslide" else "flood"
+            ),
+            "severity": max(1, min(5, int(severity))),
+            "required_specialty": "trauma",
+            "description": f"[{reporter_callsign} Report {saved['id']}] {hazard_type.replace('_', ' ').title()}: {description or 'Field hazard reported'}",
+            "status": "pending",
+            "data_origin": data_origin,
+        }
+        save_incident(linked_incident)
+        saved["linked_incident_id"] = inc_id
 
     add_activity_event(
         event_type="report.submitted",
@@ -104,6 +130,7 @@ def submit_field_report(
         actor_role=reporter_role,
         summary=f"Field report {saved['id']} ({hazard_type}) submitted by {reporter_callsign} [Pending Verification]",
         region_id=region_id,
+        incident_id=linked_incident["id"] if linked_incident else None,
         payload={"report_id": saved["id"], "hazard_type": hazard_type, "water_depth_cm": water_depth_cm},
         data_origin=data_origin,
     )
@@ -114,6 +141,13 @@ def submit_field_report(
         region_id=region_id,
         data_origin=data_origin,
     )
+    if linked_incident:
+        ws_manager.broadcast_sync(
+            event_type="incident.created",
+            payload={"incident": linked_incident, "source_report_id": saved["id"]},
+            region_id=region_id,
+            data_origin=data_origin,
+        )
     return saved
 
 
