@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: rakshapath-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile.backend
+    dockerContext: .
+    plan: free
+    healthCheckPath: /ops/status
+    envVars:
+      - key: RAKSHAPATH_JWT_SECRET
+        generateValue: true
