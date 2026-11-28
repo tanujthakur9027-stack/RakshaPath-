@@ -1,51 +1,159 @@
 """
-Raksh Path - FastAPI Application & OpenAPI REST Endpoints
+RakshaPath 3.0 - FastAPI Application, WebSockets & REST Endpoints.
+Preserves all existing RakshaPath 1.0/2.0 capabilities while integrating live sensors,
+WebSocket real-time sync, live crew GPS tracking, collaborative command centre,
+verified crew media reporting, Hungarian dynamic re-optimization, multi-disaster
+registry, predictive route alerts, civilian safety/SOS, hospital/112/108 adapters,
+national river basin monitoring, and simulation-to-live isolation.
 """
+import asyncio
 import uuid
-import json
 import logging
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Dict, Any, List, Optional
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 
-from raksh_path.config import SCENARIOS_CONFIG
+from fastapi import (
+    FastAPI,
+    HTTPException,
+    Query,
+    Depends,
+    Request,
+    WebSocket,
+    WebSocketDisconnect,
+    UploadFile,
+    File,
+    Form,
+)
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+
+from raksh_path.config import SCENARIOS_CONFIG, DATA_DIR
 from raksh_path.regions import region_manager
-from raksh_path.core.road_graph import build_or_load_graph, graph_to_geojson_features, graph_nodes_to_geojson_features
+from raksh_path.core.road_graph import graph_nodes_to_geojson_features
 from raksh_path.core.flood_model import flood_model
 from raksh_path.core.vehicle_profiles import vehicle_manager
 from raksh_path.core.routing import router, get_scenario_conditions_at_time
 from raksh_path.core.dispatch import dispatch_engine
 from raksh_path.core.updater import updater
-from raksh_path.db.database import init_db, save_incident, get_all_incidents, get_incident_by_id
+from raksh_path.core.disaster_types import DISASTER_CATALOG, evaluate_multi_hazard_edge, hazard_registry
+from raksh_path.core.security import (
+    ROLES,
+    UPLOAD_DIR,
+    create_access_token,
+    get_current_user,
+    get_optional_user,
+    get_permissions_for_role,
+    normalize_role,
+    require_roles,
+    enforce_rate_limit,
+    validate_and_save_upload,
+)
+from raksh_path.core.operating_mode import mode_manager
+from raksh_path.core.tracking import live_tracker
+from raksh_path.core.reporting import submit_field_report, verify_field_report, list_reports, list_ml_feedback
+from raksh_path.core.command_center import (
+    claim_incident,
+    release_incident,
+    update_incident_priority,
+    resolve_incident,
+    get_command_center_state,
+)
+from raksh_path.core.route_alerts import evaluate_predictive_route_alerts
+from raksh_path.core.national_monitor import build_national_dashboard, get_basin_drilldown
+from raksh_path.integrations.emergency_services import emergency_services
+from raksh_path.sensors.adapters import adapter_registry
+from raksh_path.sensors.iot_registry import iot_registry
+from raksh_path.realtime.ws_manager import ws_manager
+from raksh_path.db.database import (
+    init_db,
+    save_incident,
+    get_all_incidents,
+    get_incident_by_id,
+    get_audit_logs,
+    get_activity_feed,
+    get_assignment_history,
+    record_assignment_history,
+    add_activity_event,
+    write_audit_log,
+    get_sensor_observations,
+)
 from raksh_path.db.models import (
+    AuthLoginRequest,
+    OperatingModeRequest,
     IncidentCreate,
+    IncidentClaimRequest,
+    IncidentPriorityRequest,
+    IncidentResolveRequest,
     ScenarioAdvanceRequest,
     ScenarioSelectRequest,
     BlockedRoadReportRequest,
-    OverrideDispatchRequest
+    OverrideDispatchRequest,
+    ReoptimizationDecisionRequest,
+    CrewGPSUpdateRequest,
+    RouteChangeConfirmationRequest,
+    FieldReportVerifyRequest,
+    SensorIngestRequest,
+    ShelterUpdateRequest,
+    CivilianSOSRequest,
+    LocationShareUpdateRequest,
 )
-from pydantic import BaseModel
-from raksh_path.core.disaster_types import DISASTER_CATALOG, evaluate_multi_hazard_edge
-
-class CivilianSOSRequest(BaseModel):
-    region_id: str = "prayagraj"
-    lat: float
-    lon: float
-    hazard_type: str  # "flooded_road", "fallen_tree", "building_debris", "landslide", "medical_emergency"
-    description: Optional[str] = None
-    contact_phone: Optional[str] = None
-    disaster_type: str = "flood"
 
 logger = logging.getLogger("raksh_path.api")
 
+_WORKER_STATUS: Dict[str, Any] = {
+    "running": False,
+    "last_cycle_at": None,
+    "cycles_completed": 0,
+    "last_error": None,
+}
+
+
+async def _background_sensor_sync_loop() -> None:
+    _WORKER_STATUS["running"] = True
+    try:
+        while True:
+            await asyncio.sleep(300)
+            try:
+                reg = region_manager.get_region(dispatch_engine.region_id)
+                center = reg.get("center", {"lat": 25.4358, "lon": 81.8463})
+                await adapter_registry.sync_region(dispatch_engine.region_id, center["lat"], center["lon"])
+                _WORKER_STATUS["last_cycle_at"] = datetime.now(timezone.utc).isoformat()
+                _WORKER_STATUS["cycles_completed"] += 1
+            except Exception as exc:
+                _WORKER_STATUS["last_error"] = str(exc)
+    except asyncio.CancelledError:
+        _WORKER_STATUS["running"] = False
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    init_db()
+    iot_registry.ensure_seeded()
+    emergency_services.ensure_shelters_seeded()
+    if not flood_model.load():
+        logger.info("Training initial flood model on startup...")
+        flood_model.train_and_evaluate(n_samples=2500)
+    worker_task = asyncio.create_task(_background_sensor_sync_loop())
+    logger.info("RakshaPath 3.0 API initialized successfully.")
+    try:
+        yield
+    finally:
+        worker_task.cancel()
+        try:
+            await worker_task
+        except asyncio.CancelledError:
+            pass
+
+
 app = FastAPI(
     title="Raksh Path API",
-    description="Predictive Emergency Routing and Dispatch Platform for Floods in India",
-    version="1.0.0"
+    description="Predictive Emergency Routing, Live Sensor & Collaborative Dispatch Platform for India (RakshaPath 3.0)",
+    version="3.0.0",
+    lifespan=lifespan,
 )
 
-# Enable CORS for frontend development
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -54,39 +162,190 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-@app.on_event("startup")
-def startup_event():
-    init_db()
-    # Ensure model is loaded
-    if not flood_model.load():
-        logger.info("Training initial flood model on startup...")
-        flood_model.train_and_evaluate(n_samples=2500)
-    logger.info("Raksh Path API initialized successfully.")
 
 @app.get("/")
 def root():
     return {
         "app": "Raksh Path",
-        "description": "Predictive Emergency Routing & Dispatch Platform for Floods",
+        "version": "3.0.0",
+        "description": "Predictive Emergency Routing & Real-Time Collaborative Disaster Response Platform",
         "pilot_region": "Prayagraj, Uttar Pradesh, India",
-        "version": "1.0.0",
-        "docs_url": "/docs"
+        "operating_mode": mode_manager.mode,
+        "docs_url": "/docs",
     }
 
-# ----------------- REGIONS & FLEET -----------------
+
+# ----------------- AUTHENTICATION & SECURITY (MODULE 13) -----------------
+
+@app.post("/auth/token")
+def issue_auth_token(req: AuthLoginRequest, request: Request):
+    enforce_rate_limit(request, scope="auth", limit=30)
+    canonical_role = normalize_role(req.role)
+    token, claims = create_access_token(
+        user_id=req.user_id,
+        role=canonical_role,
+        display_name=req.display_name or req.user_id,
+        unit_id=req.unit_id,
+    )
+    write_audit_log(
+        actor_id=req.user_id,
+        actor_role=canonical_role,
+        action="auth.token_issued",
+        target_type="session",
+        target_id=req.user_id,
+        ip_address=request.client.host if request.client else None,
+    )
+    return {
+        "success": True,
+        "access_token": token,
+        "token_type": "bearer",
+        "user": {
+            "user_id": claims["sub"],
+            "role": claims["role"],
+            "display_name": claims["display_name"],
+            "unit_id": claims.get("unit_id"),
+            "permissions": claims["permissions"],
+        },
+    }
+
+
+@app.get("/auth/me")
+def get_auth_me(user: Dict[str, Any] = Depends(get_current_user)):
+    return {
+        "success": True,
+        "user": user,
+        "available_roles": list(ROLES),
+    }
+
+
+@app.get("/ops/status")
+def get_operational_status(user: Optional[Dict[str, Any]] = Depends(get_optional_user)):
+    sensors = iot_registry.list_sensors()
+    adapters = adapter_registry.list_health()
+    last_syncs = [a["last_sync_at"] for a in adapters if a.get("last_sync_at")]
+    return {
+        "success": True,
+        "api_status": "healthy",
+        "version": "3.0.0",
+        "operating_mode": mode_manager.get_state(),
+        "model": {
+            "version": "flood_lightgbm_v2.1",
+            "loaded": flood_model.classifier is not None,
+            "metrics": flood_model.metrics,
+        },
+        "websocket": ws_manager.get_status(),
+        "external_adapters": adapters,
+        "sensors_summary": {
+            "total": len(sensors),
+            "online": sum(1 for s in sensors if s.get("computed_status") == "online"),
+            "delayed": sum(1 for s in sensors if s.get("computed_status") == "delayed"),
+            "offline": sum(1 for s in sensors if s.get("computed_status") == "offline"),
+        },
+        "last_successful_sync": max(last_syncs) if last_syncs else None,
+        "background_worker": _WORKER_STATUS,
+        "integrations": emergency_services.get_integration_adapters_status(),
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+@app.get("/audit/logs")
+def fetch_audit_logs(
+    limit: int = Query(100, ge=1, le=500),
+    user: Dict[str, Any] = Depends(require_roles("dispatcher", "commander", "admin")),
+):
+    return {"success": True, "logs": get_audit_logs(limit=limit)}
+
+
+# ----------------- OPERATING MODE (MODULE 12) -----------------
+
+@app.get("/mode")
+def get_operating_mode():
+    return {"success": True, **mode_manager.get_state()}
+
+
+@app.post("/mode")
+def switch_operating_mode(
+    req: OperatingModeRequest,
+    user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+):
+    if user and user.get("role") not in ("commander", "admin", "dispatcher"):
+        raise HTTPException(status_code=403, detail="Insufficient privileges to switch operating mode")
+    actor = user["sub"] if user else "command_operator"
+    actor_role = user["role"] if user else "commander"
+    try:
+        state = mode_manager.set_mode(req.mode, actor=actor, reason=req.reason or "")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    write_audit_log(actor_id=actor, actor_role=actor_role, action="mode.changed", details={"mode": req.mode, "reason": req.reason})
+    ws_manager.broadcast_sync(event_type="mode.changed", payload=state)
+    return {"success": True, **state}
+
+
+@app.get("/mode/comparison")
+def compare_simulation_vs_live():
+    from raksh_path.simulation.sim_engine import load_or_run_simulation
+    sim = load_or_run_simulation()
+    all_inc = get_all_incidents()
+    live_inc = [i for i in all_inc if i.get("data_origin") == "live"]
+    sim_inc = [i for i in all_inc if i.get("data_origin") != "live"]
+    active_etas = [
+        float(m["primary_route"].get("eta_minutes"))
+        for m in updater.active_missions.values()
+        if m.get("primary_route", {}).get("eta_minutes") is not None
+    ]
+    return {
+        "success": True,
+        "operating_mode": mode_manager.mode,
+        "simulated_benchmark": sim.get("metrics", {}),
+        "live_vs_simulation_counts": {
+            "live_incidents_total": len(live_inc),
+            "live_incidents_resolved": sum(1 for i in live_inc if i.get("status") == "resolved"),
+            "simulation_incidents_total": len(sim_inc),
+            "observed_avg_mission_eta_min": round(sum(active_etas) / len(active_etas), 1) if active_etas else None,
+        },
+    }
+
+
+# ----------------- WEBSOCKETS (MODULE 2) -----------------
+
+@app.websocket("/ws")
+async def websocket_endpoint(
+    websocket: WebSocket,
+    token: Optional[str] = Query(default=None),
+    region_id: Optional[str] = Query(default=None),
+):
+    try:
+        conn = await ws_manager.connect(websocket, token=token, region_id=region_id)
+    except HTTPException:
+        await websocket.close(code=1008)
+        return
+
+    try:
+        while True:
+            raw = await websocket.receive_json()
+            msg_type = raw.get("type")
+            if msg_type == "ping":
+                pong = ws_manager.record_heartbeat(conn.connection_id)
+                if pong:
+                    await websocket.send_json(pong)
+            elif msg_type == "subscribe_region":
+                conn.region_id = raw.get("region_id")
+    except WebSocketDisconnect:
+        ws_manager.disconnect(conn.connection_id)
+    except Exception:
+        ws_manager.disconnect(conn.connection_id)
+
+
+# ----------------- REGIONS, FLEET & MULTI-DISASTER -----------------
 
 @app.get("/regions")
 def get_regions():
-    return {
-        "success": True,
-        "regions": region_manager.list_regions()
-    }
+    return {"success": True, "regions": region_manager.list_regions()}
+
 
 @app.get("/regions/national-overview")
 def get_national_overview():
-    """
-    Returns nationwide flood monitoring status and emergency readiness across all Indian regions.
-    """
     regions = region_manager.list_regions()
     overview = []
     basin_info = {
@@ -96,7 +355,7 @@ def get_national_overview():
         "mumbai": {"basin": "Konkan Coastal & Mithi Basin", "alert_level": "High Tide & Urban Surge", "river_level": "4.80m (Danger 5.50m)", "surge_trend": "+0.5m High Tide", "vulnerability": "Urban Lowlands & Underpasses"},
         "delhi": {"basin": "Upper Yamuna Floodplain", "alert_level": "Yamuna Surge Warning", "river_level": "205.10m (Danger 205.33m)", "surge_trend": "+1.1m High", "vulnerability": "Floodplain Monasteries & Ring Road"},
         "chennai": {"basin": "Coromandel Coastal (Adyar & Cooum)", "alert_level": "Northeast Monsoon Watch", "river_level": "5.40m (Danger 7.50m)", "surge_trend": "+0.4m Surface Runoff", "vulnerability": "Urban Drainage & Marshlands"},
-        "kolkata": {"basin": "Lower Gangetic Delta & Hooghly", "alert_level": "Tidal Inundation Alert", "river_level": "6.20m (Danger 7.80m)", "surge_trend": "+0.6m Tidal Surge", "vulnerability": "Strand Road & Lowland Wards"}
+        "kolkata": {"basin": "Lower Gangetic Delta & Hooghly", "alert_level": "Tidal Inundation Alert", "river_level": "6.20m (Danger 7.80m)", "surge_trend": "+0.6m Tidal Surge", "vulnerability": "Strand Road & Lowland Wards"},
     }
     for r in regions:
         rid = r["id"]
@@ -105,7 +364,7 @@ def get_national_overview():
             "alert_level": "Active Flood Monitoring",
             "river_level": "Approaching Warning Level",
             "surge_trend": "+0.5m",
-            "vulnerability": "Floodplain Lowlands"
+            "vulnerability": "Floodplain Lowlands",
         })
         overview.append({
             "id": rid,
@@ -114,58 +373,206 @@ def get_national_overview():
             "center_lat": r.get("center_lat", r.get("center", {}).get("lat", 25.4358)),
             "center_lon": r.get("center_lon", r.get("center", {}).get("lon", 81.8463)),
             "pilot_ready": r.get("pilot_ready", False),
-            **info
+            **info,
         })
     return {
         "success": True,
         "national_status": "MONSOON DISASTER READINESS ACTIVE",
         "regions_count": len(overview),
-        "overview": overview
+        "overview": overview,
     }
+
+
+@app.get("/national/dashboard")
+def get_national_flood_dashboard():
+    return {"success": True, **build_national_dashboard()}
+
+
+@app.get("/national/basins/{basin_id}")
+def get_national_basin_detail(basin_id: str):
+    basin = get_basin_drilldown(basin_id)
+    if not basin:
+        raise HTTPException(status_code=404, detail=f"Basin '{basin_id}' not found")
+    return {"success": True, "basin": basin}
+
 
 @app.get("/fleet")
 def get_fleet(region_id: str = Query("prayagraj")):
-    if dispatch_engine.region_id != region_id:
-        dispatch_engine.switch_region(region_id)
-    return {
-        "success": True,
-        "fleet": dispatch_engine.fleet
-    }
+    return {"success": True, "fleet": live_tracker.get_enriched_fleet(region_id)}
+
 
 @app.get("/hospitals")
 def get_hospitals(region_id: str = Query("prayagraj")):
-    if dispatch_engine.region_id != region_id:
-        dispatch_engine.switch_region(region_id)
     return {
         "success": True,
-        "hospitals": dispatch_engine.hospitals
+        "hospitals": emergency_services.get_hospitals_directory(region_id),
+        "integrations": emergency_services.get_integration_adapters_status(),
     }
+
+
+@app.get("/shelters")
+def get_region_shelters(region_id: Optional[str] = Query(None)):
+    return {"success": True, "shelters": emergency_services.list_shelters(region_id=region_id)}
+
+
+@app.patch("/shelters/{shelter_id}")
+def update_region_shelter(
+    shelter_id: str,
+    req: ShelterUpdateRequest,
+    user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+):
+    if user and user.get("role") not in ("dispatcher", "commander", "admin"):
+        raise HTTPException(status_code=403, detail="Dispatcher/Commander role required to update shelters")
+    actor = user["sub"] if user else "dispatcher_console"
+    role = user["role"] if user else "dispatcher"
+    try:
+        updated = emergency_services.update_shelter_capacity(
+            shelter_id=shelter_id,
+            capacity_used=req.capacity_used,
+            status=req.status,
+            actor_id=actor,
+            actor_role=role,
+        )
+        return {"success": True, "shelter": updated}
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.get("/integrations/status")
+def get_integrations_status():
+    return {"success": True, "adapters": emergency_services.get_integration_adapters_status()}
+
 
 @app.get("/disasters")
 def get_disasters():
-    """
-    Returns the multi-hazard disaster catalog (Flood, Earthquake, Cyclone, Landslide)
-    with civilian guidance and emergency helpline directories.
-    """
+    return {"success": True, "disasters": hazard_registry.list_catalog()}
+
+
+# ----------------- LIVE DATA SOURCES & IOT SENSORS (MODULE 1) -----------------
+
+@app.get("/sensors")
+def list_sensors(region_id: Optional[str] = Query(None)):
     return {
         "success": True,
-        "disasters": list(DISASTER_CATALOG.values())
+        "sensors": iot_registry.list_sensors(region_id=region_id),
+        "external_sources": adapter_registry.list_health(),
     }
+
+
+@app.post("/sensors/sync")
+async def sync_external_sources(region_id: str = Query("prayagraj")):
+    reg = region_manager.get_region(region_id)
+    center = reg.get("center", {"lat": 25.4358, "lon": 81.8463})
+    results = await adapter_registry.sync_region(region_id, center["lat"], center["lon"])
+    return {
+        "success": True,
+        "region_id": region_id,
+        "synced_at": datetime.now(timezone.utc).isoformat(),
+        "sources": results,
+    }
+
+
+@app.post("/sensors/{sensor_id}/ingest")
+def ingest_iot_sensor(sensor_id: str, req: SensorIngestRequest):
+    try:
+        res = iot_registry.ingest_observation(
+            sensor_id=sensor_id,
+            water_level_m=req.water_level_m,
+            water_depth_cm=req.water_depth_cm,
+            discharge_cumecs=req.discharge_cumecs,
+            rainfall_mm_h=req.rainfall_mm_h,
+            source_timestamp=req.source_timestamp,
+            quality_flag=req.quality_flag,
+            gateway_id=req.gateway_id,
+            metadata=req.metadata,
+            is_synthetic=False,
+        )
+        return {"success": True, **res}
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.get("/sensors/observations")
+def list_sensor_observations(
+    sensor_id: Optional[str] = Query(None),
+    region_id: Optional[str] = Query(None),
+    limit: int = Query(100, ge=1, le=500),
+):
+    obs = get_sensor_observations(
+        sensor_id=sensor_id,
+        region_id=region_id,
+        include_synthetic=mode_manager.allows_synthetic(),
+        limit=limit,
+    )
+    return {"success": True, "mode": mode_manager.mode, "observations": obs}
+
+
+# ----------------- CREW GPS TRACKING (MODULE 3) -----------------
+
+@app.post("/telemetry/gps")
+def post_crew_gps(
+    req: CrewGPSUpdateRequest,
+    user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+):
+    if user and user.get("role") == "citizen":
+        raise HTTPException(status_code=403, detail="Citizens cannot publish rescue unit telemetry")
+    try:
+        return live_tracker.update_gps(
+            unit_id=req.unit_id,
+            region_id=req.region_id,
+            lat=req.lat,
+            lon=req.lon,
+            speed_kph=req.speed_kph or 0.0,
+            heading=req.heading or 0.0,
+            accuracy_m=req.accuracy_m,
+            battery_pct=req.battery_pct,
+            connectivity=req.connectivity or "4G",
+            crew_status=req.crew_status or "available",
+            assigned_incident_id=req.assigned_incident_id,
+            traffic_factor=req.traffic_factor or 1.0,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.get("/telemetry/gps/{unit_id}/history")
+def get_unit_gps_history(unit_id: str, limit: int = Query(50, ge=1, le=200)):
+    return {"success": True, "unit_id": unit_id, "history": live_tracker.get_history(unit_id, limit=limit)}
+
+
+@app.get("/telemetry/route-alerts")
+def get_pending_route_confirmations():
+    return {"success": True, "pending_confirmations": live_tracker.get_pending_confirmations()}
+
+
+@app.post("/telemetry/route-confirm")
+def confirm_crew_route_change(
+    req: RouteChangeConfirmationRequest,
+    user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+):
+    actor = user["sub"] if user else req.unit_id
+    try:
+        return live_tracker.confirm_route_change(
+            unit_id=req.unit_id,
+            mission_id=req.mission_id,
+            confirmed=req.confirmed,
+            actor=actor,
+            notes=req.notes,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
 
 # ----------------- MAP & ROAD SEGMENTS -----------------
 
 @app.get("/segments")
 def get_segments(
-    vehicle: str = Query("ambulance", description="Vehicle class: ambulance, fire_tender, rescue_truck, boat_truck"),
-    hour: float = Query(0.0, ge=0.0, le=6.0, description="Projected hour ahead (0 to 6)"),
-    scenario: Optional[str] = Query(None, description="Scenario ID (default is active scenario)"),
-    region_id: str = Query("prayagraj", description="Region / City ID"),
-    disaster_type: str = Query("flood", description="Disaster type: flood, earthquake, cyclone, landslide")
+    vehicle: str = Query("ambulance"),
+    hour: float = Query(0.0, ge=0.0, le=6.0),
+    scenario: Optional[str] = Query(None),
+    region_id: str = Query("prayagraj"),
+    disaster_type: str = Query("flood"),
 ):
-    """
-    Returns the road network as a GeoJSON FeatureCollection with passability,
-    hazard risk status, and color coding for the specified vehicle and disaster.
-    """
     if router.region_id != region_id:
         router.switch_region(region_id)
     scen_id = scenario or updater.active_scenario_id
@@ -173,6 +580,7 @@ def get_segments(
 
     G = router.G
     features = []
+    scen_intensity = SCENARIOS_CONFIG.get("scenarios", {}).get(scen_id, {}).get("intensity", 1.2)
 
     for u, v, k, attrs in G.edges(keys=True, data=True):
         if disaster_type != "flood":
@@ -180,35 +588,30 @@ def get_segments(
                 edge_attrs=attrs,
                 disaster_type=disaster_type,
                 vehicle_class=vehicle,
-                scenario_intensity=1.2
+                scenario_intensity=scen_intensity,
             )
             depth_m = 0.0
         else:
-            # Predict flood depth on segment
-            depth_m, flood_prob = flood_model.predict_edge_flood(
+            depth_m, _ = flood_model.predict_edge_flood(
                 edge_attrs=attrs,
                 rainfall_1h_mm=rain_1h,
                 rainfall_3h_accum_mm=accum_3h,
-                river_surge_m=surge_m
+                river_surge_m=surge_m,
             )
+            if attrs.get("observed_water_depth_m") is not None:
+                depth_m = max(depth_m, float(attrs["observed_water_depth_m"]))
 
-            # Calculate vehicle passability
             pass_prob, reason = vehicle_manager.calculate_passability_probability(
                 vehicle_class=vehicle,
                 water_depth_m=depth_m,
-                edge_attrs=attrs
+                edge_attrs=attrs,
             )
-
-            # Risk classification
             if pass_prob >= 0.80:
-                status = "safe"
-                color = "#10B981"  # Emerald green
+                status, color = "safe", "#10B981"
             elif pass_prob >= 0.40:
-                status = "caution"
-                color = "#F59E0B"  # Amber
+                status, color = "caution", "#F59E0B"
             else:
-                status = "impassable"
-                color = "#EF4444"  # Red
+                status, color = "impassable", "#EF4444"
 
         geom = attrs.get("geometry")
         if not geom:
@@ -218,10 +621,7 @@ def get_segments(
 
         features.append({
             "type": "Feature",
-            "geometry": {
-                "type": "LineString",
-                "coordinates": geom
-            },
+            "geometry": {"type": "LineString", "coordinates": geom},
             "properties": {
                 "edge_id": attrs.get("edge_id"),
                 "u": u,
@@ -239,8 +639,8 @@ def get_segments(
                 "status": status,
                 "color": color,
                 "is_blocked_by_report": bool(attrs.get("is_blocked_by_report", False)),
-                "constraint_violation": reason
-            }
+                "constraint_violation": reason,
+            },
         })
 
     return {
@@ -249,63 +649,117 @@ def get_segments(
             "vehicle": vehicle,
             "hour": hour,
             "scenario": scen_id,
+            "disaster_type": disaster_type,
+            "operating_mode": mode_manager.mode,
             "rainfall_1h_mm": rain_1h,
             "river_surge_m": surge_m,
-            "total_segments": len(features)
+            "total_segments": len(features),
         },
-        "features": features
+        "features": features,
     }
+
 
 @app.get("/nodes")
 def get_nodes():
-    G = router.G
-    features = graph_nodes_to_geojson_features(G)
+    features = graph_nodes_to_geojson_features(router.G)
+    return {"type": "FeatureCollection", "features": features}
+
+
+# ----------------- PREDICTIVE ROUTE FAILURE ALERTS (MODULE 8) -----------------
+
+@app.get("/predictions/route-alerts")
+def get_predictive_route_alerts(
+    region_id: str = Query("prayagraj"),
+    vehicle: str = Query("ambulance"),
+    hour: Optional[float] = Query(None),
+    scenario: Optional[str] = Query(None),
+):
     return {
-        "type": "FeatureCollection",
-        "features": features
+        "success": True,
+        **evaluate_predictive_route_alerts(
+            region_id=region_id,
+            vehicle_class=vehicle,
+            scenario_id=scenario or updater.active_scenario_id,
+            current_hour=updater.current_hour if hour is None else hour,
+        ),
     }
 
-# ----------------- INCIDENTS & DISPATCH -----------------
+
+# ----------------- INCIDENTS, COLLABORATIVE COMMAND & DISPATCH -----------------
 
 @app.post("/incidents")
-def create_incident(inc: IncidentCreate):
+def create_incident(
+    inc: IncidentCreate,
+    user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+):
     inc_id = f"INC-{uuid.uuid4().hex[:6].upper()}"
+    is_synth = inc.is_synthetic if inc.is_synthetic is not None else (mode_manager.mode == "simulation")
+    origin = "simulation" if is_synth else "live"
+
     incident_data = {
         "id": inc_id,
         "region_id": inc.region_id or "prayagraj",
         "lat": inc.lat,
         "lon": inc.lon,
         "incident_type": inc.incident_type,
+        "disaster_type": inc.disaster_type,
         "severity": inc.severity,
         "required_specialty": inc.required_specialty,
         "description": inc.description,
-        "status": "pending"
+        "status": "pending",
+        "data_origin": origin,
     }
     save_incident(incident_data)
 
-    # Compute immediate recommendation
+    actor_id = user["sub"] if user else "api_operator"
+    actor_role = user["role"] if user else "dispatcher"
+
     rec = dispatch_engine.recommend_for_incident(
         incident=incident_data,
         scenario_id=updater.active_scenario_id,
-        start_hour=updater.current_hour
+        start_hour=updater.current_hour,
     )
 
-    # If successfully recommended, register mission
     if rec.get("success"):
         updater.register_mission(incident_data, rec)
+        record_assignment_history(
+            incident_id=inc_id,
+            unit_id=rec["recommended_unit"]["unit_id"],
+            hospital_id=rec["recommended_hospital"]["id"],
+            assigned_by=actor_id,
+            action="initial_dispatch",
+            eta_minutes=rec["total_eta_minutes"],
+            reliability_pct=rec["combined_reliability_pct"],
+            reason=rec["explanation"],
+        )
 
-    return {
-        "success": True,
-        "incident": incident_data,
-        "recommendation": rec
-    }
+    add_activity_event(
+        event_type="incident_created",
+        actor_id=actor_id,
+        actor_role=actor_role,
+        summary=f"Incident {inc_id} ({inc.incident_type}, S{inc.severity}) created in {incident_data['region_id']}",
+        region_id=incident_data["region_id"],
+        incident_id=inc_id,
+        payload={"incident": incident_data},
+        data_origin=origin,
+    )
+    ws_manager.broadcast_sync(
+        event_type="incident.created",
+        payload={"incident": incident_data, "recommendation": rec},
+        region_id=incident_data["region_id"],
+        data_origin=origin,
+    )
+
+    return {"success": True, "incident": incident_data, "recommendation": rec}
+
 
 def seed_region_incidents(region_id: str, disaster_type: str = "flood") -> List[Dict[str, Any]]:
+    if mode_manager.requires_live_only():
+        return []
     reg = region_manager.get_region(region_id)
     center = reg.get("center", {"lat": 25.4358, "lon": 81.8463})
     clat, clon = center["lat"], center["lon"]
 
-    # Disaster-specific templates
     if disaster_type == "earthquake":
         templates = [
             ("P1", "trauma", f"Building facade collapse & structural rubble on arterial road, {reg.get('name', region_id)}", clat + 0.003, clon + 0.002, "trauma"),
@@ -321,7 +775,7 @@ def seed_region_incidents(region_id: str, disaster_type: str = "flood") -> List[
             ("P1", "water_rescue", f"Massive hillside rockfall blocking valley transit pass, {reg.get('name', region_id)}", clat + 0.005, clon - 0.002, "trauma"),
             ("P2", "medical_emergency", f"Stranded mountain passenger bus with injured evacuees, {reg.get('name', region_id)}", clat - 0.004, clon + 0.003, "trauma"),
         ]
-    else:  # flood
+    else:
         regional_templates = {
             "patna": [
                 ("P1", "water_rescue", "Trapped family on ground floor near Ganga Embankment, Gandhi Ghat", 25.6180, 85.1600, "trauma"),
@@ -346,7 +800,7 @@ def seed_region_incidents(region_id: str, disaster_type: str = "flood") -> List[
             "kolkata": [
                 ("P1", "water_rescue", "Hooghly high-tide overflow near Nimtala Ghat Strand Road", 22.5930, 88.3560, "trauma"),
                 ("P2", "medical_emergency", "ALS Ambulance transfer near Park Circus 7-point crossing", 22.5410, 88.3680, "icu"),
-            ]
+            ],
         }
         templates = regional_templates.get(region_id, [
             ("P1", "water_rescue", f"Riverbank flash flood rescue in {reg.get('name', region_id)}", clat + 0.005, clon + 0.008, "trauma"),
@@ -361,78 +815,273 @@ def seed_region_incidents(region_id: str, disaster_type: str = "flood") -> List[
             "lat": lat,
             "lon": lon,
             "incident_type": itype,
+            "disaster_type": disaster_type,
             "severity": 4 if sev == "P1" else 3,
             "required_specialty": spec,
             "description": desc,
-            "status": "pending"
+            "status": "pending",
+            "data_origin": "simulation",
         }
         save_incident(inc_data)
         seeded.append(inc_data)
     return seeded
 
+
 @app.get("/incidents")
 def list_incidents(
     region_id: Optional[str] = Query(None),
-    disaster_type: str = Query("flood")
+    disaster_type: str = Query("flood"),
 ):
-    all_inc = get_all_incidents()
+    all_inc = mode_manager.filter_records_for_mode(get_all_incidents())
     if region_id:
         filtered = [i for i in all_inc if i.get("region_id") == region_id]
-        if not filtered:
-            filtered = seed_region_incidents(region_id, disaster_type=disaster_type)
-        return {
-            "success": True,
-            "incidents": filtered
-        }
+        if not filtered and mode_manager.allows_synthetic():
+            filtered = mode_manager.filter_records_for_mode(
+                seed_region_incidents(region_id, disaster_type=disaster_type)
+            )
+        return {"success": True, "mode": mode_manager.mode, "incidents": filtered}
+    return {"success": True, "mode": mode_manager.mode, "incidents": all_inc}
+
+
+@app.post("/incidents/{incident_id}/claim")
+def claim_incident_endpoint(
+    incident_id: str,
+    req: IncidentClaimRequest,
+    user: Dict[str, Any] = Depends(require_roles("dispatcher", "commander", "admin")),
+):
+    return claim_incident(
+        incident_id=incident_id,
+        actor_id=user["sub"],
+        actor_role=user["role"],
+        ttl_minutes=req.ttl_minutes,
+        force_override=req.force_override,
+    )
+
+
+@app.post("/incidents/{incident_id}/release")
+def release_incident_endpoint(
+    incident_id: str,
+    user: Dict[str, Any] = Depends(require_roles("dispatcher", "commander", "admin")),
+):
+    return release_incident(
+        incident_id=incident_id,
+        actor_id=user["sub"],
+        actor_role=user["role"],
+    )
+
+
+@app.patch("/incidents/{incident_id}/priority")
+def update_incident_priority_endpoint(
+    incident_id: str,
+    req: IncidentPriorityRequest,
+    user: Dict[str, Any] = Depends(require_roles("dispatcher", "commander", "admin")),
+):
+    res = update_incident_priority(
+        incident_id=incident_id,
+        severity=req.severity,
+        actor_id=user["sub"],
+        actor_role=user["role"],
+        reason=req.reason,
+    )
+    # Re-evaluate dispatch optimization on priority change
+    reopt = dispatch_engine.reoptimize_active_dispatches(
+        active_missions=updater.active_missions,
+        pending_incidents=get_all_incidents(),
+        trigger_reason=f"Incident {incident_id} severity changed to S{req.severity}",
+        scenario_id=updater.active_scenario_id,
+        start_hour=updater.current_hour,
+        actor_id=user["sub"],
+    )
+    res["reoptimization"] = reopt
+    return res
+
+
+@app.post("/incidents/{incident_id}/resolve")
+def resolve_incident_endpoint(
+    incident_id: str,
+    req: IncidentResolveRequest,
+    user: Dict[str, Any] = Depends(require_roles("dispatcher", "commander", "admin")),
+):
+    return resolve_incident(
+        incident_id=incident_id,
+        actor_id=user["sub"],
+        actor_role=user["role"],
+        resolution_notes=req.resolution_notes or "Resolved",
+    )
+
+
+@app.get("/command-center/state")
+def get_command_center_overview(region_id: Optional[str] = Query(None)):
     return {
         "success": True,
-        "incidents": all_inc
+        **get_command_center_state(region_id=region_id),
+        "pending_reoptimizations": dispatch_engine.list_proposals(status_filter="pending"),
+        "pending_route_confirmations": live_tracker.get_pending_confirmations(),
     }
 
+
+@app.get("/command-center/activity")
+def get_command_activity(region_id: Optional[str] = Query(None), limit: int = Query(50, ge=1, le=200)):
+    return {"success": True, "activity": get_activity_feed(region_id=region_id, limit=limit)}
+
+
+@app.get("/command-center/assignments")
+def get_command_assignment_history(incident_id: Optional[str] = Query(None)):
+    return {"success": True, "assignments": get_assignment_history(incident_id=incident_id)}
+
+
+@app.post("/dispatch/reoptimize")
+def trigger_dynamic_reoptimization(
+    region_id: str = Query("prayagraj"),
+    reason: str = Query("Manual dispatcher optimization run"),
+    user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+):
+    if dispatch_engine.region_id != region_id:
+        dispatch_engine.switch_region(region_id)
+    res = dispatch_engine.reoptimize_active_dispatches(
+        active_missions=updater.active_missions,
+        pending_incidents=[i for i in get_all_incidents() if i.get("region_id") == region_id],
+        trigger_reason=reason,
+        scenario_id=updater.active_scenario_id,
+        start_hour=updater.current_hour,
+        actor_id=user["sub"] if user else "dispatcher",
+    )
+    return {"success": True, **res}
+
+
+@app.get("/dispatch/proposals")
+def list_reoptimization_proposals(status: Optional[str] = Query(None)):
+    return {"success": True, "proposals": dispatch_engine.list_proposals(status_filter=status)}
+
+
+@app.post("/dispatch/proposals/{proposal_id}/decide")
+def decide_reoptimization_proposal(
+    proposal_id: str,
+    req: ReoptimizationDecisionRequest,
+    user: Dict[str, Any] = Depends(require_roles("dispatcher", "commander", "admin")),
+):
+    try:
+        return dispatch_engine.decide_reoptimization_proposal(
+            proposal_id=proposal_id,
+            decision=req.decision,
+            actor_id=user["sub"],
+            actor_role=user["role"],
+            active_missions=updater.active_missions,
+            notes=req.notes,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+# ----------------- CIVILIAN SAFETY & SOS (MODULE 9) -----------------
+
 @app.post("/civilian/sos")
-def civilian_sos_report(req: CivilianSOSRequest):
-    """
-    Civilian 1-tap SOS and road hazard reporting.
-    Instantly registers incident and marks nearby road segments as reported danger.
-    """
-    inc_id = f"SOS-{uuid.uuid4().hex[:6].upper()}"
+def civilian_sos_report(req: CivilianSOSRequest, request: Request):
+    enforce_rate_limit(request, scope="sos", limit=20)
+    if not req.user_confirmed:
+        raise HTTPException(status_code=400, detail="SOS requires explicit user confirmation")
+
+    sos_res = emergency_services.submit_sos(
+        region_id=req.region_id,
+        lat=req.lat,
+        lon=req.lon,
+        hazard_type=req.hazard_type,
+        description=req.description,
+        contact_phone=req.contact_phone,
+        user_confirmed=req.user_confirmed,
+        gps_permission=req.gps_permission,
+        emergency_contacts=req.emergency_contacts,
+        enable_live_share=req.enable_live_share,
+        data_origin="live",
+    )
+
+    inc_id = sos_res["sos_id"]
     inc_data = {
         "id": inc_id,
         "region_id": req.region_id,
         "lat": req.lat,
         "lon": req.lon,
         "incident_type": "water_rescue" if req.hazard_type in ["flooded_road", "landslide"] else "trauma",
+        "disaster_type": req.disaster_type,
         "severity": 4,
         "required_specialty": "trauma",
         "description": f"Civilian SOS Report: {req.hazard_type.replace('_', ' ').title()} - {req.description or 'Immediate civilian assistance requested'}",
         "status": "pending",
-        "contact_phone": req.contact_phone
+        "contact_phone": req.contact_phone,
+        "data_origin": "live",
     }
     save_incident(inc_data)
 
-    # Find nearest road segment in current graph and mark as blocked by report
-    G = router.G
-    nearest_edge = None
-    min_dist = float("inf")
-    for u, v, k, attrs in G.edges(keys=True, data=True):
-        geom = attrs.get("geometry")
-        if geom:
-            for pt in geom:
-                d = ((pt[1] - req.lat)**2 + (pt[0] - req.lon)**2)**0.5
-                if d < min_dist:
-                    min_dist = d
-                    nearest_edge = (u, v, k)
-    if nearest_edge:
-        u, v, k = nearest_edge
-        G[u][v][k]["is_blocked_by_report"] = True
-        logger.info(f"Marked edge ({u}, {v}) blocked based on civilian SOS report.")
+    # Register as pending citizen report (requires verification before modifying official road graph)
+    submit_field_report(
+        region_id=req.region_id,
+        reporter_id=req.contact_phone or "citizen_public",
+        reporter_callsign="CITIZEN-SOS",
+        reporter_role="citizen",
+        report_type="citizen_sos_hazard",
+        hazard_type=req.hazard_type,
+        lat=req.lat,
+        lon=req.lon,
+        severity=4,
+        description=inc_data["description"],
+        data_origin="live",
+    )
+
+    ws_manager.broadcast_sync(
+        event_type="citizen.report",
+        payload={"incident": inc_data, "sos_id": inc_id},
+        region_id=req.region_id,
+    )
 
     return {
         "success": True,
         "sos_id": inc_id,
         "message": "Civilian SOS registered. Emergency dispatch alerted.",
-        "incident": inc_data
+        "incident": inc_data,
+        **sos_res,
     }
+
+
+@app.post("/civilian/location-share/{token}")
+def update_civilian_location_share(token: str, req: LocationShareUpdateRequest):
+    updated = emergency_services.update_live_share(
+        token=token, lat=req.lat, lon=req.lon, accuracy_m=req.accuracy_m, active=req.active
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="Location share token not found")
+    return {"success": True, "share": updated}
+
+
+@app.get("/civilian/location-share/{token}")
+def get_civilian_location_share(token: str):
+    share = emergency_services.get_live_share(token)
+    if not share:
+        raise HTTPException(status_code=404, detail="Location share token not found")
+    return {"success": True, "share": share}
+
+
+@app.get("/civilian/safety-summary")
+def get_civilian_safety_summary(region_id: str = Query("prayagraj"), disaster_type: str = Query("flood")):
+    alerts_info = evaluate_predictive_route_alerts(
+        region_id=region_id,
+        vehicle_class="ambulance",
+        scenario_id=updater.active_scenario_id,
+        current_hour=updater.current_hour,
+    )
+    shelters = emergency_services.list_shelters(region_id=region_id)
+    hospitals = emergency_services.get_hospitals_directory(region_id=region_id)
+    hazard_info = hazard_registry.get(disaster_type).to_catalog_entry()
+    return {
+        "success": True,
+        "region_id": region_id,
+        "operating_mode": mode_manager.mode,
+        "local_hazard": hazard_info,
+        "nearby_warnings": alerts_info.get("alerts", []),
+        "shelters": shelters,
+        "hospitals": hospitals,
+        "emergency_contacts": hazard_info.get("emergency_contacts", []),
+    }
+
 
 @app.get("/incidents/{incident_id}/recommendation")
 def get_recommendation(incident_id: str):
@@ -443,22 +1092,23 @@ def get_recommendation(incident_id: str):
     rec = dispatch_engine.recommend_for_incident(
         incident=inc,
         scenario_id=updater.active_scenario_id,
-        start_hour=updater.current_hour
+        start_hour=updater.current_hour,
     )
-    return {
-        "incident": inc,
-        "recommendation": rec
-    }
+    return {"incident": inc, "recommendation": rec}
+
 
 @app.post("/incidents/{incident_id}/override")
-def override_dispatch(incident_id: str, payload: OverrideDispatchRequest):
+def override_dispatch(
+    incident_id: str,
+    payload: OverrideDispatchRequest,
+    user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+):
     inc = get_incident_by_id(incident_id)
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")
 
     unit = next((u for u in dispatch_engine.fleet if u["unit_id"] == payload.unit_id), None)
     hospital = next((h for h in dispatch_engine.hospitals if h["id"] == payload.hospital_id), None)
-
     if not unit or not hospital:
         raise HTTPException(status_code=400, detail="Invalid unit or hospital ID")
 
@@ -467,14 +1117,12 @@ def override_dispatch(incident_id: str, payload: OverrideDispatchRequest):
         unit=unit,
         hospital=hospital,
         scenario_id=updater.active_scenario_id,
-        start_hour=updater.current_hour
+        start_hour=updater.current_hour,
     )
-
     if not triplet:
         raise HTTPException(status_code=400, detail="Selected unit or hospital is not feasible for this incident")
 
     expl = f"Manual Dispatcher Override: Assigned {unit['display_name']} and destination {hospital['name']}. Total ETA: {triplet['total_eta_min']}m."
-
     override_rec = {
         "success": True,
         "incident_id": incident_id,
@@ -485,44 +1133,178 @@ def override_dispatch(incident_id: str, payload: OverrideDispatchRequest):
         "explanation": expl,
         "primary_route": {
             "coordinates": triplet["leg1"]["primary_route"]["coordinates"] + triplet["leg2"]["primary_route"]["coordinates"],
+            "path_nodes": triplet["leg1"]["primary_route"].get("path_nodes", []),
             "overall_reliability_pct": triplet["combined_reliability_pct"],
             "eta_minutes": triplet["total_eta_min"],
-            "distance_km": triplet["total_distance_km"]
+            "distance_km": triplet["total_distance_km"],
         },
         "backup_route": {
             "coordinates": triplet["leg1"]["backup_route"]["coordinates"] + triplet["leg2"]["backup_route"]["coordinates"],
             "overall_reliability_pct": round((triplet["leg1"]["backup_route"]["overall_reliability_pct"] * triplet["leg2"]["backup_route"]["overall_reliability_pct"]) / 100.0, 1),
             "eta_minutes": round(triplet["leg1"]["backup_route"]["total_duration_minutes"] + triplet["leg2"]["backup_route"]["total_duration_minutes"], 1),
-            "distance_km": round(triplet["leg1"]["backup_route"]["total_distance_km"] + triplet["leg2"]["backup_route"]["total_distance_km"], 2)
-        }
+            "distance_km": round(triplet["leg1"]["backup_route"]["total_distance_km"] + triplet["leg2"]["backup_route"]["total_distance_km"], 2),
+        },
     }
 
     updater.register_mission(inc, override_rec)
+    actor_id = user["sub"] if user else "dispatcher_override"
+    record_assignment_history(
+        incident_id=incident_id,
+        unit_id=unit["unit_id"],
+        hospital_id=hospital["id"],
+        assigned_by=actor_id,
+        action="manual_override",
+        eta_minutes=triplet["total_eta_min"],
+        reliability_pct=triplet["combined_reliability_pct"],
+        reason=expl,
+    )
+    ws_manager.broadcast_sync(
+        event_type="dispatch.assigned",
+        payload={"incident_id": incident_id, "recommendation": override_rec, "assigned_by": actor_id},
+        region_id=inc.get("region_id"),
+    )
 
-    return {
-        "success": True,
-        "message": "Dispatcher override applied successfully.",
-        "recommendation": override_rec
-    }
+    return {"success": True, "message": "Dispatcher override applied successfully.", "recommendation": override_rec}
 
-# ----------------- SCENARIO & REPORTS -----------------
+
+# ----------------- ADVANCED FIELD CREW REPORTING (MODULE 5) -----------------
+
+@app.post("/reports/field")
+async def create_field_report(
+    request: Request,
+    region_id: str = Form("prayagraj"),
+    reporter_callsign: str = Form("CREW-01"),
+    report_type: str = Form("road_hazard"),
+    hazard_type: str = Form("flooded_road"),
+    u_node: Optional[str] = Form(None),
+    v_node: Optional[str] = Form(None),
+    lat: Optional[float] = Form(None),
+    lon: Optional[float] = Form(None),
+    water_depth_cm: Optional[float] = Form(None),
+    vehicle_accessibility: str = Form("impassable"),
+    severity: int = Form(3),
+    description: str = Form(""),
+    client_report_id: Optional[str] = Form(None),
+    photo: Optional[UploadFile] = File(None),
+    voice_note: Optional[UploadFile] = File(None),
+    user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+):
+    enforce_rate_limit(request, scope="field_report", limit=40)
+    if user and user.get("role") not in ("field_crew", "dispatcher", "commander", "admin"):
+        raise HTTPException(status_code=403, detail="Only field crews or command staff can submit crew reports")
+
+    photo_path = await validate_and_save_upload(photo, kind="photo") if photo else None
+    voice_path = await validate_and_save_upload(voice_note, kind="audio") if voice_note else None
+
+    saved = submit_field_report(
+        region_id=region_id,
+        reporter_id=user["sub"] if user else reporter_callsign,
+        reporter_callsign=reporter_callsign,
+        reporter_role=user["role"] if user else "field_crew",
+        report_type=report_type,
+        hazard_type=hazard_type,
+        u_node=u_node,
+        v_node=v_node,
+        lat=lat,
+        lon=lon,
+        water_depth_cm=water_depth_cm,
+        vehicle_accessibility=vehicle_accessibility,
+        severity=severity,
+        description=description,
+        photo_path=photo_path,
+        voice_note_path=voice_path,
+        client_report_id=client_report_id,
+        data_origin="live",
+    )
+    return {"success": True, "report": saved}
+
+
+@app.get("/reports/field")
+def list_field_reports_endpoint(
+    region_id: Optional[str] = Query(None),
+    status: Optional[str] = Query(None),
+    limit: int = Query(100, ge=1, le=500),
+):
+    return {"success": True, "reports": list_reports(region_id=region_id, status_filter=status, limit=limit)}
+
+
+@app.post("/reports/field/{report_id}/verify")
+def verify_field_report_endpoint(
+    report_id: str,
+    req: FieldReportVerifyRequest,
+    user: Dict[str, Any] = Depends(require_roles("dispatcher", "commander", "admin")),
+):
+    try:
+        res = verify_field_report(
+            report_id=report_id,
+            new_status=req.status,
+            verifier_id=user["sub"],
+            verifier_role=user["role"],
+            notes=req.notes,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    if res.get("graph_updated"):
+        alerts = live_tracker.evaluate_all_active_missions_safety(reason=f"Verified field report {report_id}")
+        res["route_safety_alerts"] = alerts
+        res["reoptimization"] = dispatch_engine.reoptimize_active_dispatches(
+            active_missions=updater.active_missions,
+            pending_incidents=get_all_incidents(),
+            trigger_reason=f"Verified field report {report_id}",
+            scenario_id=updater.active_scenario_id,
+            start_hour=updater.current_hour,
+            actor_id=user["sub"],
+        )
+    return res
+
+
+@app.get("/reports/ml-feedback")
+def get_ml_feedback_endpoint(limit: int = Query(100, ge=1, le=500)):
+    return {"success": True, **list_ml_feedback(limit=limit)}
+
+
+@app.get("/reports/media/{filename}")
+def get_uploaded_media(filename: str):
+    safe_path = (UPLOAD_DIR / Path(filename).name).resolve()
+    if UPLOAD_DIR.resolve() not in safe_path.parents or not safe_path.exists():
+        raise HTTPException(status_code=404, detail="Media file not found")
+    return FileResponse(safe_path)
+
+
+# ----------------- SCENARIO & LEGACY BLOCKED-ROAD ENDPOINTS -----------------
 
 @app.get("/status")
 def get_system_status():
-    return updater.get_status()
+    return {**updater.get_status(), "operating_mode": mode_manager.mode}
+
 
 @app.post("/scenario/advance")
 def advance_scenario(req: ScenarioAdvanceRequest):
     result = updater.advance_scenario(hours_delta=req.hours_delta)
+    ws_manager.broadcast_sync(
+        event_type="flood.prediction_updated",
+        payload=result,
+        region_id=router.region_id,
+        data_origin="simulation",
+    )
+    if result.get("triggered_alerts"):
+        for alert in result["triggered_alerts"]:
+            ws_manager.broadcast_sync(event_type="alert.created", payload=alert, region_id=router.region_id, data_origin="simulation")
     return result
+
 
 @app.post("/scenario/select")
 def select_scenario(req: ScenarioSelectRequest):
     result = updater.set_scenario(scenario_id=req.scenario_id, start_hour=req.start_hour)
-    return {
-        "success": True,
-        "status": result
-    }
+    ws_manager.broadcast_sync(
+        event_type="flood.prediction_updated",
+        payload=result,
+        region_id=router.region_id,
+        data_origin="simulation",
+    )
+    return {"success": True, "status": result}
+
 
 @app.post("/reports/blocked-road")
 def report_blocked_road(report: BlockedRoadReportRequest):
@@ -530,21 +1312,25 @@ def report_blocked_road(report: BlockedRoadReportRequest):
         u_node=report.u_node,
         v_node=report.v_node,
         reason=report.reason,
-        reporter_callsign=report.reporter_callsign
+        reporter_callsign=report.reporter_callsign,
     )
+    ws_manager.broadcast_sync(
+        event_type="road.closed",
+        payload=result,
+        region_id=router.region_id,
+    )
+    live_tracker.evaluate_all_active_missions_safety(reason=report.reason)
     return result
+
 
 @app.get("/alerts")
 def get_alerts():
-    return {
-        "success": True,
-        "alerts": updater.get_alerts()
-    }
+    return {"success": True, "alerts": updater.get_alerts()}
+
 
 # ----------------- SIMULATION RESULTS -----------------
 
 @app.get("/simulation/results")
 def get_simulation_results():
     from raksh_path.simulation.sim_engine import load_or_run_simulation
-    res = load_or_run_simulation()
-    return res
+    return load_or_run_simulation()

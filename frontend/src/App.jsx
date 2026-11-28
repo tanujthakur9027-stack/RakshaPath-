@@ -15,14 +15,17 @@ import IntroLandingPage from './components/IntroLandingPage';
 import CitizenPortalView from './components/CitizenPortalView';
 import FleetTerminalView from './components/FleetTerminalView';
 import EngineeringLabView from './components/EngineeringLabView';
+import NationalDashboardView from './components/NationalDashboardView';
+import OpsStatusView from './components/OpsStatusView';
 import { api } from './api/client';
+import { realtimeClient } from './api/realtimeClient';
 import { CITY_PRESETS, NETWORK_NODES, VEHICLE_PROFILES } from './api/embeddedEngine';
 
 export default function App() {
   // Navigation / Page View State (Senior Google SDE Multi-Page Architecture)
   const getInitialView = () => {
     const hash = window.location.hash.replace('#/', '').replace('#', '');
-    if (['landing', 'officer', 'citizen', 'crew', 'simulation'].includes(hash)) {
+    if (['landing', 'officer', 'citizen', 'crew', 'national', 'ops', 'simulation'].includes(hash)) {
       return hash;
     }
     return 'landing'; // Default to Google-grade Intro & Login Portal
@@ -38,7 +41,7 @@ export default function App() {
   useEffect(() => {
     const handleHashChange = () => {
       const hash = window.location.hash.replace('#/', '').replace('#', '');
-      if (['landing', 'officer', 'citizen', 'crew', 'simulation'].includes(hash)) {
+      if (['landing', 'officer', 'citizen', 'crew', 'national', 'ops', 'simulation'].includes(hash)) {
         setActiveView(hash);
       }
     };
@@ -50,7 +53,11 @@ export default function App() {
   const [currentCityId, setCurrentCityId] = useState('lucknow');
   const [disasterType, setDisasterType] = useState('flood');
   const [isCivilianMode, setIsCivilianMode] = useState(false);
-  const [currentRole, setCurrentRole] = useState('NDRF Tactical Lead');
+  const [currentRole, setCurrentRole] = useState(() => api.getSession()?.user?.display_name || 'NDRF Tactical Lead');
+  const [currentUser, setCurrentUser] = useState(() => api.getSession()?.user || null);
+  const [wsStatus, setWsStatus] = useState('disconnected');
+  const [operatingMode, setOperatingMode] = useState('hybrid');
+  const [realtimeTick, setRealtimeTick] = useState(0);
 
   // Selected Territory & Endpoints
   const [selectedState, setSelectedState] = useState('Uttar Pradesh');
@@ -224,20 +231,69 @@ export default function App() {
     recalculateRoute();
   }, [recalculateRoute]);
 
-  // Load Hospitals & Fleet for current city
-  useEffect(() => {
-    async function loadData() {
-      const [hospData, fleetData, incData] = await Promise.all([
-        api.getHospitals(currentCityId),
-        api.getFleet(currentCityId),
-        api.getIncidents(currentCityId, disasterType)
-      ]);
-      setHospitals(hospData);
-      setFleet(fleetData);
-      setIncidents(incData);
-    }
-    loadData();
+  // Load Hospitals, Fleet, Incidents & Operating Mode for current city
+  const loadCityData = useCallback(async () => {
+    const [hospData, fleetData, incData, modeRes] = await Promise.all([
+      api.getHospitals(currentCityId),
+      api.getFleet(currentCityId),
+      api.getIncidents(currentCityId, disasterType),
+      api.getOperatingMode()
+    ]);
+    setHospitals(hospData);
+    setFleet(fleetData);
+    setIncidents(incData);
+    if (modeRes?.mode) setOperatingMode(modeRes.mode);
   }, [currentCityId, disasterType]);
+
+  useEffect(() => {
+    loadCityData();
+  }, [loadCityData]);
+
+  // Real-time WebSocket Connection & Event Listeners (Module 2)
+  useEffect(() => {
+    const sess = api.getSession();
+    realtimeClient.connect({ token: sess?.access_token || null, regionId: currentCityId });
+
+    const unsubStatus = realtimeClient.subscribeStatus((st) => {
+      setWsStatus(st.status);
+    });
+
+    const unsubEvents = realtimeClient.subscribe((evt) => {
+      const { event_type, payload } = evt;
+      setRealtimeTick((t) => t + 1);
+
+      if (event_type === 'mode.changed' && payload?.mode) {
+        setOperatingMode(payload.mode);
+        loadCityData();
+      } else if (event_type === 'incident.created' && payload?.incident) {
+        setIncidents((prev) => {
+          if (prev.some((i) => i.id === payload.incident.id)) return prev;
+          return [payload.incident, ...prev];
+        });
+      } else if (
+        ['incident.claimed', 'incident.released', 'incident.priority_updated', 'incident.resolved'].includes(event_type) &&
+        payload?.incident
+      ) {
+        setIncidents((prev) => prev.map((i) => (i.id === payload.incident.id ? payload.incident : i)));
+      } else if (event_type === 'crew.location_updated' && payload?.unit_id) {
+        setFleet((prev) =>
+          prev.map((u) =>
+            (u.unit_id || u.id) === payload.unit_id
+              ? { ...u, lat: payload.lat, lon: payload.lon, crew_status: payload.crew_status, live_gps_available: true }
+              : u
+          )
+        );
+      } else if (event_type === 'report.verified' && payload?.graph_updated) {
+        recalculateRoute();
+      }
+    });
+
+    return () => {
+      unsubStatus();
+      unsubEvents();
+      realtimeClient.disconnect();
+    };
+  }, [currentCityId, currentUser, loadCityData, recalculateRoute]);
 
   // Ground Incident Transmission Handler
   const handleReportIncident = async (newIncidentData) => {
@@ -288,6 +344,8 @@ export default function App() {
         onOpenHackathonPitch={() => setIsPitchOpen(true)}
         activeView={activeView}
         onSelectView={handleSelectView}
+        wsStatus={wsStatus}
+        operatingMode={operatingMode}
       />
 
       {/* 2. Multi-Page Router View */}
@@ -326,6 +384,7 @@ export default function App() {
 
       {activeView === 'crew' && (
         <FleetTerminalView
+          currentCityId={currentCityId}
           routeData={routeData}
           hospitals={hospitals}
           fleet={fleet}
@@ -339,6 +398,24 @@ export default function App() {
           onReportIncident={handleReportIncident}
           selectedState={selectedState}
           selectedDistrict={selectedDistrict}
+        />
+      )}
+
+      {activeView === 'national' && (
+        <NationalDashboardView
+          onDeployRegion={(rid) => {
+            handleSelectCity(rid);
+            handleSelectView('officer');
+          }}
+        />
+      )}
+
+      {activeView === 'ops' && (
+        <OpsStatusView
+          regionId={currentCityId}
+          operatingMode={operatingMode}
+          onModeChanged={(m) => setOperatingMode(m)}
+          wsStatus={wsStatus}
         />
       )}
 
@@ -446,6 +523,11 @@ export default function App() {
               <TacticalDrawer
                 routeData={routeData}
                 fleet={fleet}
+                incidents={incidents}
+                regionId={currentCityId}
+                onRefreshIncidents={loadCityData}
+                realtimeTick={realtimeTick}
+                currentUser={currentUser}
                 onReportIncident={handleReportIncident}
                 selectedState={selectedState}
                 selectedDistrict={selectedDistrict}
@@ -461,31 +543,17 @@ export default function App() {
         onClose={() => setIsAuthOpen(false)}
         currentRole={currentRole}
         onSelectRole={setCurrentRole}
-        isCivilianMode={isCivilianMode}
-        onToggleCivilianMode={() => setIsCivilianMode(!isCivilianMode)}
+        onAuthSuccess={(sess) => setCurrentUser(sess?.user || null)}
         onSelectView={handleSelectView}
       />
 
       <CivilianSOSModal
         isOpen={isSOSOpen}
         onClose={() => setIsSOSOpen(false)}
+        regionId={currentCityId}
         disasterType={disasterType}
         userLocation={mapCenter}
-        onReportHazard={(hazard) => {
-          handleReportIncident({
-            title: `Citizen SOS: ${hazard.hazardType} Report`,
-            state: selectedState,
-            district: selectedDistrict,
-            incident_type: disasterType,
-            severity: 'Critical',
-            lat: hazard.location?.lat || mapCenter[1],
-            lon: hazard.location?.lng || mapCenter[0],
-            water_depth_cm: 60,
-            damage_level: 5,
-            debris_level: 4,
-            description: hazard.description
-          });
-        }}
+        onReportSubmitted={loadCityData}
       />
 
       <GuideModal

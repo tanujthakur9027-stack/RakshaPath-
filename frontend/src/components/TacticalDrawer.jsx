@@ -11,17 +11,24 @@ import {
   Shield,
   Layers,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  Users
 } from 'lucide-react';
+import CollaborativeCommandPanel from './CollaborativeCommandPanel';
 
 export default function TacticalDrawer({
   routeData,
   fleet = [],
+  incidents = [],
+  regionId = 'prayagraj',
+  onRefreshIncidents = () => {},
+  realtimeTick = 0,
+  currentUser = null,
   onReportIncident,
   selectedState = 'Uttar Pradesh',
   selectedDistrict = 'Lucknow'
 }) {
-  const [activeTab, setActiveTab] = useState('corridor'); // 'corridor' | 'comparison' | 'fleet' | 'incident'
+  const [activeTab, setActiveTab] = useState('command'); // 'command' | 'corridor' | 'comparison' | 'fleet' | 'incident'
   const [isExpanded, setIsExpanded] = useState(true);
 
   // Form State for Ground Incident Transmission
@@ -68,6 +75,18 @@ export default function TacticalDrawer({
       {/* Header bar with drawer toggle & tab strip */}
       <div className="flex items-center justify-between px-4 py-2 bg-slate-950/80 border-b border-slate-800">
         <div className="flex items-center gap-1 overflow-x-auto">
+          <button
+            onClick={() => { setActiveTab('command'); setIsExpanded(true); }}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+              activeTab === 'command'
+                ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            Collaborative Command ({incidents.length})
+          </button>
+
           <button
             onClick={() => { setActiveTab('corridor'); setIsExpanded(true); }}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
@@ -128,7 +147,18 @@ export default function TacticalDrawer({
 
       {/* Expanded Tab Content */}
       {isExpanded && (
-        <div className="p-4 max-h-64 overflow-y-auto">
+        <div className="p-4 max-h-72 overflow-y-auto">
+          {/* TAB 0: Collaborative Emergency Command Centre */}
+          {activeTab === 'command' && (
+            <CollaborativeCommandPanel
+              regionId={regionId}
+              incidents={incidents}
+              onRefreshIncidents={onRefreshIncidents}
+              realtimeTick={realtimeTick}
+              currentUser={currentUser}
+            />
+          )}
+
           {/* TAB 1: Turn-by-Turn Safe Corridor */}
           {activeTab === 'corridor' && (
             <div className="space-y-2">
@@ -236,19 +266,21 @@ export default function TacticalDrawer({
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
                 {fleet.map((unit) => (
-                  <div key={unit.id} className="bg-slate-800/60 border border-slate-700/60 rounded-lg p-3 text-xs space-y-1.5">
+                  <div key={unit.unit_id || unit.id} className="bg-slate-800/60 border border-slate-700/60 rounded-lg p-3 text-xs space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <span className="font-bold text-white truncate">{unit.name}</span>
+                      <span className="font-bold text-white truncate">{unit.display_name || unit.name}</span>
                       <span className="text-[10px] bg-emerald-500/20 text-emerald-300 font-semibold px-1.5 py-0.5 rounded">
-                        {unit.status}
+                        {unit.crew_status || unit.status}
                       </span>
                     </div>
                     <div className="text-[11px] text-slate-400">
-                      Type: <strong className="text-slate-200">{unit.unit_type}</strong> • Clearance: <strong className="text-cyan-400">{unit.clearance_cm || 45}cm</strong>
+                      Type: <strong className="text-slate-200">{unit.class_id || unit.unit_type}</strong> • Clearance: <strong className="text-cyan-400">{unit.safe_wading_depth_m ? `${Math.round(unit.safe_wading_depth_m * 100)}cm` : `${unit.clearance_cm || 45}cm`}</strong>
                     </div>
                     <div className="text-[11px] text-slate-400 font-mono pt-1 border-t border-slate-700/40 flex justify-between">
-                      <span>Callsign: {unit.id}</span>
-                      <span className="text-cyan-400">{unit.contact}</span>
+                      <span>Callsign: {unit.callsign || unit.unit_id || unit.id}</span>
+                      <span className={unit.live_gps_available ? 'text-emerald-400' : 'text-slate-400'}>
+                        {unit.live_gps_available ? 'LIVE GPS' : 'STATION BASE'}
+                      </span>
                     </div>
                   </div>
                 ))}

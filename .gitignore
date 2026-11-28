@@ -32,3 +32,6 @@ Thumbs.db
 .idea/
 video_temp/
 *TEMP_MPY*
+
+# Uploaded crew media
+backend/data/uploads/

@@ -1,27 +1,31 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Truck,
   AlertTriangle,
-  Radio,
   Navigation,
   Compass,
   CheckCircle,
-  X,
-  PhoneForwarded,
   ShieldAlert,
   Send,
   Volume2,
   VolumeX,
-  MapPin,
   Clock,
   Gauge,
   Wifi,
-  BatteryCharging
+  BatteryCharging,
+  Camera,
+  Mic,
+  Square,
+  CloudOff,
+  RefreshCw,
+  MapPin,
 } from 'lucide-react';
 import MapView from './MapView';
 import { VEHICLE_PROFILES } from '../api/embeddedEngine';
+import { api } from '../api/client';
 
 export default function FleetTerminalView({
+  currentCityId = 'prayagraj',
   routeData,
   hospitals,
   fleet,
@@ -34,50 +38,210 @@ export default function FleetTerminalView({
   vehicleType = 'ambulance',
   onReportIncident,
   selectedState,
-  selectedDistrict
+  selectedDistrict,
 }) {
   const [isAudioRadarOn, setIsAudioRadarOn] = useState(true);
   const [isReportingBlock, setIsReportingBlock] = useState(false);
-  const [selectedSegment, setSelectedSegment] = useState('Submerged Underpass Approach');
-  const [blockReason, setBlockReason] = useState('Water depth > 45cm, impassable for ambulance');
+
+  // Live GPS & Telemetry State (Module 3)
+  const [selectedUnitId, setSelectedUnitId] = useState('AMB-01');
+  const [gpsEnabled, setGpsEnabled] = useState(false);
+  const [gpsPermissionState, setGpsPermissionState] = useState('prompt');
+  const [liveCoords, setLiveCoords] = useState(null);
+  const [liveSpeedKph, setLiveSpeedKph] = useState(null);
+  const [batteryPct, setBatteryPct] = useState(null);
+  const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
+  const [crewStatus, setCrewStatus] = useState('en_route');
+  const [routeSafetyAlert, setRouteSafetyAlert] = useState(null);
+  const watchIdRef = useRef(null);
+
+  // Advanced Field Crew Report State (Module 5)
+  const [hazardType, setHazardType] = useState('flooded_road');
+  const [waterDepthCm, setWaterDepthCm] = useState(45);
+  const [vehicleAccess, setVehicleAccess] = useState('impassable');
+  const [severityRating, setSeverityRating] = useState(4);
+  const [blockReason, setBlockReason] = useState('Water depth exceeds ambulance safe wading clearance');
+  const [photoFile, setPhotoFile] = useState(null);
+  const [voiceBlob, setVoiceBlob] = useState(null);
+  const [isRecordingVoice, setIsRecordingVoice] = useState(false);
+  const mediaRecorderRef = useRef(null);
   const [isTransmitting, setIsTransmitting] = useState(false);
-  const [reportSuccess, setReportSuccess] = useState(false);
+  const [reportFeedback, setReportFeedback] = useState(null);
+  const [offlineQueueCount, setOfflineQueueCount] = useState(() => api.getOfflineFieldReports().length);
 
-  const vehicleProfile = VEHICLE_PROFILES[vehicleType] || VEHICLE_PROFILES['ambulance'];
-  const callsign = 'UP-70-AMB-01';
+  const vehicleProfile = VEHICLE_PROFILES[vehicleType] || VEHICLE_PROFILES.ambulance;
 
-  const handleBlockReport = (e) => {
-    e.preventDefault();
-    setIsTransmitting(true);
-    onReportIncident({
-      title: `FLEET REPORT: ${selectedSegment} Impassable`,
-      state: selectedState,
-      district: selectedDistrict,
-      incident_type: 'flood',
-      severity: 'Critical',
-      lat: mapCenter[1],
-      lon: mapCenter[0],
-      water_depth_cm: 65,
-      damage_level: 4,
-      debris_level: 3,
-      description: `In-cab crew of ${callsign} verified ${selectedSegment} is impassable. Reason: ${blockReason}. Trailing fleet rerouted.`
+  useEffect(() => {
+    if (fleet?.length > 0 && !fleet.some((u) => (u.unit_id || u.id) === selectedUnitId)) {
+      setSelectedUnitId(fleet[0].unit_id || fleet[0].id);
+    }
+  }, [fleet, selectedUnitId]);
+
+  // Monitor connectivity & battery honestly
+  useEffect(() => {
+    const onOnline = () => {
+      setIsOnline(true);
+      api.syncOfflineFieldReports().then((res) => {
+        setOfflineQueueCount(res.remaining);
+      });
+    };
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+
+    if (navigator.getBattery) {
+      navigator.getBattery().then((bat) => {
+        setBatteryPct(Math.round(bat.level * 100));
+        bat.onlevelchange = () => setBatteryPct(Math.round(bat.level * 100));
+      }).catch(() => {});
+    }
+
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      if (watchIdRef.current !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+      }
+    };
+  }, []);
+
+  const transmitGPS = async (lat, lon, speedMps, accuracy, heading) => {
+    const kph = speedMps != null && !Number.isNaN(speedMps) ? Math.round(speedMps * 3.6 * 10) / 10 : 0.0;
+    setLiveCoords({ lat, lon, accuracy });
+    setLiveSpeedKph(kph);
+    const res = await api.sendCrewGPS({
+      unit_id: selectedUnitId,
+      region_id: currentCityId,
+      lat,
+      lon,
+      speed_kph: kph,
+      heading: heading || 0.0,
+      accuracy_m: accuracy || null,
+      battery_pct: batteryPct,
+      connectivity: isOnline ? '4G/Online' : 'Offline',
+      crew_status: crewStatus,
     });
-
-    setReportSuccess(true);
-    setTimeout(() => {
-      setReportSuccess(false);
-      setIsReportingBlock(false);
-      setIsTransmitting(false);
-    }, 2500);
+    if (res?.route_safety_alert) {
+      setRouteSafetyAlert(res.route_safety_alert);
+    }
   };
 
-  const steps = [
-    { text: 'Depart origin checkpoint safely on high ground.', dist: '0.0 km', status: 'done' },
-    { text: 'Proceed toward Shaheed Path Elevated Flyover bypass.', dist: '2.4 km', status: 'current' },
-    { text: 'CAUTION: Avoid low-level service ramp (submerged 65cm water).', dist: '3.1 km', status: 'warning' },
-    { text: 'Merge onto expressway overpass. Surface dry and inspected.', dist: '5.2 km', status: 'upcoming' },
-    { text: `Arrive at ${destName} Emergency Trauma Bay (Bed Pre-Reserved).`, dist: '8.4 km', status: 'destination' }
-  ];
+  const toggleLiveGPS = () => {
+    if (gpsEnabled) {
+      if (watchIdRef.current !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
+      }
+      setGpsEnabled(false);
+      return;
+    }
+
+    if (!navigator.geolocation) {
+      setGpsPermissionState('unsupported');
+      return;
+    }
+
+    setGpsEnabled(true);
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      (pos) => {
+        setGpsPermissionState('granted');
+        transmitGPS(
+          pos.coords.latitude,
+          pos.coords.longitude,
+          pos.coords.speed,
+          pos.coords.accuracy,
+          pos.coords.heading
+        );
+      },
+      () => {
+        setGpsPermissionState('denied');
+        setGpsEnabled(false);
+      },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+    );
+  };
+
+  const toggleVoiceRecording = async () => {
+    if (isRecordingVoice && mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop();
+      setIsRecordingVoice(false);
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const chunks = [];
+      const rec = new MediaRecorder(stream);
+      rec.ondataavailable = (e) => e.data.size > 0 && chunks.push(e.data);
+      rec.onstop = () => {
+        const blob = new Blob(chunks, { type: 'audio/webm' });
+        setVoiceBlob(blob);
+        stream.getTracks().forEach((t) => t.stop());
+      };
+      mediaRecorderRef.current = rec;
+      rec.start();
+      setIsRecordingVoice(true);
+    } catch {
+      setIsRecordingVoice(false);
+    }
+  };
+
+  const handleCrewReportSubmit = async (e) => {
+    e.preventDefault();
+    setIsTransmitting(true);
+    try {
+      const lat = liveCoords?.lat ?? mapCenter[1];
+      const lon = liveCoords?.lon ?? mapCenter[0];
+      const res = await api.submitFieldReport(
+        {
+          region_id: currentCityId,
+          reporter_callsign: selectedUnitId,
+          report_type: 'field_crew_observation',
+          hazard_type: hazardType,
+          lat,
+          lon,
+          water_depth_cm: waterDepthCm,
+          vehicle_accessibility: vehicleAccess,
+          severity: severityRating,
+          description: blockReason,
+        },
+        photoFile,
+        voiceBlob
+      );
+
+      setOfflineQueueCount(api.getOfflineFieldReports().length);
+      setReportFeedback(
+        res.queued_offline
+          ? 'Offline: Report queued locally and will auto-sync when connectivity returns.'
+          : `Report ${res.report?.id} submitted as PENDING VERIFICATION (awaiting Dispatcher review).`
+      );
+      setPhotoFile(null);
+      setVoiceBlob(null);
+    } finally {
+      setIsTransmitting(false);
+    }
+  };
+
+  const handleSyncOffline = async () => {
+    const res = await api.syncOfflineFieldReports();
+    setOfflineQueueCount(res.remaining);
+    setReportFeedback(`Synced ${res.synced} queued offline report(s). Remaining: ${res.remaining}.`);
+  };
+
+  const handleRouteConfirm = async (confirmed) => {
+    if (!routeSafetyAlert) return;
+    try {
+      await api.confirmRouteChange({
+        unit_id: selectedUnitId,
+        mission_id: routeSafetyAlert.mission_id,
+        confirmed,
+        notes: confirmed ? 'Crew accepted diversion' : 'Crew kept primary route',
+      });
+      setRouteSafetyAlert(null);
+    } catch {
+      setRouteSafetyAlert(null);
+    }
+  };
 
   return (
     <div className="flex-1 overflow-y-auto bg-slate-950 text-slate-100 font-sans p-4 sm:p-6">
@@ -89,30 +253,59 @@ export default function FleetTerminalView({
               <Truck className="w-7 h-7" />
             </div>
             <div>
-              <div className="flex items-center space-x-2">
-                <span className="font-mono font-black text-xl text-white tracking-wider">
-                  {callsign}
-                </span>
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] uppercase font-bold bg-emerald-950 text-emerald-400 border border-emerald-800 flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  MISSION ACTIVE
-                </span>
+              <div className="flex items-center space-x-2 flex-wrap">
+                <select
+                  value={selectedUnitId}
+                  onChange={(e) => setSelectedUnitId(e.target.value)}
+                  className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 font-mono font-black text-base text-white"
+                >
+                  {(fleet?.length ? fleet : [{ unit_id: 'AMB-01' }]).map((u) => {
+                    const id = u.unit_id || u.id;
+                    return (
+                      <option key={id} value={id}>
+                        {id} ({u.class_id || u.unit_type || 'Unit'})
+                      </option>
+                    );
+                  })}
+                </select>
+                <select
+                  value={crewStatus}
+                  onChange={(e) => setCrewStatus(e.target.value)}
+                  className="bg-emerald-950 border border-emerald-800 text-emerald-300 rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase"
+                >
+                  <option value="available">Available</option>
+                  <option value="en_route">En Route</option>
+                  <option value="on_scene">On Scene</option>
+                  <option value="returning">Returning</option>
+                  <option value="offline">Offline</option>
+                </select>
               </div>
-              <p className="text-xs text-slate-400 font-medium">
+              <p className="text-xs text-slate-400 font-medium mt-1">
                 {vehicleProfile.name} • Wading Clearance: <b className="text-cyan-300">{vehicleProfile.max_water_depth_cm} cm</b>
               </p>
             </div>
           </div>
 
-          {/* Telemetry Status Indicators */}
-          <div className="flex items-center gap-3 text-xs font-mono">
+          {/* Genuine Hardware/Browser Telemetry Indicators */}
+          <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+            <button
+              onClick={toggleLiveGPS}
+              className={`px-3 py-1.5 rounded-xl border font-bold flex items-center gap-1.5 transition ${
+                gpsEnabled
+                  ? 'bg-emerald-600/20 border-emerald-500 text-emerald-300'
+                  : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-cyan-500'
+              }`}
+            >
+              <MapPin className="w-3.5 h-3.5" />
+              <span>{gpsEnabled ? 'LIVE GPS ACTIVE' : 'ENABLE DEVICE GPS'}</span>
+            </button>
             <div className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center gap-1.5 text-cyan-400">
-              <Wifi className="w-3.5 h-3.5 text-emerald-400" />
-              <span>LORA MESH: 868MHz</span>
+              <Wifi className={`w-3.5 h-3.5 ${isOnline ? 'text-emerald-400' : 'text-rose-400'}`} />
+              <span>{isOnline ? 'NET: ONLINE' : 'NET: OFFLINE'}</span>
             </div>
             <div className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center gap-1.5 text-emerald-400">
               <BatteryCharging className="w-3.5 h-3.5" />
-              <span>BATTERY: 98%</span>
+              <span>BATT: {batteryPct !== null ? `${batteryPct}%` : 'N/A'}</span>
             </div>
             <button
               onClick={() => setIsAudioRadarOn(!isAudioRadarOn)}
@@ -128,64 +321,98 @@ export default function FleetTerminalView({
           </div>
         </div>
 
-        {/* 2. Primary In-Cab HUD Gauges */}
+        {/* Route Safety Watchdog Confirmation Banner */}
+        {routeSafetyAlert && (
+          <div className="p-4 rounded-2xl bg-rose-950/70 border border-rose-600 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs space-y-1">
+              <div className="font-bold text-rose-200 flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 text-rose-400" />
+                Route Safety Alert: Reliability dropped to {routeSafetyAlert.new_reliability_pct}%
+              </div>
+              <p className="text-slate-300">
+                Alternative elevated route computed. Confirm diversion?
+              </p>
+            </div>
+            <div className="flex gap-2 text-xs">
+              <button
+                onClick={() => handleRouteConfirm(true)}
+                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold"
+              >
+                Confirm Diversion
+              </button>
+              <button
+                onClick={() => handleRouteConfirm(false)}
+                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 2. Honest In-Cab HUD Gauges (no fabricated GPS!) */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
           <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 text-center">
             <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center justify-center gap-1">
-              <Gauge className="w-3.5 h-3.5 text-cyan-400" />
-              Vehicle Speed
+              <Gauge className="w-3.5 h-3.5 text-cyan-400" /> Device Speed
             </div>
-            <div className="text-3xl font-black font-mono text-cyan-400 mt-1">42 <span className="text-sm font-normal text-slate-400">km/h</span></div>
-            <div className="text-[10px] text-emerald-400 font-medium">Safe Surface Speed</div>
+            <div className="text-2xl font-black font-mono text-cyan-400 mt-1">
+              {liveSpeedKph !== null ? `${liveSpeedKph}` : '—'} <span className="text-xs font-normal text-slate-400">km/h</span>
+            </div>
+            <div className="text-[10px] text-slate-400">
+              {gpsEnabled ? `GPS (${gpsPermissionState})` : 'Enable GPS for live fix'}
+            </div>
           </div>
 
           <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 text-center">
             <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center justify-center gap-1">
-              <Clock className="w-3.5 h-3.5 text-emerald-400" />
-              Estimated Transit ETA
+              <Clock className="w-3.5 h-3.5 text-emerald-400" /> Corridor Transit ETA
             </div>
-            <div className="text-3xl font-black font-mono text-emerald-400 mt-1">
-              {routeData?.safe_corridor?.estimated_transit_time_min ? `${Math.round(routeData.safe_corridor.estimated_transit_time_min)}` : '14'} <span className="text-sm font-normal text-slate-400">min</span>
+            <div className="text-2xl font-black font-mono text-emerald-400 mt-1">
+              {routeData?.safe_corridor?.estimated_transit_time_min ? `${Math.round(routeData.safe_corridor.estimated_transit_time_min)}` : '—'}{' '}
+              <span className="text-xs font-normal text-slate-400">min</span>
             </div>
-            <div className="text-[10px] text-slate-400">Zero Reroute Delays</div>
+            <div className="text-[10px] text-slate-400">Flood-Adjusted Graph</div>
           </div>
 
           <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 text-center">
             <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center justify-center gap-1">
-              <Navigation className="w-3.5 h-3.5 text-blue-400" />
-              Total Safe Distance
+              <Navigation className="w-3.5 h-3.5 text-blue-400" /> Safe Distance
             </div>
-            <div className="text-3xl font-black font-mono text-white mt-1">
-              {routeData?.safe_corridor?.total_distance_km ? `${routeData.safe_corridor.total_distance_km.toFixed(1)}` : '8.4'} <span className="text-sm font-normal text-slate-400">km</span>
+            <div className="text-2xl font-black font-mono text-white mt-1">
+              {routeData?.safe_corridor?.total_distance_km ? `${routeData.safe_corridor.total_distance_km.toFixed(1)}` : '—'}{' '}
+              <span className="text-xs font-normal text-slate-400">km</span>
             </div>
-            <div className="text-[10px] text-cyan-400">Bypassing Flood Zone</div>
+            <div className="text-[10px] text-cyan-400">Risk-Weighted Path</div>
           </div>
 
           <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 text-center">
             <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center justify-center gap-1">
-              <Compass className="w-3.5 h-3.5 text-amber-400" />
-              Route Reliability
+              <Compass className="w-3.5 h-3.5 text-amber-400" /> GPS Coordinates
             </div>
-            <div className="text-3xl font-black font-mono text-emerald-400 mt-1">100%</div>
-            <div className="text-[10px] text-slate-400">Engine Clearance Verified</div>
+            <div className="text-xs font-bold font-mono text-emerald-400 mt-2">
+              {liveCoords ? `${liveCoords.lat.toFixed(4)}, ${liveCoords.lon.toFixed(4)}` : 'NO LIVE FIX'}
+            </div>
+            <div className="text-[10px] text-slate-400 mt-0.5">
+              {liveCoords?.accuracy ? `±${Math.round(liveCoords.accuracy)}m accuracy` : 'Station Base'}
+            </div>
           </div>
         </div>
 
-        {/* 3. Main Console: Tactical Map + Step-by-Step Waypoint Guidance */}
+        {/* 3. Main Console: Map + Advanced Crew Feedback & Offline Sync */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Map Console (7 cols) */}
           <div className="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl flex flex-col">
             <div className="p-4 bg-slate-950 border-b border-slate-800 flex items-center justify-between text-xs">
               <span className="font-bold text-white flex items-center gap-2">
-                <Compass className="w-4 h-4 text-cyan-400" />
-                Active Tactical Navigation Corridor
+                <Compass className="w-4 h-4 text-cyan-400" /> Active Navigation Corridor
               </span>
-              <span className="text-emerald-400 font-mono font-bold">GPS LOCKED</span>
+              <span className="font-mono font-bold text-cyan-400">
+                {gpsEnabled ? 'LIVE GPS STREAMING' : 'GPS STANDBY'}
+              </span>
             </div>
-
             <div className="h-96 relative">
               <MapView
-                regionCenter={mapCenter}
+                regionCenter={liveCoords ? [liveCoords.lon, liveCoords.lat] : mapCenter}
                 routeData={routeData}
                 hospitals={hospitals}
                 fleet={fleet}
@@ -194,139 +421,144 @@ export default function FleetTerminalView({
                 destCoords={destCoords}
                 originName={originName}
                 destName={destName}
+                vehicleLivePos={liveCoords ? [liveCoords.lon, liveCoords.lat] : null}
                 vehicleProfile={vehicleProfile}
               />
             </div>
-
-            {/* Bottom 1-Tap Action: Report Road Blocked */}
-            <div className="p-4 bg-slate-950 border-t border-slate-800">
-              {!isReportingBlock ? (
-                <button
-                  onClick={() => setIsReportingBlock(true)}
-                  className="w-full py-4 rounded-2xl bg-gradient-to-r from-rose-600 to-red-700 hover:from-rose-500 hover:to-red-600 text-white font-black text-sm sm:text-base shadow-xl shadow-rose-950/80 flex items-center justify-center gap-3 transition-transform active:scale-95"
-                >
-                  <AlertTriangle className="w-6 h-6 text-white" />
-                  <span>REPORT ROAD BLOCKED (1-TAP CREW FAILOVER)</span>
-                </button>
-              ) : (
-                <div className="p-4 rounded-2xl bg-rose-950/40 border border-rose-800 space-y-3">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-rose-300 flex items-center gap-1.5">
-                      <ShieldAlert className="w-4 h-4 text-rose-400" />
-                      Transmit Immediate Roadblock to Trailing Fleet
-                    </span>
-                    <button
-                      onClick={() => setIsReportingBlock(false)}
-                      className="text-slate-400 hover:text-white"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-
-                  {reportSuccess ? (
-                    <div className="p-3 bg-emerald-950 border border-emerald-700 text-emerald-300 rounded-xl text-center text-xs font-bold flex items-center justify-center gap-2">
-                      <CheckCircle className="w-4 h-4" />
-                      <span>Transmitted! Dispatch Network Auto-Rerouted Trailing Units (&lt;300ms).</span>
-                    </div>
-                  ) : (
-                    <form onSubmit={handleBlockReport} className="space-y-3 text-xs">
-                      <div>
-                        <label className="text-slate-300 block mb-1">Impacted Segment:</label>
-                        <select
-                          value={selectedSegment}
-                          onChange={(e) => setSelectedSegment(e.target.value)}
-                          className="w-full bg-slate-900 border border-slate-700 p-2.5 rounded-xl text-white"
-                        >
-                          <option value="Gomti Barrage Lower Bridge Approach">Gomti Barrage Lower Bridge Approach</option>
-                          <option value="Shaheed Path Underpass Low Point">Shaheed Path Underpass Low Point</option>
-                          <option value="Yamuna Ring Road Lowland Underpass">Yamuna Ring Road Lowland Underpass</option>
-                          <option value="Daraganj Sangam Access Road">Daraganj Sangam Access Road</option>
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="text-slate-300 block mb-1">Reason:</label>
-                        <select
-                          value={blockReason}
-                          onChange={(e) => setBlockReason(e.target.value)}
-                          className="w-full bg-slate-900 border border-slate-700 p-2.5 rounded-xl text-white"
-                        >
-                          <option value="Water depth > 45cm, impassable for ambulance">
-                            Water depth &gt; 45cm, impassable for ambulance
-                          </option>
-                          <option value="Downed high-voltage power lines blocking lanes">
-                            Downed high-voltage power lines blocking lanes
-                          </option>
-                          <option value="Civilian vehicle stalled underwater blocking entire roadway">
-                            Civilian vehicle stalled underwater blocking roadway
-                          </option>
-                        </select>
-                      </div>
-
-                      <button
-                        type="submit"
-                        disabled={isTransmitting}
-                        className="w-full py-3 rounded-xl bg-rose-600 hover:bg-rose-500 font-bold text-white text-xs flex items-center justify-center gap-2 shadow-lg shadow-rose-950 transition"
-                      >
-                        <Send className="w-4 h-4" />
-                        <span>{isTransmitting ? 'Transmitting to Command...' : 'Transmit Immediate Roadblock'}</span>
-                      </button>
-                    </form>
-                  )}
-                </div>
-              )}
-            </div>
           </div>
 
-          {/* Waypoints & Turn Cues (5 cols) */}
-          <div className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-3xl p-5 shadow-2xl flex flex-col justify-between space-y-4">
-            <div>
-              <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
-                  <Navigation className="w-4 h-4 text-cyan-400" />
-                  Turn-by-Turn Waypoints
-                </span>
-                <span className="text-[10px] px-2 py-0.5 rounded bg-cyan-950 text-cyan-400 border border-cyan-800 font-mono">
-                  ACTIVE ROUTE
-                </span>
-              </div>
+          {/* Right Panel: Advanced Crew Photo/Voice/Depth Reporting + Offline Sync */}
+          <div className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-3xl p-5 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <span className="text-xs font-bold uppercase tracking-wider text-rose-300 flex items-center gap-2">
+                <ShieldAlert className="w-4 h-4 text-rose-400" /> Field Crew Hazard Reporting
+              </span>
+              {offlineQueueCount > 0 && (
+                <button
+                  onClick={handleSyncOffline}
+                  className="px-2.5 py-1 rounded-lg bg-amber-600/20 border border-amber-500/40 text-amber-300 text-[11px] font-bold flex items-center gap-1"
+                >
+                  <RefreshCw className="w-3 h-3" /> Sync {offlineQueueCount} Offline
+                </button>
+              )}
+            </div>
 
-              {/* Waypoint steps */}
-              <div className="space-y-3 mt-4">
-                {steps.map((st, i) => (
-                  <div
-                    key={i}
-                    className={`p-3 rounded-xl border text-xs flex items-start gap-3 ${
-                      st.status === 'warning'
-                        ? 'bg-amber-950/30 border-amber-800/80 text-amber-200'
-                        : st.status === 'current'
-                        ? 'bg-cyan-950/40 border-cyan-700 text-white shadow-md'
-                        : st.status === 'destination'
-                        ? 'bg-emerald-950/30 border-emerald-800 text-emerald-200'
-                        : 'bg-slate-950/50 border-slate-800/80 text-slate-400'
-                    }`}
+            {reportFeedback && (
+              <div className="p-3 rounded-xl bg-emerald-950/60 border border-emerald-700 text-emerald-200 text-xs font-semibold flex items-center gap-2">
+                <CheckCircle className="w-4 h-4 shrink-0" />
+                <span>{reportFeedback}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleCrewReportSubmit} className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-slate-400 block mb-1">Hazard Type</label>
+                  <select
+                    value={hazardType}
+                    onChange={(e) => setHazardType(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 p-2 rounded-xl text-white"
                   >
-                    <span className="font-mono text-[11px] font-bold shrink-0 mt-0.5">
-                      {st.dist}
-                    </span>
-                    <div className="flex-1">
-                      <span>{st.text}</span>
-                    </div>
-                  </div>
-                ))}
+                    <option value="flooded_road">Flooded Road</option>
+                    <option value="roadblock">Roadblock / Debris</option>
+                    <option value="bridge_damage">Bridge / Structural Crack</option>
+                    <option value="landslide">Landslide / Rockfall</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">Vehicle Accessibility</label>
+                  <select
+                    value={vehicleAccess}
+                    onChange={(e) => setVehicleAccess(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 p-2 rounded-xl text-white"
+                  >
+                    <option value="impassable">Impassable (All Vehicles)</option>
+                    <option value="high_clearance_only">High Clearance Only</option>
+                    <option value="passable">Passable With Caution</option>
+                  </select>
+                </div>
               </div>
-            </div>
 
-            {/* Destination Hospital Readiness Card */}
-            <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-400">Pre-Verified Emergency Target:</span>
-                <span className="font-bold text-emerald-400">{destName}</span>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-slate-400 block mb-1">Water Depth: {waterDepthCm} cm</label>
+                  <input
+                    type="range"
+                    min="0"
+                    max="150"
+                    step="5"
+                    value={waterDepthCm}
+                    onChange={(e) => setWaterDepthCm(Number(e.target.value))}
+                    className="w-full accent-cyan-400"
+                  />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">Severity Rating: S{severityRating}</label>
+                  <input
+                    type="range"
+                    min="1"
+                    max="5"
+                    step="1"
+                    value={severityRating}
+                    onChange={(e) => setSeverityRating(Number(e.target.value))}
+                    className="w-full accent-rose-400"
+                  />
+                </div>
               </div>
-              <div className="text-[11px] text-slate-300">
-                ICU Bed #4 and Trauma Resuscitation Bay #2 reserved. Medical team notified of incoming {callsign}.
+
+              <div>
+                <label className="text-slate-400 block mb-1">Observation Notes</label>
+                <textarea
+                  rows={2}
+                  value={blockReason}
+                  onChange={(e) => setBlockReason(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 p-2 rounded-xl text-white"
+                />
               </div>
-            </div>
+
+              {/* Photo & Voice Note Attachments */}
+              <div className="grid grid-cols-2 gap-2">
+                <label className="cursor-pointer p-2.5 rounded-xl bg-slate-950 border border-slate-700 hover:border-cyan-500 flex items-center justify-center gap-1.5 text-slate-300">
+                  <Camera className="w-4 h-4 text-cyan-400" />
+                  <span className="truncate">{photoFile ? photoFile.name : 'Attach Photo'}</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="hidden"
+                    onChange={(e) => setPhotoFile(e.target.files?.[0] || null)}
+                  />
+                </label>
+
+                <button
+                  type="button"
+                  onClick={toggleVoiceRecording}
+                  className={`p-2.5 rounded-xl border flex items-center justify-center gap-1.5 ${
+                    isRecordingVoice
+                      ? 'bg-rose-950 border-rose-500 text-rose-300 animate-pulse'
+                      : voiceBlob
+                      ? 'bg-emerald-950/60 border-emerald-700 text-emerald-300'
+                      : 'bg-slate-950 border-slate-700 text-slate-300'
+                  }`}
+                >
+                  {isRecordingVoice ? <Square className="w-3.5 h-3.5" /> : <Mic className="w-4 h-4 text-indigo-400" />}
+                  <span>{isRecordingVoice ? 'Stop Recording' : voiceBlob ? 'Voice Recorded' : 'Record Voice Note'}</span>
+                </button>
+              </div>
+
+              <div className="text-[10px] text-slate-400">
+                Auto-Geotag: {liveCoords ? `${liveCoords.lat.toFixed(5)}, ${liveCoords.lon.toFixed(5)} (GPS)` : 'Map Center Fallback'} • Requires Dispatcher verification before updating hazard map.
+              </div>
+
+              <button
+                type="submit"
+                disabled={isTransmitting}
+                className="w-full py-3 rounded-xl bg-rose-600 hover:bg-rose-500 font-bold text-white flex items-center justify-center gap-2 shadow-lg"
+              >
+                {!isOnline && <CloudOff className="w-4 h-4" />}
+                <Send className="w-4 h-4" />
+                <span>{isTransmitting ? 'Transmitting...' : isOnline ? 'Submit Field Observation' : 'Queue Offline Report'}</span>
+              </button>
+            </form>
           </div>
         </div>
       </div>

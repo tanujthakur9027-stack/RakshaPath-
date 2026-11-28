@@ -7,10 +7,11 @@ import {
   Activity,
   Wind,
   Mountain,
+  CloudRain,
+  Droplets,
   Users,
   ShieldCheck,
   PhoneCall,
-  Radio,
   BookOpen,
   MapPin,
   Trophy
@@ -32,7 +33,9 @@ export default function Header({
   onOpenGuide,
   onOpenHackathonPitch = () => {},
   activeView = 'officer',
-  onSelectView = () => {}
+  onSelectView = () => {},
+  wsStatus = 'disconnected',
+  operatingMode = 'hybrid'
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -50,8 +53,10 @@ export default function Header({
   const disasters = [
     { id: 'flood', label: 'Flood', icon: Waves, color: 'text-cyan-400' },
     { id: 'earthquake', label: 'Earthquake', icon: Activity, color: 'text-rose-400' },
-    { id: 'cyclone', label: 'Cyclone', icon: Wind, color: 'text-amber-400' },
     { id: 'landslide', label: 'Landslide', icon: Mountain, color: 'text-emerald-400' },
+    { id: 'cyclone', label: 'Cyclone', icon: Wind, color: 'text-amber-400' },
+    { id: 'severe_rainfall', label: 'Severe Rain', icon: CloudRain, color: 'text-sky-400' },
+    { id: 'urban_waterlogging', label: 'Waterlogging', icon: Droplets, color: 'text-indigo-400' },
   ];
 
   const viewTabs = [
@@ -59,6 +64,8 @@ export default function Header({
     { id: 'officer', label: 'Officer Command' },
     { id: 'citizen', label: 'Citizen Safety' },
     { id: 'crew', label: 'Fleet Terminal' },
+    { id: 'national', label: 'National Basins' },
+    { id: 'ops', label: 'Ops & Sensors' },
     { id: 'simulation', label: 'Simulation Lab' }
   ];
 
@@ -81,8 +88,27 @@ export default function Header({
                 <span className="font-extrabold text-sm sm:text-base text-white tracking-tight group-hover:text-cyan-300 transition-colors">
                   RAKSHAPATH <span className="text-xs text-slate-400 font-normal">(रक्षापथ)</span>
                 </span>
-                <span className="hidden sm:inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                  ● 2.0 ONLINE
+                <span
+                  className={`hidden sm:inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full border ${
+                    wsStatus === 'connected'
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                      : wsStatus === 'reconnecting'
+                      ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                      : 'bg-slate-800 text-slate-300 border-slate-700'
+                  }`}
+                >
+                  ● {wsStatus === 'connected' ? '3.0 WS LIVE' : wsStatus === 'reconnecting' ? 'WS SYNC...' : 'EDGE MODE'}
+                </span>
+                <span
+                  className={`hidden md:inline-flex items-center text-[9px] font-bold px-1.5 py-0.5 rounded-full uppercase border ${
+                    operatingMode === 'live'
+                      ? 'bg-emerald-950 text-emerald-300 border-emerald-700'
+                      : operatingMode === 'hybrid'
+                      ? 'bg-amber-950 text-amber-300 border-amber-700'
+                      : 'bg-indigo-950 text-indigo-300 border-indigo-700'
+                  }`}
+                >
+                  {operatingMode}
                 </span>
               </div>
               <div className="text-[10px] text-slate-400 font-medium hidden sm:block">

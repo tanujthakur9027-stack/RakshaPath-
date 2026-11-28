@@ -299,20 +299,33 @@ export default function MapView({
 
     // 2. Fleet Unit Markers
     (Array.isArray(fleet) ? fleet : []).forEach((v) => {
+      if (v.lat == null || v.lon == null) return;
       const el = document.createElement('div');
-      const isAvailable = v.status === 'AVAILABLE';
-      const icon = v.unit_type === 'flood_boat' ? '🚤' : v.unit_type === 'ndrf_truck' ? '🚜' : v.unit_type === 'rapid_response' ? '🚙' : '🚑';
+      const vStatus = v.crew_status || v.status || 'available';
+      const isAvailable = vStatus.toUpperCase() === 'AVAILABLE';
+      const vType = v.class_id || v.unit_type || 'ambulance';
+      const icon = (vType === 'flood_boat' || vType === 'boat_truck')
+        ? '🚤'
+        : vType === 'fire_tender'
+        ? '🚒'
+        : (vType === 'ndrf_truck' || vType === 'rescue_truck')
+        ? '🚜'
+        : vType === 'rapid_response'
+        ? '🚙'
+        : '🚑';
 
-      el.className =
-        'flex items-center justify-center w-7 h-7 rounded-lg bg-slate-900 border-2 border-cyan-400 shadow-md cursor-pointer transform hover:scale-110 transition-transform';
+      el.className = `flex items-center justify-center w-7 h-7 rounded-lg bg-slate-900 border-2 ${
+        v.live_gps_available ? 'border-emerald-400 ring-2 ring-emerald-400/40' : 'border-cyan-400'
+      } shadow-md cursor-pointer transform hover:scale-110 transition-transform`;
       el.innerHTML = `<span style="font-size: 13px;">${icon}</span>`;
 
       const popup = new maplibregl.Popup({ offset: 12, closeButton: false }).setHTML(`
         <div style="background:#0f172a; color:#f8fafc; padding:8px 12px; border-radius:8px; border:1px solid #1e293b; font-size:12px;">
-          <div style="font-weight:700; color:#38bdf8;">${v.name || v.id}</div>
-          <div style="font-size:10px; color:#94a3b8; text-transform:uppercase;">${v.unit_type}</div>
-          <div style="margin-top:4px; font-size:11px;">Status: <b style="color:${isAvailable ? '#34d399' : '#fbbf24'};">${v.status || 'AVAILABLE'}</b></div>
-          <div style="font-size:11px; color:#cbd5e1;">Clearance: <b>${v.clearance_cm || 45}cm</b> | Contact: <b>${v.contact}</b></div>
+          <div style="font-weight:700; color:#38bdf8;">${v.display_name || v.name || v.unit_id || v.id}</div>
+          <div style="font-size:10px; color:#94a3b8; text-transform:uppercase;">${vType} • ${v.live_gps_available ? 'LIVE GPS' : 'STATION BASE'}</div>
+          <div style="margin-top:4px; font-size:11px;">Status: <b style="color:${isAvailable ? '#34d399' : '#fbbf24'};">${vStatus}</b></div>
+          ${v.current_eta_minutes != null ? `<div style="font-size:11px; color:#38bdf8;">Live ETA: <b>${v.current_eta_minutes} min</b></div>` : ''}
+          <div style="font-size:11px; color:#cbd5e1;">Clearance: <b>${v.safe_wading_depth_m ? Math.round(v.safe_wading_depth_m * 100) : (v.clearance_cm || 30)}cm</b></div>
         </div>
       `);
 

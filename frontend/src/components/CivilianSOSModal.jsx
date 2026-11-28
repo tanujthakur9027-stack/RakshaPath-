@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   PhoneCall,
-  AlertOctagon,
   X,
   Waves,
   Activity,
@@ -9,22 +8,41 @@ import {
   Mountain,
   CheckCircle2,
   ShieldAlert,
-  Send
+  Send,
+  MapPin,
+  Share2,
+  Plus,
 } from 'lucide-react';
 import { api } from '../api/client';
+
+const CONTACTS_STORAGE_KEY = 'rakshapath_emergency_contacts';
 
 export default function CivilianSOSModal({
   isOpen = false,
   onClose = () => {},
   regionId = 'prayagraj',
   disasterType = 'flood',
-  onReportSubmitted = () => {}
+  userLocation = [81.8463, 25.4358],
+  onReportSubmitted = () => {},
 }) {
   const [selectedHazard, setSelectedHazard] = useState('flooded_road');
   const [description, setDescription] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
+  const [userConfirmed, setUserConfirmed] = useState(false);
+  const [enableLiveShare, setEnableLiveShare] = useState(true);
+  const [gpsStatus, setGpsStatus] = useState('ready'); // 'ready' | 'granted' | 'denied'
+  const [coords, setCoords] = useState({ lat: userLocation?.[1] || 25.4358, lon: userLocation?.[0] || 81.8463 });
+  const [contacts, setContacts] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(CONTACTS_STORAGE_KEY) || '[]');
+    } catch {
+      return [];
+    }
+  });
+  const [newContactName, setNewContactName] = useState('');
+  const [newContactPhone, setNewContactPhone] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submittedSuccess, setSubmittedSuccess] = useState(false);
+  const [sosResult, setSosResult] = useState(null);
 
   if (!isOpen) return null;
 
@@ -37,35 +55,55 @@ export default function CivilianSOSModal({
 
   const hazardOptions = [
     { id: 'flooded_road', label: 'Flooded Road / Deep Water', icon: Waves, color: 'text-cyan-400' },
-    { id: 'building_debris', label: 'Collapsed Rubble / Structural Damage', icon: Activity, color: 'text-rose-400' },
-    { id: 'fallen_tree', label: 'Fallen Tree / Snapped Power Line', icon: Wind, color: 'text-amber-400' },
-    { id: 'landslide', label: 'Landslide / Mountain Rockfall', icon: Mountain, color: 'text-emerald-400' },
+    { id: 'building_debris', label: 'Collapsed Rubble / Structural', icon: Activity, color: 'text-rose-400' },
+    { id: 'fallen_tree', label: 'Fallen Tree / Power Line', icon: Wind, color: 'text-amber-400' },
+    { id: 'landslide', label: 'Landslide / Rockfall', icon: Mountain, color: 'text-emerald-400' },
   ];
+
+  const handleAcquireGPS = () => {
+    if (!navigator.geolocation) {
+      setGpsStatus('denied');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setCoords({ lat: pos.coords.latitude, lon: pos.coords.longitude });
+        setGpsStatus('granted');
+      },
+      () => setGpsStatus('denied'),
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
+
+  const handleAddContact = () => {
+    if (!newContactName.trim() || !newContactPhone.trim()) return;
+    const updated = [...contacts, { name: newContactName.trim(), phone: newContactPhone.trim() }];
+    setContacts(updated);
+    localStorage.setItem(CONTACTS_STORAGE_KEY, JSON.stringify(updated));
+    setNewContactName('');
+    setNewContactPhone('');
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!userConfirmed) return;
     setIsSubmitting(true);
     try {
-      await api.sendCivilianSOS({
+      const res = await api.sendCivilianSOS({
         region_id: regionId,
-        lat: 25.441, // default current city center with slight jitter
-        lon: 81.865,
+        lat: coords.lat,
+        lon: coords.lon,
         hazard_type: selectedHazard,
-        description: description,
+        description,
         contact_phone: phoneNumber,
         disaster_type: disasterType,
+        user_confirmed: true,
+        gps_permission: gpsStatus,
+        emergency_contacts: contacts,
+        enable_live_share: enableLiveShare,
       });
-      setSubmittedSuccess(true);
-      setTimeout(() => {
-        onReportSubmitted();
-        onClose();
-        setSubmittedSuccess(false);
-        setDescription('');
-      }, 1600);
-    } catch (err) {
-      console.error('Failed to submit civilian SOS:', err);
-      // Fallback close on error
-      onClose();
+      setSosResult(res);
+      onReportSubmitted();
     } finally {
       setIsSubmitting(false);
     }
@@ -74,135 +112,204 @@ export default function CivilianSOSModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
       <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
-        {/* Header */}
         <div className="bg-slate-950 px-6 py-4 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center space-x-3">
             <div className="w-9 h-9 rounded-xl bg-rose-600/20 border border-rose-500/30 flex items-center justify-center text-rose-400">
               <ShieldAlert className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-bold text-base text-white">Emergency Assistance &amp; Hazard Reporting</h3>
-              <p className="text-xs text-slate-400">Official National Disaster Helplines &amp; Citizen Incident Reporting</p>
+              <h3 className="font-bold text-base text-white">Civilian SOS &amp; Emergency Bridge</h3>
+              <p className="text-xs text-slate-400">Confirmed Dispatch Alert, Live Location Share &amp; 112/108 Fallback</p>
             </div>
           </div>
           <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-300 transition-colors"
+            onClick={() => {
+              setSosResult(null);
+              onClose();
+            }}
+            className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-300"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Modal Body */}
-        <div className="p-6 overflow-y-auto space-y-6">
-          {/* Quick Dial Helplines */}
-          <div className="space-y-3">
-            <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Official 24x7 Emergency Helplines (Tap to Call)
-            </h4>
-            <div className="grid grid-cols-2 gap-2.5">
-              {helplines.map((h) => (
-                <a
-                  key={h.number}
-                  href={`tel:${h.number}`}
-                  className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 hover:border-slate-700 transition-colors block text-left group"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-base font-bold font-mono text-white group-hover:text-rose-400 transition-colors">
-                      {h.number}
-                    </span>
-                    <PhoneCall className="w-3.5 h-3.5 text-slate-500 group-hover:text-rose-400 transition-colors" />
-                  </div>
-                  <div className="text-[11px] font-medium text-slate-300 mt-0.5">{h.title}</div>
-                  <div className="text-[10px] text-slate-500 line-clamp-1">{h.desc}</div>
-                </a>
-              ))}
-            </div>
+        <div className="p-6 overflow-y-auto space-y-5">
+          {/* Quick Dial Official Helplines */}
+          <div className="grid grid-cols-2 gap-2.5">
+            {helplines.map((h) => (
+              <a
+                key={h.number}
+                href={`tel:${h.number}`}
+                className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 hover:border-rose-500/60 transition-colors block text-left group"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-base font-bold font-mono text-white group-hover:text-rose-400">{h.number}</span>
+                  <PhoneCall className="w-3.5 h-3.5 text-slate-500 group-hover:text-rose-400" />
+                </div>
+                <div className="text-[11px] font-medium text-slate-300 mt-0.5">{h.title}</div>
+              </a>
+            ))}
           </div>
 
-          {/* Report Hazard Section */}
-          <div className="border-t border-slate-800 pt-5 space-y-4">
-            <div className="space-y-1">
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Report Road Obstruction or Threat
-              </h4>
-              <p className="text-xs text-slate-400">
-                Help emergency teams and fellow citizens avoid dangerous corridors.
-              </p>
-            </div>
-
-            {submittedSuccess ? (
-              <div className="p-4 rounded-xl bg-emerald-950/60 border border-emerald-800 text-center space-y-2">
-                <CheckCircle2 className="w-6 h-6 text-emerald-400 mx-auto" />
-                <h5 className="font-semibold text-sm text-emerald-300">Hazard Report Transmitted</h5>
-                <p className="text-xs text-slate-400">
-                  Information received by emergency network. Road hazard marked on live map.
-                </p>
+          {sosResult ? (
+            <div className="p-4 rounded-xl bg-emerald-950/50 border border-emerald-700 space-y-3 text-xs">
+              <div className="flex items-center gap-2 text-emerald-300 font-bold text-sm">
+                <CheckCircle2 className="w-5 h-5" />
+                <span>SOS Registered: {sosResult.sos_id}</span>
               </div>
-            ) : (
-              <form onSubmit={handleSubmit} className="space-y-4">
-                {/* Hazard Type Selector */}
-                <div className="space-y-2">
-                  <label className="text-xs text-slate-300 font-medium">Select Hazard Type:</label>
-                  <div className="grid grid-cols-2 gap-2">
-                    {hazardOptions.map((opt) => {
-                      const Icon = opt.icon;
-                      const isSelected = selectedHazard === opt.id;
-                      return (
-                        <button
-                          type="button"
-                          key={opt.id}
-                          onClick={() => setSelectedHazard(opt.id)}
-                          className={`p-2.5 rounded-xl border text-left flex items-center space-x-2.5 transition-colors ${
-                            isSelected
-                              ? 'bg-slate-800 border-slate-600 text-white'
-                              : 'bg-slate-950/50 border-slate-800/80 text-slate-400 hover:bg-slate-800/40'
-                          }`}
-                        >
-                          <Icon className={`w-4 h-4 shrink-0 ${opt.color}`} />
-                          <span className="text-xs font-medium leading-tight">{opt.label}</span>
-                        </button>
-                      );
-                    })}
+              <div className="text-slate-300 space-y-1">
+                <div>Delivery Status: <b className="text-white">{sosResult.delivery_status}</b></div>
+                <div>Coordinates: <span className="font-mono">{coords.lat.toFixed(5)}, {coords.lon.toFixed(5)}</span></div>
+                {sosResult.share_token && (
+                  <div className="flex items-center gap-1.5 text-cyan-300">
+                    <Share2 className="w-3.5 h-3.5" />
+                    <span>Live Share Token: <b className="font-mono">{sosResult.share_token}</b></span>
+                  </div>
+                )}
+              </div>
+              {sosResult.offline_fallback && (
+                <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 space-y-1 text-[11px] text-slate-300">
+                  <div className="font-bold text-amber-300">Offline / Low-Signal Fallback Instructions:</div>
+                  {sosResult.offline_fallback.instructions.map((ins, i) => (
+                    <div key={i}>• {ins}</div>
+                  ))}
+                  <div className="font-mono text-cyan-300 pt-1">
+                    SMS Text: {sosResult.offline_fallback.sms_payload}
                   </div>
                 </div>
+              )}
+              <button
+                onClick={() => {
+                  setSosResult(null);
+                  onClose();
+                }}
+                className="w-full py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-bold"
+              >
+                Close
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-4 border-t border-slate-800 pt-4 text-xs">
+              {/* GPS Permission & Coords */}
+              <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-950 border border-slate-800">
+                <div>
+                  <div className="font-semibold text-white">GPS Location ({gpsStatus.toUpperCase()})</div>
+                  <div className="font-mono text-[11px] text-slate-400">
+                    {coords.lat.toFixed(5)}, {coords.lon.toFixed(5)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleAcquireGPS}
+                  className="px-2.5 py-1.5 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/40 text-cyan-300 border border-cyan-700 font-bold flex items-center gap-1"
+                >
+                  <MapPin className="w-3.5 h-3.5" /> Lock GPS
+                </button>
+              </div>
 
-                {/* Description */}
-                <div className="space-y-1.5">
-                  <label className="text-xs text-slate-300 font-medium">Location Details / Notes:</label>
+              {/* Hazard Type */}
+              <div className="grid grid-cols-2 gap-2">
+                {hazardOptions.map((opt) => {
+                  const Icon = opt.icon;
+                  return (
+                    <button
+                      type="button"
+                      key={opt.id}
+                      onClick={() => setSelectedHazard(opt.id)}
+                      className={`p-2 rounded-xl border text-left flex items-center gap-2 ${
+                        selectedHazard === opt.id
+                          ? 'bg-slate-800 border-slate-500 text-white'
+                          : 'bg-slate-950 border-slate-800 text-slate-400'
+                      }`}
+                    >
+                      <Icon className={`w-4 h-4 shrink-0 ${opt.color}`} />
+                      <span className="font-medium leading-tight">{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <input
+                type="text"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Situation details / landmark / people trapped..."
+                className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white"
+              />
+
+              <input
+                type="tel"
+                value={phoneNumber}
+                onChange={(e) => setPhoneNumber(e.target.value)}
+                placeholder="Your mobile number (+91) for callback"
+                className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white"
+              />
+
+              {/* Authorized Emergency Contacts */}
+              <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                <div className="font-semibold text-slate-300">Emergency Contacts ({contacts.length})</div>
+                <div className="flex gap-1.5">
                   <input
                     type="text"
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder="e.g. Underpass submerged under 50cm water near bridge approach"
-                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-slate-600"
+                    placeholder="Name"
+                    value={newContactName}
+                    onChange={(e) => setNewContactName(e.target.value)}
+                    className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-white"
                   />
-                </div>
-
-                {/* Contact Phone */}
-                <div className="space-y-1.5">
-                  <label className="text-xs text-slate-300 font-medium">Contact Phone (Optional):</label>
                   <input
                     type="tel"
-                    value={phoneNumber}
-                    onChange={(e) => setPhoneNumber(e.target.value)}
-                    placeholder="+91 Mobile number for verification"
-                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-slate-600"
+                    placeholder="Phone"
+                    value={newContactPhone}
+                    onChange={(e) => setNewContactPhone(e.target.value)}
+                    className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-white"
                   />
+                  <button
+                    type="button"
+                    onClick={handleAddContact}
+                    className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
                 </div>
+                {contacts.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {contacts.map((c, idx) => (
+                      <span key={idx} className="px-2 py-0.5 rounded bg-slate-800 text-[10px] text-slate-300">
+                        {c.name} ({c.phone})
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
 
-                {/* Submit Button */}
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="w-full py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-xs font-semibold transition-colors flex items-center justify-center space-x-2"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>{isSubmitting ? 'Transmitting...' : 'Submit Citizen Hazard Report'}</span>
-                </button>
-              </form>
-            )}
-          </div>
+              <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={enableLiveShare}
+                  onChange={(e) => setEnableLiveShare(e.target.checked)}
+                />
+                <span>Generate live location sharing token for emergency contacts</span>
+              </label>
+
+              <label className="flex items-center gap-2 p-2.5 rounded-xl bg-rose-950/30 border border-rose-800/60 text-rose-200 cursor-pointer font-semibold">
+                <input
+                  type="checkbox"
+                  checked={userConfirmed}
+                  onChange={(e) => setUserConfirmed(e.target.checked)}
+                />
+                <span>I confirm this is a real emergency / verified hazard report.</span>
+              </label>
+
+              <button
+                type="submit"
+                disabled={isSubmitting || !userConfirmed}
+                className="w-full py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white font-bold flex items-center justify-center gap-2"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>{isSubmitting ? 'Transmitting SOS...' : 'Confirm & Send One-Tap SOS'}</span>
+              </button>
+            </form>
+          )}
         </div>
       </div>
     </div>

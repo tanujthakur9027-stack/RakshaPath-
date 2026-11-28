@@ -1,54 +1,58 @@
 import React, { useState } from 'react';
-import { Shield, UserCheck, Lock, X, CheckCircle2 } from 'lucide-react';
+import { Shield, X } from 'lucide-react';
+import { api } from '../api/client';
 
 export default function AuthModal({
   isOpen,
   onClose,
   currentRole = 'NDRF Tactical Lead',
   onSelectRole,
-  isCivilianMode,
-  onToggleCivilianMode,
-  onSelectView = () => {}
+  onAuthSuccess = () => {},
+  onSelectView = () => {},
 }) {
-  const [activeTab, setActiveTab] = useState('officer'); // 'officer' | 'civilian' | 'crew' | 'evaluator'
-  const [badgeId, setBadgeId] = useState('NDRF-7701');
-  const [passcode, setPasscode] = useState('RAKSHA2026');
-  const [selectedWing, setSelectedWing] = useState(currentRole);
-  const [evaluatorName, setEvaluatorName] = useState('Field Evaluator Alpha');
+  const [activeTab, setActiveTab] = useState('commander'); // 'citizen' | 'field_crew' | 'dispatcher' | 'commander' | 'admin'
+  const [userId, setUserId] = useState('NDRF-7701');
+  const [displayName, setDisplayName] = useState('NDRF Tactical Lead');
+  const [unitId, setUnitId] = useState('AMB-01');
+  const [loading, setLoading] = useState(false);
 
   if (!isOpen) return null;
 
-  const handleAuthorizeOfficer = (e) => {
+  const roleConfigs = [
+    { id: 'citizen', label: 'Citizen', defaultName: 'Civilian Evacuee', view: 'citizen', desc: 'Public safety, evacuation routes, shelters, and SOS.' },
+    { id: 'field_crew', label: 'Field Crew', defaultName: 'Rescue Crew AMB-01', view: 'crew', desc: 'Live GPS beacon, turn-by-turn navigation, and photo/voice reporting.' },
+    { id: 'dispatcher', label: 'Dispatcher', defaultName: 'EMS Dispatcher', view: 'officer', desc: 'Claim/lock incidents, verify crew reports, approve dispatch re-optimizations.' },
+    { id: 'commander', label: 'Commander', defaultName: 'NDRF Tactical Lead', view: 'officer', desc: 'Override incident locks, switch Simulation/Live modes, view National Dashboard.' },
+    { id: 'admin', label: 'Admin', defaultName: 'System Administrator', view: 'ops', desc: 'Full operational health, IoT sensor management, and security audit logs.' },
+  ];
+
+  const activeCfg = roleConfigs.find((r) => r.id === activeTab) || roleConfigs[3];
+
+  const handleSignIn = async (e) => {
     e.preventDefault();
-    onSelectRole(selectedWing);
-    onSelectView('officer');
-    onClose();
-  };
-
-  const handleAuthorizeCivilian = () => {
-    onSelectRole('Civilian Evacuee');
-    onSelectView('citizen');
-    onClose();
-  };
-
-  const handleAuthorizeCrew = () => {
-    onSelectRole('Fleet Ambulance Driver');
-    onSelectView('crew');
-    onClose();
-  };
-
-  const handleAuthorizeEvaluator = () => {
-    onSelectRole(evaluatorName);
-    onSelectView('simulation');
-    onClose();
+    setLoading(true);
+    try {
+      const session = await api.login({
+        userId: userId || activeTab,
+        role: activeTab,
+        displayName: displayName || activeCfg.defaultName,
+        unitId: activeTab === 'field_crew' ? unitId : null,
+      });
+      onSelectRole(session.user?.display_name || activeCfg.defaultName);
+      onAuthSuccess(session);
+      onSelectView(activeCfg.view);
+      onClose();
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="relative w-full max-w-md bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl p-6 text-slate-100">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+      <div className="relative w-full max-w-lg bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl p-6 text-slate-100">
         <button
           onClick={onClose}
-          className="absolute top-4 right-4 p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
+          className="absolute top-4 right-4 p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
         >
           <X className="w-5 h-5" />
         </button>
@@ -57,157 +61,78 @@ export default function AuthModal({
           <div className="inline-flex p-3 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 mb-2">
             <Shield className="w-8 h-8" />
           </div>
-          <h2 className="text-xl font-bold text-white">RakshaPath Access Portal</h2>
+          <h2 className="text-xl font-bold text-white">RakshaPath 3.0 RBAC Portal</h2>
           <p className="text-xs text-slate-400 mt-1">
-            National Disaster Management Tactical Verification
+            Role-Based Authentication &amp; WebSocket Authorization
           </p>
         </div>
 
-        {/* Tab switch */}
-        <div className="grid grid-cols-4 gap-1 p-1 bg-slate-950 rounded-xl mb-4 text-[11px] font-semibold">
-          <button
-            onClick={() => setActiveTab('officer')}
-            className={`py-2 rounded-lg transition ${
-              activeTab === 'officer'
-                ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            🛡️ Officer
-          </button>
-          <button
-            onClick={() => setActiveTab('civilian')}
-            className={`py-2 rounded-lg transition ${
-              activeTab === 'civilian'
-                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            👥 Citizen
-          </button>
-          <button
-            onClick={() => setActiveTab('crew')}
-            className={`py-2 rounded-lg transition ${
-              activeTab === 'crew'
-                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            🚑 Crew
-          </button>
-          <button
-            onClick={() => setActiveTab('evaluator')}
-            className={`py-2 rounded-lg transition ${
-              activeTab === 'evaluator'
-                ? 'bg-blue-500/20 text-blue-300 border border-blue-500/30'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            ⚡ Demo
-          </button>
+        <div className="grid grid-cols-5 gap-1 p-1 bg-slate-950 rounded-xl mb-4 text-[11px] font-semibold">
+          {roleConfigs.map((r) => (
+            <button
+              key={r.id}
+              type="button"
+              onClick={() => {
+                setActiveTab(r.id);
+                setDisplayName(r.defaultName);
+              }}
+              className={`py-2 px-1 rounded-lg transition ${
+                activeTab === r.id
+                  ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              {r.label}
+            </button>
+          ))}
         </div>
 
-        {/* Officer Tab */}
-        {activeTab === 'officer' && (
-          <form onSubmit={handleAuthorizeOfficer} className="space-y-3">
-            <div>
-              <label className="text-xs text-slate-400 block mb-1">Command Wing</label>
-              <select
-                value={selectedWing}
-                onChange={(e) => setSelectedWing(e.target.value)}
-                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500"
-              >
-                <option value="NDRF Tactical Lead">NDRF Tactical Lead</option>
-                <option value="SDRF Disaster Commander">SDRF Disaster Commander</option>
-                <option value="EMS Trauma Dispatcher">EMS Trauma Dispatcher</option>
-                <option value="Civil Defense Coordinator">Civil Defense Coordinator</option>
-              </select>
-            </div>
+        <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 text-xs text-slate-300 mb-4">
+          <strong className="text-cyan-300">{activeCfg.label} Role:</strong> {activeCfg.desc}
+        </div>
 
+        <form onSubmit={handleSignIn} className="space-y-3 text-xs">
+          <div>
+            <label className="text-slate-400 block mb-1">Operator / User ID</label>
+            <input
+              type="text"
+              required
+              value={userId}
+              onChange={(e) => setUserId(e.target.value)}
+              className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono"
+            />
+          </div>
+
+          <div>
+            <label className="text-slate-400 block mb-1">Display Name / Callsign</label>
+            <input
+              type="text"
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white"
+            />
+          </div>
+
+          {activeTab === 'field_crew' && (
             <div>
-              <label className="text-xs text-slate-400 block mb-1">Badge ID</label>
+              <label className="text-slate-400 block mb-1">Assigned Vehicle Unit ID</label>
               <input
                 type="text"
-                value={badgeId}
-                onChange={(e) => setBadgeId(e.target.value)}
-                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500 font-mono"
-                required
+                value={unitId}
+                onChange={(e) => setUnitId(e.target.value)}
+                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono"
               />
             </div>
+          )}
 
-            <button
-              type="submit"
-              className="w-full py-2.5 mt-2 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-bold text-xs rounded-xl shadow-lg transition"
-            >
-              Enter Tactical Command Center
-            </button>
-          </form>
-        )}
-
-        {/* Civilian Tab */}
-        {activeTab === 'civilian' && (
-          <div className="space-y-4">
-            <div className="bg-emerald-950/40 border border-emerald-800/60 rounded-xl p-3.5 text-xs text-slate-200 space-y-1.5">
-              <p className="font-bold text-emerald-300">Public Citizen Access</p>
-              <p className="text-slate-400 leading-relaxed">
-                Open to all citizens and flood evacuees. View verified high-ground evacuation paths, nearby safe hospitals, and 1-touch emergency SOS lines.
-              </p>
-            </div>
-            <button
-              onClick={handleAuthorizeCivilian}
-              className="w-full py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs rounded-xl shadow-lg transition"
-            >
-              Switch to Citizen Safety Portal
-            </button>
-          </div>
-        )}
-
-        {/* Crew Tab */}
-        {activeTab === 'crew' && (
-          <div className="space-y-4">
-            <div className="bg-amber-950/40 border border-amber-800/60 rounded-xl p-3.5 text-xs text-slate-200 space-y-1.5">
-              <p className="font-bold text-amber-300">Fleet In-Cab Tablet Console</p>
-              <p className="text-slate-400 leading-relaxed">
-                Terminal for ambulance drivers and rescue boat operators with turn-by-turn guidance, live speedometers, and 1-tap roadblock reporting.
-              </p>
-            </div>
-            <button
-              onClick={handleAuthorizeCrew}
-              className="w-full py-2.5 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-bold text-xs rounded-xl shadow-lg transition"
-            >
-              Launch Driver Navigation Terminal
-            </button>
-          </div>
-        )}
-
-        {/* Evaluator Tab */}
-        {activeTab === 'evaluator' && (
-          <div className="space-y-4">
-            <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-3 text-xs text-slate-300 space-y-1">
-              <p className="font-semibold text-white">Direct Evaluator Clearance</p>
-              <p className="text-slate-400">
-                Hackathon evaluators, jury members, and guests can launch full telemetry with all features unlocked.
-              </p>
-            </div>
-
-            <div>
-              <label className="text-xs text-slate-400 block mb-1">Evaluator Call Sign</label>
-              <input
-                type="text"
-                value={evaluatorName}
-                onChange={(e) => setEvaluatorName(e.target.value)}
-                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500"
-              />
-            </div>
-
-            <button
-              onClick={handleAuthorizeEvaluator}
-              className="w-full py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs rounded-xl shadow-lg transition"
-            >
-              Open Simulation &amp; Engineering Lab
-            </button>
-          </div>
-        )}
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full py-2.5 mt-2 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-bold rounded-xl shadow-lg transition"
+          >
+            {loading ? 'Issuing JWT Session...' : `Authenticate as ${activeCfg.label}`}
+          </button>
+        </form>
       </div>
     </div>
   );
