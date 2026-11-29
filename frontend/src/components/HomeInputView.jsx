@@ -320,6 +320,10 @@ export default function HomeInputView({
       setFormError('Please select a destination.');
       return;
     }
+    if (!usingLiveGps && !customDestCoords && originNodeId && destNodeId && originNodeId === destNodeId) {
+      setFormError('Start and destination cannot be the same location. Please choose a different destination.');
+      return;
+    }
 
     setIsRouting(true);
     try {

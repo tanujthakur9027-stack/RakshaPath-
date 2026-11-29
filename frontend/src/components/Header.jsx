@@ -69,18 +69,11 @@ export default function Header({
                   RakshaPath
                 </span>
                 <span
-                  className={`hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                    wsStatus === 'connected' && operatingMode === 'live'
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                      : 'bg-amber-50 text-amber-800 border-amber-200'
-                  }`}
+                  className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border bg-amber-50 text-amber-800 border-amber-200"
+                  title="Demo / Seed data mode until live HMIS and telemetry feeds are integrated"
                 >
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      wsStatus === 'connected' && operatingMode === 'live' ? 'bg-emerald-500' : 'bg-amber-500'
-                    }`}
-                  />
-                  {wsStatus === 'connected' && operatingMode === 'live' ? 'Live' : 'Demo'}
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                  Demo
                 </span>
                 {allowedOpsTabs.length > 0 && (
                   <span className="hidden lg:inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[#FCE9DD] text-[#E87532]">

@@ -460,6 +460,24 @@ export const api = {
       localStorage.setItem(OFFLINE_REPORTS_KEY, JSON.stringify(remaining));
       return res;
     } catch (err) {
+      if (err?.status === 403 && reportPayload.report_type === 'citizen_observation') {
+        try {
+          const inc = await api.createIncident({
+            lat: Number(reportPayload.lat),
+            lon: Number(reportPayload.lon),
+            incident_type: reportPayload.hazard_type || 'flooded_road',
+            disaster_type: reportPayload.hazard_type || 'flood',
+            severity: Number(reportPayload.severity || 3),
+            description: reportPayload.description || reportPayload.title || 'Citizen hazard observation',
+            region_id: reportPayload.region_id || 'lucknow',
+          });
+          const remaining = api.getOfflineFieldReports().filter((x) => x.client_report_id !== clientReportId);
+          localStorage.setItem(OFFLINE_REPORTS_KEY, JSON.stringify(remaining));
+          return { success: true, report: { ...reportPayload, id: inc.id || clientReportId, verification_status: 'pending' } };
+        } catch {
+          // fall through to offline queue if incident endpoint also fails
+        }
+      }
       if ([400, 401, 403, 422].includes(err?.status)) {
         throw err;
       }
@@ -690,28 +708,32 @@ export const api = {
             debris_level: debris,
           }),
         }, 4500);
-        if (res?.safe_corridor) {
-          if (vehicle === 'walking' && res.safe_corridor.segments?.length) {
-            const scaledSegs = res.safe_corridor.segments.map((s) => ({
-              ...s,
-              transit_time_min: Math.round((Number(s.distance_km || 0.2) / 4.8) * 60 * 10) / 10,
-            }));
-            const totalWalkMin = Math.round(scaledSegs.reduce((a, b) => a + b.transit_time_min, 0) * 10) / 10;
+        if (res?.safe_corridor && res.is_road_verified) {
+          const normalizedSegs = (res.safe_corridor.segments || []).map((s) => {
+            const distKm = s.distance_km ?? s.length_km ?? (s.length_m ? Math.round((s.length_m / 1000) * 100) / 100 : 0.2);
+            const durMin =
+              vehicle === 'walking'
+                ? Math.round((Number(distKm) / 4.8) * 60 * 10) / 10
+                : (s.transit_time_min ?? s.duration_min ?? s.travel_time_min ?? Math.round((Number(distKm) / 30) * 60 * 10) / 10);
             return {
-              ...res,
-              straight_line_km: straightLineKm,
-              is_cross_city: isCrossCity,
-              safe_corridor: {
-                ...res.safe_corridor,
-                estimated_transit_time_min: totalWalkMin,
-                segments: scaledSegs,
-              },
+              ...s,
+              distance_km: distKm,
+              transit_time_min: durMin,
             };
-          }
+          });
+          const totalWalkMin =
+            vehicle === 'walking' && normalizedSegs.length
+              ? Math.round(normalizedSegs.reduce((a, b) => a + b.transit_time_min, 0) * 10) / 10
+              : res.safe_corridor.estimated_transit_time_min;
           return {
             ...res,
             straight_line_km: straightLineKm,
             is_cross_city: isCrossCity,
+            safe_corridor: {
+              ...res.safe_corridor,
+              estimated_transit_time_min: totalWalkMin,
+              segments: normalizedSegs,
+            },
           };
         }
       } catch {

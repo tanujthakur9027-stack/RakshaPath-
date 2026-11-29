@@ -226,7 +226,7 @@ export default function App() {
   };
 
   const syncRegionFromStart = useCallback(
-    ({ lat, lon, district, state }) => {
+    ({ lat, lon, district, state, selectedOriginId = null }) => {
       const preset = detectCityPreset({ lat, lon, district, state, cityPresets: CITY_PRESETS });
       if (preset) {
         if (preset.id !== currentCityId) {
@@ -235,8 +235,15 @@ export default function App() {
         setSelectedState(preset.state);
         setSelectedDistrict(preset.district);
         const currentDest = NETWORK_NODES[destNodeId];
-        if (!currentDest || currentDest.district !== preset.district) {
-          setDestNodeId(preset.defaultDest);
+        if (!currentDest || currentDest.district !== preset.district || (selectedOriginId && destNodeId === selectedOriginId)) {
+          let nextDest = preset.defaultDest;
+          if (selectedOriginId && nextDest === selectedOriginId) {
+            const altInDistrict = Object.entries(NETWORK_NODES).find(
+              ([id, node]) => node.district === preset.district && id !== selectedOriginId && (node.category === 'Relief Shelter' || node.category === 'Hospital')
+            );
+            nextDest = altInDistrict ? altInDistrict[0] : (preset.defaultOrigin !== selectedOriginId ? preset.defaultOrigin : nextDest);
+          }
+          setDestNodeId(nextDest);
         }
       } else {
         if (state) setSelectedState(state);
@@ -253,7 +260,7 @@ export default function App() {
       const n = NETWORK_NODES[nodeId];
       if (n) {
         setMapCenter([n.lon, n.lat]);
-        syncRegionFromStart({ lat: n.lat, lon: n.lon, district: n.district, state: n.state });
+        syncRegionFromStart({ lat: n.lat, lon: n.lon, district: n.district, state: n.state, selectedOriginId: nodeId });
       }
     },
     [syncRegionFromStart]
