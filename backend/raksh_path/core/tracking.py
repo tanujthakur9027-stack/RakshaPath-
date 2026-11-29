@@ -126,6 +126,8 @@ class LiveFleetTracker:
                 disaster_type = inc.get("disaster_type", "flood")
 
         if target_lat is not None and target_lon is not None:
+            if router.region_id != region_id:
+                router.switch_region(region_id)
             route_res = router.compute_dual_routes(
                 origin_lat=lat,
                 origin_lon=lon,

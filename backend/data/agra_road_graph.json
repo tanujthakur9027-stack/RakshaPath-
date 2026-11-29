@@ -1,0 +1,1050 @@
+{
+  "graph": {
+    "crs": "EPSG:4326",
+    "name": "Agra Drivable Emergency Network",
+    "graph_source": "city_road_network"
+  },
+  "nodes": {
+    "AGR_SN_MED": {
+      "name": "SN Medical College & Emergency Hospital",
+      "y": 27.182,
+      "x": 78.005,
+      "elevation_m": 169.0,
+      "zone_type": "medical"
+    },
+    "AGR_BHAGWAN": {
+      "name": "Bhagwan Talkies Crossing (MG Road)",
+      "y": 27.204,
+      "x": 78.001,
+      "elevation_m": 171.0,
+      "zone_type": "ridge"
+    },
+    "AGR_SIKANDRA": {
+      "name": "Sikandra NH-19 Junction",
+      "y": 27.218,
+      "x": 77.952,
+      "elevation_m": 172.0,
+      "zone_type": "urban"
+    },
+    "AGR_WATERWORKS": {
+      "name": "Waterworks Crossing (Yamuna Bridge)",
+      "y": 27.203,
+      "x": 78.027,
+      "elevation_m": 162.0,
+      "zone_type": "lowland"
+    },
+    "AGR_STRACHEY": {
+      "name": "Strachey Bridge Yamuna Span",
+      "y": 27.195,
+      "x": 78.032,
+      "elevation_m": 168.5,
+      "zone_type": "bridge_deck"
+    },
+    "AGR_YAMUNA_KINARA": {
+      "name": "Yamuna Kinara Lowland Road",
+      "y": 27.181,
+      "x": 78.029,
+      "elevation_m": 154.5,
+      "zone_type": "lowland_critical"
+    },
+    "AGR_BIJLI_GHAR": {
+      "name": "Bijli Ghar Bus Stand",
+      "y": 27.1795,
+      "x": 78.0155,
+      "elevation_m": 166.0,
+      "zone_type": "urban"
+    },
+    "AGR_SADAR": {
+      "name": "Sadar Bazaar / Mall Road Crossing",
+      "y": 27.161,
+      "x": 78.012,
+      "elevation_m": 168.0,
+      "zone_type": "urban"
+    },
+    "AGR_FATEHABAD": {
+      "name": "Fatehabad Road - Taj Nagari",
+      "y": 27.163,
+      "x": 78.046,
+      "elevation_m": 167.0,
+      "zone_type": "urban"
+    },
+    "AGR_TAJ_RELIEF": {
+      "name": "Taj Heritage Disaster Relief Center",
+      "y": 27.175,
+      "x": 78.042,
+      "elevation_m": 165.0,
+      "zone_type": "urban"
+    },
+    "AGR_SHAMSHABAD": {
+      "name": "Shamshabad Road Ring Link",
+      "y": 27.145,
+      "x": 78.035,
+      "elevation_m": 169.5,
+      "zone_type": "ridge"
+    }
+  },
+  "edges": [
+    {
+      "u": "AGR_SN_MED",
+      "v": "AGR_BHAGWAN",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_1_rev",
+        "name": "Mahatma Gandhi Road (MG Road)",
+        "highway": "primary",
+        "length": 2478.1,
+        "speed_kph": 48.0,
+        "travel_time_sec": 185.9,
+        "elevation_m": 170.0,
+        "slope": 0.08,
+        "dist_to_river_m": 2876.8,
+        "hand_m": 17.0,
+        "wetness_index": 6.5,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 35.0,
+        "maxheight": 4.5,
+        "width": 14.0,
+        "geometry": [
+          [
+            78.005,
+            27.182
+          ],
+          [
+            78.003,
+            27.193
+          ],
+          [
+            78.001,
+            27.204
+          ]
+        ]
+      }
+    },
+    {
+      "u": "AGR_SN_MED",
+      "v": "AGR_BIJLI_GHAR",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_7",
+        "name": "Chhipitola - Raja Mandi Road",
+        "highway": "primary",
+        "length": 1075.2,
+        "speed_kph": 48.0,
+        "travel_time_sec": 80.6,
+        "elevation_m": 167.5,
+        "slope": 0.28,
+        "dist_to_river_m": 1854.9,
+        "hand_m": 14.5,
+        "wetness_index": 5.71,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 30.0,
+        "maxheight": 4.5,
+        "width": 12.0,
+        "geometry": [
+          [
+            78.005,
+            27.182
+          ],
+          [
+            78.01,
+            27.1808
+          ],
+          [
+            78.0155,
+            27.1795
+          ]
+        ]
+      }
+    },
+    {
+      "u": "AGR_SN_MED",
+      "v": "AGR_SADAR",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_8",
+        "name": "MG Road South Extension",
+        "highway": "primary",
+        "length": 2435.6,
+        "speed_kph": 48.0,
+        "travel_time_sec": 182.7,
+        "elevation_m": 168.5,
+        "slope": 0.04,
+        "dist_to_river_m": 2286.5,
+        "hand_m": 15.5,
+        "wetness_index": 6.5,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 35.0,
+        "maxheight": 4.5,
+        "width": 14.0,
+        "geometry": [
+          [
+            78.005,
+            27.182
+          ],
+          [
+            78.0085,
+            27.1715
+          ],
+          [
+            78.012,
+            27.161
+          ]
+        ]
+      }
+    },
+    {
+      "u": "AGR_BHAGWAN",
+      "v": "AGR_SIKANDRA",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_0_rev",
+        "name": "NH-19 Agra Mathura Highway",
+        "highway": "trunk",
+        "length": 5089.6,
+        "speed_kph": 65.0,
+        "travel_time_sec": 281.9,
+        "elevation_m": 171.5,
+        "slope": 0.02,
+        "dist_to_river_m": 4224.0,
+        "hand_m": 18.5,
+        "wetness_index": 6.5,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 45.0,
+        "maxheight": 5.0,
+        "width": 16.0,
+        "geometry": [
+          [
+            78.001,
+            27.204
+          ],
+          [
+            77.976,
+            27.211
+          ],
+          [
+            77.952,
+            27.218
+          ]
+        ]
+      }
+    },
+    {
+      "u": "AGR_BHAGWAN",
+      "v": "AGR_SN_MED",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_1",
+        "name": "Mahatma Gandhi Road (MG Road)",
+        "highway": "primary",
+        "length": 2478.1,
+        "speed_kph": 48.0,
+        "travel_time_sec": 185.9,
+        "elevation_m": 170.0,
+        "slope": 0.08,
+        "dist_to_river_m": 2876.8,
+        "hand_m": 17.0,
+        "wetness_index": 6.5,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 35.0,
+        "maxheight": 4.5,
+        "width": 14.0,
+        "geometry": [
+          [
+            78.001,
+            27.204
+          ],
+          [
+            78.003,
+            27.193
+          ],
+          [
+            78.005,
+            27.182
+          ]
+        ]
+      }
+    },
+    {
+      "u": "AGR_BHAGWAN",
+      "v": "AGR_WATERWORKS",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_2",
+        "name": "NH-19 Inner Ring Approach",
+        "highway": "trunk",
+        "length": 2573.7,
+        "speed_kph": 65.0,
+        "travel_time_sec": 142.5,
+        "elevation_m": 166.5,
+        "slope": 0.35,
+        "dist_to_river_m": 1876.9,
+        "hand_m": 13.5,
+        "wetness_index": 5.52,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 45.0,
+        "maxheight": 5.0,
+        "width": 16.0,
+        "geometry": [
+          [
+            78.001,
+            27.204
+          ],
+          [
+            78.014,
+            27.2035
+          ],
+          [
+            78.027,
+            27.203
+          ]
+        ]
+      }
+    },
+    {
+      "u": "AGR_SIKANDRA",
+      "v": "AGR_BHAGWAN",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_0",
+        "name": "NH-19 Agra Mathura Highway",
+        "highway": "trunk",
+        "length": 5089.6,
+        "speed_kph": 65.0,
+        "travel_time_sec": 281.9,
+        "elevation_m": 171.5,
+        "slope": 0.02,
+        "dist_to_river_m": 4224.0,
+        "hand_m": 18.5,
+        "wetness_index": 6.5,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 45.0,
+        "maxheight": 5.0,
+        "width": 16.0,
+        "geometry": [
+          [
+            77.952,
+            27.218
+          ],
+          [
+            77.976,
+            27.211
+          ],
+          [
+            78.001,
+            27.204
+          ]
+        ]
+      }
+    },
+    {
+      "u": "AGR_WATERWORKS",
+      "v": "AGR_BHAGWAN",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_2_rev",
+        "name": "NH-19 Inner Ring Approach",
+        "highway": "trunk",
+        "length": 2573.7,
+        "speed_kph": 65.0,
+        "travel_time_sec": 142.5,
+        "elevation_m": 166.5,
+        "slope": 0.35,
+        "dist_to_river_m": 1876.9,
+        "hand_m": 13.5,
+        "wetness_index": 5.52,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 45.0,
+        "maxheight": 5.0,
+        "width": 16.0,
+        "geometry": [
+          [
+            78.027,
+            27.203
+          ],
+          [
+            78.014,
+            27.2035
+          ],
+          [
+            78.001,
+            27.204
+          ]
+        ]
+      }
+    },
+    {
+      "u": "AGR_WATERWORKS",
+      "v": "AGR_STRACHEY",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_3",
+        "name": "Strachey Bridge Approach",
+        "highway": "primary",
+        "length": 1017.8,
+        "speed_kph": 48.0,
+        "travel_time_sec": 76.3,
+        "elevation_m": 165.25,
+        "slope": 0.64,
+        "dist_to_river_m": 508.9,
+        "hand_m": 12.25,
+        "wetness_index": 4.98,
+        "is_bridge": true,
+        "bridge_deck_elevation_m": 168.5,
+        "maxweight": 35.0,
+        "maxheight": 4.8,
+        "width": 14.0,
+        "geometry": [
+          [
+            78.027,
+            27.203
+          ],
+          [
+            78.0295,
+            27.199
+          ],
+          [
+            78.032,
+            27.195
+          ]
+        ]
+      }
+    },
+    {
+      "u": "AGR_WATERWORKS",
+      "v": "AGR_YAMUNA_KINARA",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_5",
+        "name": "Yamuna Kinara Riverfront Road",
+        "highway": "residential",
+        "length": 2456.3,
+        "speed_kph": 22.0,
+        "travel_time_sec": 401.9,
+        "elevation_m": 158.25,
+        "slope": 0.31,
+        "dist_to_river_m": 517.5,
+        "hand_m": 5.25,
+        "wetness_index": 5.63,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 15.0,
+        "maxheight": 3.6,
+        "width": 8.0,
+        "geometry": [
+          [
+            78.027,
+            27.203
+          ],
+          [
+            78.0285,
+            27.192
+          ],
+          [
+            78.029,
+            27.181
+          ]
+        ]
+      }
+    },
+    {
+      "u": "AGR_STRACHEY",
+      "v": "AGR_WATERWORKS",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_3_rev",
+        "name": "Strachey Bridge Approach",
+        "highway": "primary",
+        "length": 1017.8,
+        "speed_kph": 48.0,
+        "travel_time_sec": 76.3,
+        "elevation_m": 165.25,
+        "slope": 0.64,
+        "dist_to_river_m": 508.9,
+        "hand_m": 12.25,
+        "wetness_index": 4.98,
+        "is_bridge": true,
+        "bridge_deck_elevation_m": 168.5,
+        "maxweight": 35.0,
+        "maxheight": 4.8,
+        "width": 14.0,
+        "geometry": [
+          [
+            78.032,
+            27.195
+          ],
+          [
+            78.0295,
+            27.199
+          ],
+          [
+            78.027,
+            27.203
+          ]
+        ]
+      }
+    },
+    {
+      "u": "AGR_STRACHEY",
+      "v": "AGR_TAJ_RELIEF",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_4",
+        "name": "Yamuna Eastern Link Road",
+        "highway": "primary",
+        "length": 2433.9,
+        "speed_kph": 48.0,
+        "travel_time_sec": 182.5,
+        "elevation_m": 166.75,
+        "slope": 0.14,
+        "dist_to_river_m": 907.7,
+        "hand_m": 13.75,
+        "wetness_index": 6.27,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 35.0,
+        "maxheight": 4.5,
+        "width": 12.0,
+        "geometry": [
+          [
+            78.032,
+            27.195
+          ],
+          [
+            78.037,
+            27.185
+          ],
+          [
+            78.042,
+            27.175
+          ]
+        ]
+      }
+    },
+    {
+      "u": "AGR_YAMUNA_KINARA",
+      "v": "AGR_WATERWORKS",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_5_rev",
+        "name": "Yamuna Kinara Riverfront Road",
+        "highway": "residential",
+        "length": 2456.3,
+        "speed_kph": 22.0,
+        "travel_time_sec": 401.9,
+        "elevation_m": 158.25,
+        "slope": 0.31,
+        "dist_to_river_m": 517.5,
+        "hand_m": 5.25,
+        "wetness_index": 5.63,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 15.0,
+        "maxheight": 3.6,
+        "width": 8.0,
+        "geometry": [
+          [
+            78.029,
+            27.181
+          ],
+          [
+            78.0285,
+            27.192
+          ],
+          [
+            78.027,
+            27.203
+          ]
+        ]
+      }
+    },
+    {
+      "u": "AGR_YAMUNA_KINARA",
+      "v": "AGR_BIJLI_GHAR",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_6",
+        "name": "Agra Fort Station Road",
+        "highway": "secondary",
+        "length": 1346.6,
+        "speed_kph": 38.0,
+        "travel_time_sec": 127.6,
+        "elevation_m": 160.25,
+        "slope": 0.85,
+        "dist_to_river_m": 672.9,
+        "hand_m": 7.25,
+        "wetness_index": 4.71,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 22.0,
+        "maxheight": 4.0,
+        "width": 10.0,
+        "geometry": [
+          [
+            78.029,
+            27.181
+          ],
+          [
+            78.022,
+            27.18
+          ],
+          [
+            78.0155,
+            27.1795
+          ]
+        ]
+      }
+    },
+    {
+      "u": "AGR_BIJLI_GHAR",
+      "v": "AGR_YAMUNA_KINARA",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_6_rev",
+        "name": "Agra Fort Station Road",
+        "highway": "secondary",
+        "length": 1346.6,
+        "speed_kph": 38.0,
+        "travel_time_sec": 127.6,
+        "elevation_m": 160.25,
+        "slope": 0.85,
+        "dist_to_river_m": 672.9,
+        "hand_m": 7.25,
+        "wetness_index": 4.71,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 22.0,
+        "maxheight": 4.0,
+        "width": 10.0,
+        "geometry": [
+          [
+            78.0155,
+            27.1795
+          ],
+          [
+            78.022,
+            27.18
+          ],
+          [
+            78.029,
+            27.181
+          ]
+        ]
+      }
+    },
+    {
+      "u": "AGR_BIJLI_GHAR",
+      "v": "AGR_SN_MED",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_7_rev",
+        "name": "Chhipitola - Raja Mandi Road",
+        "highway": "primary",
+        "length": 1075.2,
+        "speed_kph": 48.0,
+        "travel_time_sec": 80.6,
+        "elevation_m": 167.5,
+        "slope": 0.28,
+        "dist_to_river_m": 1854.9,
+        "hand_m": 14.5,
+        "wetness_index": 5.71,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 30.0,
+        "maxheight": 4.5,
+        "width": 12.0,
+        "geometry": [
+          [
+            78.0155,
+            27.1795
+          ],
+          [
+            78.01,
+            27.1808
+          ],
+          [
+            78.005,
+            27.182
+          ]
+        ]
+      }
+    },
+    {
+      "u": "AGR_BIJLI_GHAR",
+      "v": "AGR_FATEHABAD",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_12",
+        "name": "Taj East Gate Road",
+        "highway": "secondary",
+        "length": 3531.3,
+        "speed_kph": 38.0,
+        "travel_time_sec": 334.5,
+        "elevation_m": 166.5,
+        "slope": 0.03,
+        "dist_to_river_m": 1097.9,
+        "hand_m": 13.5,
+        "wetness_index": 6.5,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 25.0,
+        "maxheight": 4.2,
+        "width": 10.0,
+        "geometry": [
+          [
+            78.0155,
+            27.1795
+          ],
+          [
+            78.031,
+            27.171
+          ],
+          [
+            78.046,
+            27.163
+          ]
+        ]
+      }
+    },
+    {
+      "u": "AGR_SADAR",
+      "v": "AGR_SN_MED",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_8_rev",
+        "name": "MG Road South Extension",
+        "highway": "primary",
+        "length": 2435.6,
+        "speed_kph": 48.0,
+        "travel_time_sec": 182.7,
+        "elevation_m": 168.5,
+        "slope": 0.04,
+        "dist_to_river_m": 2286.5,
+        "hand_m": 15.5,
+        "wetness_index": 6.5,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 35.0,
+        "maxheight": 4.5,
+        "width": 14.0,
+        "geometry": [
+          [
+            78.012,
+            27.161
+          ],
+          [
+            78.0085,
+            27.1715
+          ],
+          [
+            78.005,
+            27.182
+          ]
+        ]
+      }
+    },
+    {
+      "u": "AGR_SADAR",
+      "v": "AGR_SHAMSHABAD",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_9",
+        "name": "Agra Cantonment - Shamshabad Link",
+        "highway": "primary",
+        "length": 2888.6,
+        "speed_kph": 48.0,
+        "travel_time_sec": 216.6,
+        "elevation_m": 168.75,
+        "slope": 0.05,
+        "dist_to_river_m": 2766.9,
+        "hand_m": 15.75,
+        "wetness_index": 6.5,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 35.0,
+        "maxheight": 4.5,
+        "width": 12.0,
+        "geometry": [
+          [
+            78.012,
+            27.161
+          ],
+          [
+            78.0235,
+            27.153
+          ],
+          [
+            78.035,
+            27.145
+          ]
+        ]
+      }
+    },
+    {
+      "u": "AGR_FATEHABAD",
+      "v": "AGR_SHAMSHABAD",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_10_rev",
+        "name": "Agra Inner Ring Road East",
+        "highway": "trunk",
+        "length": 2278.3,
+        "speed_kph": 65.0,
+        "travel_time_sec": 126.2,
+        "elevation_m": 168.25,
+        "slope": 0.11,
+        "dist_to_river_m": 1430.6,
+        "hand_m": 15.25,
+        "wetness_index": 6.44,
+        "is_bridge": true,
+        "bridge_deck_elevation_m": 169.5,
+        "maxweight": 45.0,
+        "maxheight": 5.0,
+        "width": 16.0,
+        "geometry": [
+          [
+            78.046,
+            27.163
+          ],
+          [
+            78.0405,
+            27.154
+          ],
+          [
+            78.035,
+            27.145
+          ]
+        ]
+      }
+    },
+    {
+      "u": "AGR_FATEHABAD",
+      "v": "AGR_TAJ_RELIEF",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_11",
+        "name": "Fatehabad Road Corridor",
+        "highway": "primary",
+        "length": 1391.8,
+        "speed_kph": 48.0,
+        "travel_time_sec": 104.4,
+        "elevation_m": 166.0,
+        "slope": 0.14,
+        "dist_to_river_m": 595.3,
+        "hand_m": 13.0,
+        "wetness_index": 6.27,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 35.0,
+        "maxheight": 4.8,
+        "width": 14.0,
+        "geometry": [
+          [
+            78.046,
+            27.163
+          ],
+          [
+            78.044,
+            27.169
+          ],
+          [
+            78.042,
+            27.175
+          ]
+        ]
+      }
+    },
+    {
+      "u": "AGR_FATEHABAD",
+      "v": "AGR_BIJLI_GHAR",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_12_rev",
+        "name": "Taj East Gate Road",
+        "highway": "secondary",
+        "length": 3531.3,
+        "speed_kph": 38.0,
+        "travel_time_sec": 334.5,
+        "elevation_m": 166.5,
+        "slope": 0.03,
+        "dist_to_river_m": 1097.9,
+        "hand_m": 13.5,
+        "wetness_index": 6.5,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 25.0,
+        "maxheight": 4.2,
+        "width": 10.0,
+        "geometry": [
+          [
+            78.046,
+            27.163
+          ],
+          [
+            78.031,
+            27.171
+          ],
+          [
+            78.0155,
+            27.1795
+          ]
+        ]
+      }
+    },
+    {
+      "u": "AGR_TAJ_RELIEF",
+      "v": "AGR_STRACHEY",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_4_rev",
+        "name": "Yamuna Eastern Link Road",
+        "highway": "primary",
+        "length": 2433.9,
+        "speed_kph": 48.0,
+        "travel_time_sec": 182.5,
+        "elevation_m": 166.75,
+        "slope": 0.14,
+        "dist_to_river_m": 907.7,
+        "hand_m": 13.75,
+        "wetness_index": 6.27,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 35.0,
+        "maxheight": 4.5,
+        "width": 12.0,
+        "geometry": [
+          [
+            78.042,
+            27.175
+          ],
+          [
+            78.037,
+            27.185
+          ],
+          [
+            78.032,
+            27.195
+          ]
+        ]
+      }
+    },
+    {
+      "u": "AGR_TAJ_RELIEF",
+      "v": "AGR_FATEHABAD",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_11_rev",
+        "name": "Fatehabad Road Corridor",
+        "highway": "primary",
+        "length": 1391.8,
+        "speed_kph": 48.0,
+        "travel_time_sec": 104.4,
+        "elevation_m": 166.0,
+        "slope": 0.14,
+        "dist_to_river_m": 595.3,
+        "hand_m": 13.0,
+        "wetness_index": 6.27,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 35.0,
+        "maxheight": 4.8,
+        "width": 14.0,
+        "geometry": [
+          [
+            78.042,
+            27.175
+          ],
+          [
+            78.044,
+            27.169
+          ],
+          [
+            78.046,
+            27.163
+          ]
+        ]
+      }
+    },
+    {
+      "u": "AGR_SHAMSHABAD",
+      "v": "AGR_SADAR",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_9_rev",
+        "name": "Agra Cantonment - Shamshabad Link",
+        "highway": "primary",
+        "length": 2888.6,
+        "speed_kph": 48.0,
+        "travel_time_sec": 216.6,
+        "elevation_m": 168.75,
+        "slope": 0.05,
+        "dist_to_river_m": 2766.9,
+        "hand_m": 15.75,
+        "wetness_index": 6.5,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 35.0,
+        "maxheight": 4.5,
+        "width": 12.0,
+        "geometry": [
+          [
+            78.035,
+            27.145
+          ],
+          [
+            78.0235,
+            27.153
+          ],
+          [
+            78.012,
+            27.161
+          ]
+        ]
+      }
+    },
+    {
+      "u": "AGR_SHAMSHABAD",
+      "v": "AGR_FATEHABAD",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_10",
+        "name": "Agra Inner Ring Road East",
+        "highway": "trunk",
+        "length": 2278.3,
+        "speed_kph": 65.0,
+        "travel_time_sec": 126.2,
+        "elevation_m": 168.25,
+        "slope": 0.11,
+        "dist_to_river_m": 1430.6,
+        "hand_m": 15.25,
+        "wetness_index": 6.44,
+        "is_bridge": true,
+        "bridge_deck_elevation_m": 169.5,
+        "maxweight": 45.0,
+        "maxheight": 5.0,
+        "width": 16.0,
+        "geometry": [
+          [
+            78.035,
+            27.145
+          ],
+          [
+            78.0405,
+            27.154
+          ],
+          [
+            78.046,
+            27.163
+          ]
+        ]
+      }
+    }
+  ]
+}

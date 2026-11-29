@@ -42,8 +42,8 @@ export default function IncidentPanel({
   const [newIncident, setNewIncident] = useState({
     type: 'MEDICAL_EMERGENCY',
     severity: 'P1',
-    description: 'Elderly patient with respiratory distress trapped in flooded ground floor',
-    node_id: 'n_beli',
+    description: '',
+    node_id: '',
     required_vehicle_type: 'rescue_truck',
     patients_count: 1,
   });
@@ -64,7 +64,7 @@ export default function IncidentPanel({
   };
 
   const handleOverrideSubmit = async () => {
-    if (!selectedIncident || !overrideUnit || !overrideHospital) return;
+    if (!selectedIncident || !selectedIncident.claimed_by || !overrideUnit || !overrideHospital) return;
     setIsSubmittingOverride(true);
     try {
       await onOverrideDispatch(selectedIncident.id, overrideUnit, overrideHospital);
@@ -413,9 +413,14 @@ export default function IncidentPanel({
                       </select>
                     </div>
 
+                    {!selectedIncident?.claimed_by && (
+                      <p className="text-[11px] text-amber-400 font-semibold">
+                        Claim this incident in Command Queue before dispatching a manual override.
+                      </p>
+                    )}
                     <button
                       onClick={handleOverrideSubmit}
-                      disabled={isSubmittingOverride || (!overrideUnit && !overrideHospital)}
+                      disabled={isSubmittingOverride || !selectedIncident?.claimed_by || !overrideUnit || !overrideHospital}
                       className="w-full py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-cyan-300 font-bold text-xs rounded-lg transition-all"
                     >
                       {isSubmittingOverride ? 'Updating Dispatch...' : 'Confirm Manual Override'}

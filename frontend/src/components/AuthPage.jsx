@@ -14,6 +14,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { api } from '../api/client';
+import { formatDisplayName } from '../api/reportUtils';
 
 const ROLE_OPTIONS = [
   { id: 'citizen', label: 'Citizen', defaultName: 'Citizen Traveller', desc: 'Find safe routes, shelters, alerts & SOS help' },
@@ -80,10 +81,10 @@ export default function AuthPage({
 
     setLoading(true);
     try {
-      const displayName =
+      const rawName =
         (authTab === 'signup' ? fullName.trim() : '') ||
-        (trimmedId.includes('@') ? trimmedId.split('@')[0] : '') ||
-        selectedRoleCfg.defaultName;
+        (trimmedId.includes('@') ? trimmedId.split('@')[0] : trimmedId);
+      const displayName = formatDisplayName(rawName, role);
 
       // Authenticate using existing FastAPI /auth/token JWT pipeline; password is never stored client-side
       const session = await api.login({

@@ -19,36 +19,63 @@ import {
   Building2,
   Home,
   Navigation,
-  PhoneCall,
   CheckCircle2,
   AlertCircle,
+  Sparkles,
+  HelpCircle,
+  Edit3,
+  AlertTriangle,
+  Smartphone,
 } from 'lucide-react';
 import { CITY_PRESETS, NETWORK_NODES } from '../api/embeddedEngine';
 import { api } from '../api/client';
+import { formatDisplayName } from '../api/reportUtils';
+import { t } from '../api/i18n';
+
+// Config flag (Issue 14): default false hides Ambulance/Rescue Vehicle/Critical from Citizen role
+export const SHOW_EMERGENCY_VEHICLES_TO_CITIZEN = false;
+
+const FLAT_ALLUVIAL_CITIES = new Set(['lucknow', 'prayagraj', 'varanasi', 'agra', 'patna', 'delhi', 'kolkata']);
+const INLAND_CITIES = new Set(['lucknow', 'prayagraj', 'varanasi', 'agra', 'patna', 'delhi', 'dehradun', 'guwahati']);
 
 const HAZARDS = [
+  { id: 'auto', label: 'Auto-detect (Recommended)', icon: Sparkles },
   { id: 'flood', label: 'Flood', icon: Waves },
   { id: 'urban_waterlogging', label: 'Waterlogging', icon: Droplets },
   { id: 'severe_rainfall', label: 'Severe Rain', icon: CloudRain },
   { id: 'cyclone', label: 'Cyclone', icon: Wind },
   { id: 'landslide', label: 'Landslide', icon: Mountain },
   { id: 'earthquake', label: 'Earthquake', icon: Activity },
+  { id: 'not_sure', label: 'Not sure', icon: HelpCircle },
+  { id: 'custom', label: 'Custom / Other', icon: Edit3 },
 ];
 
 const TRAVEL_TYPES = [
-  { id: 'walking', label: 'Walking', sub: 'On foot', icon: Footprints },
-  { id: 'car', label: 'Car', sub: 'Private car', icon: Car },
-  { id: 'ambulance', label: 'Ambulance', sub: 'Medical EMS', icon: Ambulance },
-  { id: 'ndrf_truck', label: 'Rescue Vehicle', sub: 'Heavy 4x4', icon: Truck },
+  { id: 'walking', label: 'Walking', sub: 'On foot (20cm)', icon: Footprints, restricted: false },
+  { id: 'car', label: 'Car', sub: 'Regular car (22cm)', icon: Car, restricted: false },
+  { id: 'ambulance', label: 'Ambulance', sub: '30cm clearance', icon: Ambulance, restricted: true },
+  { id: 'ndrf_truck', label: 'Rescue Vehicle', sub: '85cm clearance', icon: Truck, restricted: true },
 ];
 
 const PRIORITIES = [
-  { id: 'normal', label: 'Normal', severity: 2, desc: 'Standard safe travel' },
-  { id: 'urgent', label: 'Urgent', severity: 3, desc: 'Priority bypass' },
-  { id: 'critical', label: 'Critical', severity: 5, desc: 'Life-safety dispatch' },
+  { id: 'normal', label: 'Normal', severity: 2, desc: 'Standard safe travel', restricted: false },
+  { id: 'urgent', label: 'Urgent', severity: 3, desc: 'Priority bypass', restricted: false },
+  { id: 'critical', label: 'Critical', severity: 5, desc: 'Life-safety dispatch', restricted: true },
 ];
 
+function mapCustomHazardText(text) {
+  const q = String(text || '').toLowerCase();
+  if (q.includes('flood') || q.includes('river') || q.includes('overflow')) return 'flood';
+  if (q.includes('waterlog') || q.includes('puddle') || q.includes('drain')) return 'urban_waterlogging';
+  if (q.includes('rain') || q.includes('storm')) return 'severe_rainfall';
+  if (q.includes('cyclone') || q.includes('wind')) return 'cyclone';
+  if (q.includes('landslide') || q.includes('mud') || q.includes('rock')) return 'landslide';
+  if (q.includes('quake') || q.includes('tremor') || q.includes('shak')) return 'earthquake';
+  return 'multi-hazard';
+}
+
 export default function HomeInputView({
+  lang = 'en',
   currentUser,
   currentCityId,
   onSelectCity,
@@ -64,6 +91,7 @@ export default function HomeInputView({
   onSelectDisaster,
   vehicleType,
   onSelectVehicle,
+  isVehicleLocked = false,
   priority = 'normal',
   onSelectPriority = () => {},
   waterDepth,
@@ -76,22 +104,32 @@ export default function HomeInputView({
   onFindSafeRoute,
   onOpenSOS,
 }) {
+  const userRole = currentUser?.role || 'citizen';
+  const canSeeEmergencyVehicles = userRole !== 'citizen' || SHOW_EMERGENCY_VEHICLES_TO_CITIZEN;
+
   const [originQuery, setOriginQuery] = useState('');
   const [showOriginDropdown, setShowOriginDropdown] = useState(false);
   const [usingLiveGps, setUsingLiveGps] = useState(false);
 
   const [destQuery, setDestQuery] = useState('');
-  const [destFilter, setDestFilter] = useState('all'); // 'all' | 'Hospital' | 'Relief Shelter' | 'landmark'
+  const [destFilter, setDestFilter] = useState('all');
   const [showDestDropdown, setShowDestDropdown] = useState(false);
   const [shelters, setShelters] = useState([]);
   const [customDestCoords, setCustomDestCoords] = useState(null);
   const [customDestLabel, setCustomDestLabel] = useState('');
 
+  // Issue 11 & 12: Hazard suggestion + Custom text + Optional DeviceMotion shaking
+  const [customHazardText, setCustomHazardText] = useState('');
+  const [hazardSuggestion, setHazardSuggestion] = useState(null);
+  const [motionOptIn, setMotionOptIn] = useState(false);
+  const [motionStatus, setMotionStatus] = useState('');
+  const [shakingPrompt, setShakingPrompt] = useState(false);
+  const [shakingConfirmed, setShakingConfirmed] = useState(false);
+
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [formError, setFormError] = useState('');
   const [isRouting, setIsRouting] = useState(false);
 
-  // Load verified city shelters for destination suggestions
   useEffect(() => {
     let active = true;
     api.getShelters(currentCityId).then((list) => {
@@ -101,6 +139,69 @@ export default function HomeInputView({
       active = false;
     };
   }, [currentCityId]);
+
+  // Fetch suggested hazard when auto-detect is selected or location changes
+  useEffect(() => {
+    let active = true;
+    const preset = CITY_PRESETS.find((c) => c.id === currentCityId);
+    const lat = userGpsCoords ? userGpsCoords[1] : preset?.coords?.[1] || 26.8467;
+    const lon = userGpsCoords ? userGpsCoords[0] : preset?.coords?.[0] || 80.9462;
+    api
+      .suggestHazard({
+        region_id: currentCityId,
+        lat,
+        lon,
+        device_shaking_confirmed: shakingConfirmed,
+      })
+      .then((res) => {
+        if (active && res) setHazardSuggestion(res);
+      });
+    return () => {
+      active = false;
+    };
+  }, [currentCityId, userGpsCoords, shakingConfirmed]);
+
+  // Optional DeviceMotion listener (only after explicit user opt-in)
+  useEffect(() => {
+    if (!motionOptIn || typeof window === 'undefined' || !('DeviceMotionEvent' in window)) return;
+    const handler = (ev) => {
+      const acc = ev.accelerationIncludingGravity || ev.acceleration;
+      if (!acc) return;
+      const mag = Math.hypot(acc.x || 0, acc.y || 0, acc.z || 0);
+      // Strong sudden shaking (> 22 m/s^2 total magnitude beyond gravity ~9.8)
+      if (mag > 22) {
+        setShakingPrompt(true);
+      }
+    };
+    window.addEventListener('devicemotion', handler);
+    return () => window.removeEventListener('devicemotion', handler);
+  }, [motionOptIn]);
+
+  const handleToggleMotionOptIn = async () => {
+    if (motionOptIn) {
+      setMotionOptIn(false);
+      setMotionStatus('');
+      setShakingPrompt(false);
+      return;
+    }
+    if (typeof window === 'undefined' || !('DeviceMotionEvent' in window)) {
+      setMotionStatus('Motion sensor is unavailable on this browser/device.');
+      return;
+    }
+    try {
+      if (typeof DeviceMotionEvent.requestPermission === 'function') {
+        const perm = await DeviceMotionEvent.requestPermission();
+        if (perm !== 'granted') {
+          setMotionStatus('Motion sensor permission denied. Continuing without shaking check.');
+          return;
+        }
+      }
+      setMotionOptIn(true);
+      setMotionStatus('Shaking check active (weak optional signal only).');
+    } catch {
+      setMotionStatus('Motion sensor permission denied or unsupported.');
+    }
+  };
 
   const allOriginOptions = useMemo(() => {
     const entries = Object.entries(NETWORK_NODES).map(([id, n]) => ({ id, ...n }));
@@ -136,7 +237,7 @@ export default function HomeInputView({
       key: `SH_${s.id || s.shelter_id || s.name}`,
       id: null,
       name: s.name,
-      sub: `Verified Shelter • ${s.available_capacity ?? s.capacity ?? 'Open'} beds`,
+      sub: `Verified Shelter • ${s.capacity_available ?? s.available_capacity ?? s.capacity ?? 'Open'} beds`,
       category: 'Relief Shelter',
       lat: s.lat,
       lon: s.lon,
@@ -150,7 +251,7 @@ export default function HomeInputView({
         key: `HP_${h.id || h.name}`,
         id: null,
         name: h.name,
-        sub: `${selectedDistrict} • Emergency Hospital`,
+        sub: `${selectedDistrict} • Reference Hospital`,
         category: 'Hospital',
         lat: h.lat,
         lon: h.lon,
@@ -175,8 +276,8 @@ export default function HomeInputView({
       .slice(0, 9);
   }, [shelters, hospitals, destFilter, destQuery, selectedDistrict]);
 
-  const selectedOriginNode = NETWORK_NODES[originNodeId];
-  const selectedDestNode = NETWORK_NODES[destNodeId];
+  const selectedOriginNode = originNodeId ? NETWORK_NODES[originNodeId] : null;
+  const selectedDestNode = destNodeId ? NETWORK_NODES[destNodeId] : null;
 
   const handleUseMyGps = async () => {
     setFormError('');
@@ -185,14 +286,38 @@ export default function HomeInputView({
     setShowOriginDropdown(false);
   };
 
+  // Implausible hazard check (Issue 13)
+  const effectiveHazard =
+    disasterType === 'auto'
+      ? hazardSuggestion?.suggested_hazard || 'flood'
+      : disasterType === 'custom'
+      ? mapCustomHazardText(customHazardText)
+      : disasterType === 'not_sure'
+      ? 'multi-hazard'
+      : disasterType;
+
+  const terrainWarning = useMemo(() => {
+    if (effectiveHazard === 'landslide' && FLAT_ALLUVIAL_CITIES.has(currentCityId)) {
+      return `Unlikely in this area: ${selectedDistrict} is flat terrain. Showing conservative road check instead.`;
+    }
+    if (effectiveHazard === 'cyclone' && INLAND_CITIES.has(currentCityId)) {
+      return `Unlikely in this area: ${selectedDistrict} is inland; severe rain/wind advisory applies.`;
+    }
+    return null;
+  }, [effectiveHazard, currentCityId, selectedDistrict]);
+
   const handleFindRouteClick = async (e) => {
     e.preventDefault();
     setFormError('');
 
     const hasOrigin = (usingLiveGps && userGpsCoords) || selectedOriginNode;
     const hasDest = customDestCoords || selectedDestNode;
-    if (!hasOrigin || !hasDest) {
-      setFormError('Please select both a starting location and a destination.');
+    if (!hasOrigin) {
+      setFormError('Please tap "Use My GPS" or search your starting location.');
+      return;
+    }
+    if (!hasDest) {
+      setFormError('Please select a destination.');
       return;
     }
 
@@ -203,59 +328,63 @@ export default function HomeInputView({
         destCoords: customDestCoords,
         destLabel: customDestLabel || selectedDestNode?.name,
         usingLiveGps,
+        effectiveHazard,
       });
     } finally {
       setIsRouting(false);
     }
   };
 
-  const firstName = currentUser?.display_name?.split(' ')[0];
+  const displayFirstName = formatDisplayName(currentUser?.display_name, userRole).split(' ')[0];
+  const visibleTravelTypes = TRAVEL_TYPES.filter((tr) => !tr.restricted || canSeeEmergencyVehicles);
+  const visiblePriorities = PRIORITIES.filter((p) => !p.restricted || canSeeEmergencyVehicles);
 
   return (
     <div className="flex-1 overflow-y-auto bg-[#FFF9F5] pb-24 md:pb-12">
-      {/* Soft Peach Hero Greeting Banner (IMAGE 1 Screen 2 Inspiration) */}
-      <div className="raksha-peach-banner px-4 sm:px-6 pt-6 pb-8 border-b border-[#F0E5DD]">
+      {/* Soft Peach Hero Greeting Banner (Issue 15: never cut off, clean capitalization) */}
+      <div className="raksha-peach-banner px-4 sm:px-6 pt-5 pb-8 border-b border-[#F0E5DD]">
         <div className="max-w-2xl mx-auto">
-          <div className="flex items-center justify-between gap-3 mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-[#F0E5DD] text-xs font-semibold text-[#E87532] shadow-sm">
               <Navigation className="w-3.5 h-3.5" />
               <span>Emergency Safe Navigation</span>
             </span>
 
-            {/* Clean City Selector */}
-            <div className="flex items-center gap-2">
-              <label htmlFor="city-select-home" className="sr-only">Select City</label>
-              <select
-                id="city-select-home"
-                value={currentCityId}
-                onChange={(e) => {
-                  setUsingLiveGps(false);
-                  setCustomDestCoords(null);
-                  setCustomDestLabel('');
-                  onSelectCity(e.target.value);
-                }}
-                className="bg-white border border-[#F0E5DD] rounded-full px-3.5 py-1.5 text-xs font-bold text-[#202124] outline-none focus:border-[#F28C45] shadow-sm"
-              >
-                {CITY_PRESETS.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    📍 {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <select
+              id="city-select-home"
+              aria-label="Select City"
+              value={currentCityId}
+              onChange={(e) => {
+                setUsingLiveGps(false);
+                setCustomDestCoords(null);
+                setCustomDestLabel('');
+                setCustomHazardText('');
+                setShakingConfirmed(false);
+                setShakingPrompt(false);
+                onSelectDisaster?.('auto');
+                onSelectCity(e.target.value);
+              }}
+              className="bg-white border border-[#F0E5DD] rounded-full px-3.5 py-1.5 text-xs font-bold text-[#202124] outline-none focus:border-[#F28C45] shadow-sm"
+            >
+              {CITY_PRESETS.map((c) => (
+                <option key={c.id} value={c.id}>
+                  📍 {c.name}
+                </option>
+              ))}
+            </select>
           </div>
 
-          <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-[#202124] tracking-tight">
-            Hello! Welcome to RakshaPath
+          <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#202124] leading-snug break-words">
+            {t(lang, 'home_greeting')}
           </h1>
           <p className="text-sm sm:text-base text-[#737373] mt-1.5">
-            Let&apos;s find a safer route for your journey
-            {firstName ? `, ${firstName}` : ''}.
+            {t(lang, 'home_subtitle')}
+            {displayFirstName ? `, ${displayFirstName}` : ''}.
           </p>
         </div>
       </div>
 
-      {/* Main Clean Ride-Booking Style Trip Card */}
+      {/* Main Trip Card */}
       <form onSubmit={handleFindRouteClick} className="max-w-2xl mx-auto px-4 sm:px-6 -mt-4 space-y-5">
         {formError && (
           <div className="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-center gap-2">
@@ -266,14 +395,14 @@ export default function HomeInputView({
 
         {/* Section 1 & 2: Location & Destination Card */}
         <div className="raksha-card p-5 sm:p-6 space-y-5">
-          {/* 1. Current Location */}
+          {/* 1. Current Location (Issue 10: empty by default with Use My GPS prompt) */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-bold text-[#202124] flex items-center gap-2">
                 <span className="w-6 h-6 rounded-full bg-[#FCE9DD] text-[#E87532] flex items-center justify-center text-xs font-extrabold">
                   1
                 </span>
-                Current Location
+                {t(lang, 'current_location')}
               </h2>
               <button
                 type="button"
@@ -281,7 +410,7 @@ export default function HomeInputView({
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FCE9DD] hover:bg-[#F6B17A]/35 text-[#E87532] text-xs font-bold transition border border-[#F6B17A]/60"
               >
                 <Crosshair className="w-3.5 h-3.5" />
-                <span>Use My GPS</span>
+                <span>{t(lang, 'use_my_gps')}</span>
               </button>
             </div>
 
@@ -303,7 +432,7 @@ export default function HomeInputView({
                 <Search className="w-4 h-4 text-[#737373] shrink-0" />
                 <input
                   type="text"
-                  placeholder="Search your starting road, bridge or landmark..."
+                  placeholder="Tap Use My GPS or search starting road/landmark..."
                   value={originQuery}
                   onChange={(e) => {
                     setOriginQuery(e.target.value);
@@ -339,13 +468,12 @@ export default function HomeInputView({
               )}
             </div>
 
-            {/* Selected Location Pill */}
-            <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#FCE9DD]/45 border border-[#F0E5DD] text-xs">
-              <span className="text-[#737373] font-medium">Selected start:</span>
-              <span className="font-bold text-[#202124] truncate max-w-[70%]">
+            <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#FCE9DD]/45 border border-[#F0E5DD] text-xs gap-2">
+              <span className="text-[#737373] font-medium shrink-0">Selected start:</span>
+              <span className="font-bold text-[#202124] text-right break-words">
                 {usingLiveGps && userGpsCoords
                   ? `Live GPS (${userGpsCoords[1].toFixed(4)}, ${userGpsCoords[0].toFixed(4)})`
-                  : selectedOriginNode?.name || 'Choose start location'}
+                  : selectedOriginNode?.name || 'Not selected — tap Use My GPS or search above'}
               </span>
             </div>
           </div>
@@ -359,15 +487,15 @@ export default function HomeInputView({
                 <span className="w-6 h-6 rounded-full bg-[#FCE9DD] text-[#E87532] flex items-center justify-center text-xs font-extrabold">
                   2
                 </span>
-                Destination
+                {t(lang, 'destination')}
               </h2>
 
               <div className="flex items-center gap-1">
                 {[
                   { id: 'all', label: 'All' },
-                  { id: 'Hospital', label: 'Hospitals', icon: Building2 },
-                  { id: 'Relief Shelter', label: 'Shelters', icon: Home },
-                  { id: 'landmark', label: 'Landmarks', icon: MapPin },
+                  { id: 'Hospital', label: 'Hospitals' },
+                  { id: 'Relief Shelter', label: 'Shelters' },
+                  { id: 'landmark', label: 'Landmarks' },
                 ].map((f) => (
                   <button
                     key={f.id}
@@ -437,23 +565,90 @@ export default function HomeInputView({
               )}
             </div>
 
-            <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#FCE9DD]/45 border border-[#F0E5DD] text-xs">
-              <span className="text-[#737373] font-medium">Destination:</span>
-              <span className="font-bold text-[#202124] truncate max-w-[70%]">
+            <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#FCE9DD]/45 border border-[#F0E5DD] text-xs gap-2">
+              <span className="text-[#737373] font-medium shrink-0">Destination:</span>
+              <span className="font-bold text-[#202124] text-right break-words">
                 {customDestLabel || selectedDestNode?.name || 'Choose destination'}
               </span>
             </div>
           </div>
         </div>
 
-        {/* 3. Hazard Type */}
+        {/* 3. Hazard Type (Issues 11, 12, 13) */}
         <div className="raksha-card p-5 sm:p-6 space-y-3">
-          <h2 className="text-sm font-bold text-[#202124] flex items-center gap-2">
-            <span className="w-6 h-6 rounded-full bg-[#FCE9DD] text-[#E87532] flex items-center justify-center text-xs font-extrabold">
-              3
-            </span>
-            Hazard Type
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-[#202124] flex items-center gap-2">
+              <span className="w-6 h-6 rounded-full bg-[#FCE9DD] text-[#E87532] flex items-center justify-center text-xs font-extrabold">
+                3
+              </span>
+              {t(lang, 'hazard_type')}
+            </h2>
+
+            <button
+              type="button"
+              onClick={handleToggleMotionOptIn}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
+                motionOptIn
+                  ? 'bg-[#FCE9DD] border-[#F28C45] text-[#E87532]'
+                  : 'bg-[#FFF9F5] border-[#F0E5DD] text-[#737373]'
+              }`}
+            >
+              <Smartphone className="w-3 h-3" />
+              <span>{motionOptIn ? 'Motion Check On' : 'Shaking Sensor (Optional)'}</span>
+            </button>
+          </div>
+
+          {motionStatus && (
+            <div className="text-[11px] text-[#737373]">{motionStatus}</div>
+          )}
+
+          {shakingPrompt && !shakingConfirmed && (
+            <div className="p-3 rounded-2xl bg-yellow-50 border border-yellow-200 flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-yellow-900">Sudden device motion detected. Did you feel shaking?</span>
+              <div className="flex gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => { setShakingConfirmed(true); setShakingPrompt(false); }}
+                  className="px-2.5 py-1 rounded-lg bg-[#F28C45] text-white font-bold"
+                >
+                  Confirm
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShakingPrompt(false)}
+                  className="px-2.5 py-1 rounded-lg bg-white border border-[#F0E5DD] text-[#737373]"
+                >
+                  Ignore
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Suggested Hazard Banner */}
+          {disasterType === 'auto' && hazardSuggestion && (
+            <div className="p-3 rounded-2xl bg-[#FCE9DD]/70 border border-[#F6B17A] text-xs flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="font-bold text-[#202124]">
+                  Suggested: {hazardSuggestion.suggested_hazard.replace('_', ' ')} ({Math.round((hazardSuggestion.confidence || 0.3) * 100)}% confident)
+                </span>
+                <div className="text-[11px] text-[#737373] mt-0.5">{hazardSuggestion.reason}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onSelectDisaster('not_sure')}
+                className="text-[11px] font-bold text-[#E87532] underline shrink-0"
+              >
+                Change
+              </button>
+            </div>
+          )}
+
+          {terrainWarning && (
+            <div className="p-3 rounded-2xl bg-yellow-50 border border-yellow-200 text-yellow-900 text-xs flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-yellow-700" />
+              <span>{terrainWarning}</span>
+            </div>
+          )}
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             {HAZARDS.map((h) => {
@@ -464,49 +659,67 @@ export default function HomeInputView({
                   key={h.id}
                   type="button"
                   onClick={() => onSelectDisaster(h.id)}
-                  className={`flex items-center gap-2.5 p-3 rounded-2xl border text-left transition ${
+                  className={`flex items-center gap-2 p-2.5 rounded-2xl border text-left transition ${
                     active
                       ? 'bg-[#FCE9DD] border-[#F28C45] text-[#202124] shadow-sm'
                       : 'bg-[#FFF9F5] border-[#F0E5DD] text-[#737373] hover:text-[#202124] hover:border-[#F6B17A]'
                   }`}
                 >
                   <div
-                    className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                    className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${
                       active ? 'bg-[#F28C45] text-white' : 'bg-white text-[#E87532] border border-[#F0E5DD]'
                     }`}
                   >
-                    <Icon className="w-4 h-4" />
+                    <Icon className="w-3.5 h-3.5" />
                   </div>
-                  <span className="text-xs sm:text-sm font-bold">{h.label}</span>
+                  <span className="text-xs font-bold leading-tight">{h.label}</span>
                 </button>
               );
             })}
           </div>
+
+          {disasterType === 'custom' && (
+            <input
+              type="text"
+              placeholder="Describe the hazard briefly (e.g. bridge crack, fallen pole, water)..."
+              value={customHazardText}
+              onChange={(e) => setCustomHazardText(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-xs text-[#202124] outline-none focus:border-[#F28C45]"
+            />
+          )}
         </div>
 
-        {/* 4. Travel Type */}
+        {/* 4. Travel Type (Issue 14 & 23) */}
         <div className="raksha-card p-5 sm:p-6 space-y-3">
-          <h2 className="text-sm font-bold text-[#202124] flex items-center gap-2">
-            <span className="w-6 h-6 rounded-full bg-[#FCE9DD] text-[#E87532] flex items-center justify-center text-xs font-extrabold">
-              4
-            </span>
-            Travel Type
-          </h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-[#202124] flex items-center gap-2">
+              <span className="w-6 h-6 rounded-full bg-[#FCE9DD] text-[#E87532] flex items-center justify-center text-xs font-extrabold">
+                4
+              </span>
+              {t(lang, 'travel_type')}
+            </h2>
+            {isVehicleLocked && (
+              <span className="px-2.5 py-0.5 rounded-full bg-[#FCE9DD] text-[#E87532] text-[10px] font-bold">
+                Locked to Assigned Unit
+              </span>
+            )}
+          </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            {TRAVEL_TYPES.map((t) => {
-              const Icon = t.icon;
-              const active = vehicleType === t.id;
+          <div className={`grid grid-cols-2 ${visibleTravelTypes.length > 2 ? 'sm:grid-cols-4' : 'sm:grid-cols-2'} gap-2.5`}>
+            {visibleTravelTypes.map((tr) => {
+              const Icon = tr.icon;
+              const active = vehicleType === tr.id;
               return (
                 <button
-                  key={t.id}
+                  key={tr.id}
                   type="button"
-                  onClick={() => onSelectVehicle(t.id)}
+                  disabled={isVehicleLocked && !active}
+                  onClick={() => !isVehicleLocked && onSelectVehicle(tr.id)}
                   className={`flex flex-col items-center text-center p-3 rounded-2xl border transition ${
                     active
                       ? 'bg-[#FCE9DD] border-[#F28C45] text-[#202124] shadow-sm'
                       : 'bg-[#FFF9F5] border-[#F0E5DD] text-[#737373] hover:text-[#202124] hover:border-[#F6B17A]'
-                  }`}
+                  } ${isVehicleLocked && !active ? 'opacity-45 cursor-not-allowed' : ''}`}
                 >
                   <div
                     className={`w-9 h-9 rounded-xl flex items-center justify-center mb-2 ${
@@ -515,8 +728,13 @@ export default function HomeInputView({
                   >
                     <Icon className="w-4 h-4" />
                   </div>
-                  <span className="text-xs font-bold text-[#202124]">{t.label}</span>
-                  <span className="text-[11px] text-[#737373]">{t.sub}</span>
+                  <span className="text-xs font-bold text-[#202124]">{tr.label}</span>
+                  <span className="text-[11px] text-[#737373]">{tr.sub}</span>
+                  {tr.restricted && (
+                    <span className="text-[10px] text-orange-700 font-semibold mt-1 leading-tight">
+                      For specially equipped vehicles only. Choose &apos;Car&apos; for a regular car.
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -529,11 +747,11 @@ export default function HomeInputView({
             <span className="w-6 h-6 rounded-full bg-[#FCE9DD] text-[#E87532] flex items-center justify-center text-xs font-extrabold">
               5
             </span>
-            Emergency Priority
+            {t(lang, 'emergency_priority')}
           </h2>
 
-          <div className="grid grid-cols-3 gap-2.5">
-            {PRIORITIES.map((p) => {
+          <div className={`grid ${visiblePriorities.length === 3 ? 'grid-cols-3' : 'grid-cols-2'} gap-2.5`}>
+            {visiblePriorities.map((p) => {
               const active = priority === p.id;
               return (
                 <button
@@ -555,7 +773,6 @@ export default function HomeInputView({
             })}
           </div>
 
-          {/* Optional expandable section */}
           <div className="pt-2 border-t border-[#F0E5DD]">
             <button
               type="button"
@@ -623,25 +840,9 @@ export default function HomeInputView({
           disabled={isRouting}
           className="w-full py-4 rounded-2xl raksha-btn-primary font-display font-extrabold text-base tracking-wide flex items-center justify-center gap-2.5 disabled:opacity-60"
         >
-          <span>{isRouting ? 'CALCULATING SAFE ROUTE...' : 'FIND SAFE ROUTE'}</span>
+          <span>{isRouting ? t(lang, 'calculating') : t(lang, 'find_safe_route')}</span>
           <ArrowRight className="w-5 h-5" />
         </button>
-
-        {/* Simple Citizen SOS Bar */}
-        <div className="flex items-center justify-between px-4 py-3.5 rounded-2xl bg-white border border-[#F0E5DD]">
-          <div>
-            <div className="text-xs font-bold text-[#202124]">Trapped or need immediate rescue?</div>
-            <div className="text-[11px] text-[#737373]">Send live GPS alert or call 112 / 108</div>
-          </div>
-          <button
-            type="button"
-            onClick={onOpenSOS}
-            className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-1.5 transition shrink-0"
-          >
-            <PhoneCall className="w-3.5 h-3.5" />
-            <span>One-Tap SOS</span>
-          </button>
-        </div>
       </form>
     </div>
   );

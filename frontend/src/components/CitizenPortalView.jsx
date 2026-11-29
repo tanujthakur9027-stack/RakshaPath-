@@ -4,8 +4,8 @@ import {
   AlertTriangle,
   Building2,
   Compass,
-  CheckCircle2,
-  Send,
+  FileWarning,
+  ArrowRight,
   Home,
 } from 'lucide-react';
 import MapView from './MapView';
@@ -29,15 +29,11 @@ export default function CitizenPortalView({
   onOpenSOS,
   onGeolocate,
   disasterType,
-  onReportIncident,
   onFindRouteView,
+  onOpenReportsView,
 }) {
   const [safetySummary, setSafetySummary] = useState(null);
   const [shelters, setShelters] = useState([]);
-  const [citizenReportText, setCitizenReportText] = useState('');
-  const [reportRoadName, setReportRoadName] = useState('');
-  const [isReporting, setIsReporting] = useState(false);
-  const [reportSent, setReportSent] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -59,37 +55,12 @@ export default function CitizenPortalView({
 
   const emergencyHotlines = [
     { number: '112', label: 'National Emergency ERSS', desc: 'Police, fire & rescue dispatch', badge: '24/7 TOLL FREE', btn: 'bg-red-600 hover:bg-red-700' },
-    { number: '108', label: 'Free Ambulance Service', desc: 'Immediate medical dispatch', badge: 'AMBULANCE', btn: 'bg-[#F28C45] hover:bg-[#E87532]' },
+    { number: '108', label: 'Free Ambulance Service', desc: 'Immediate emergency medical dispatch', badge: 'AMBULANCE', btn: 'bg-[#F28C45] hover:bg-[#E87532]' },
     { number: '1078', label: 'NDMA Disaster Control', desc: 'Disaster management helpline', badge: 'RESCUE HELPLINE', btn: 'bg-[#202124] hover:bg-black' },
   ];
 
-  const handleCitizenSubmit = (e) => {
-    e.preventDefault();
-    if (!reportRoadName) return;
-    setIsReporting(true);
-    onReportIncident({
-      title: `Citizen Report: Flooded Road near ${reportRoadName}`,
-      state: selectedState,
-      district: selectedDistrict,
-      incident_type: disasterType || 'flood',
-      severity: 4,
-      lat: mapCenter[1],
-      lon: mapCenter[0],
-      description: citizenReportText || `Citizen observed hazard blocking ${reportRoadName}.`,
-      region_id: currentCityId,
-    });
-    setReportSent(true);
-    setTimeout(() => {
-      setReportSent(false);
-      setIsReporting(false);
-      setReportRoadName('');
-      setCitizenReportText('');
-    }, 2500);
-  };
-
   return (
     <div className="flex-1 overflow-y-auto bg-[#FFF9F5] text-[#202124] font-sans pb-24 md:pb-12">
-      {/* Warm Peach Banner */}
       <div className="raksha-peach-banner border-b border-[#F0E5DD] px-4 sm:px-8 py-6">
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
           <div>
@@ -101,7 +72,7 @@ export default function CitizenPortalView({
               {selectedDistrict} Alerts, Hospitals &amp; Shelters
             </h1>
             <p className="text-xs sm:text-sm text-[#737373] mt-1 max-w-2xl">
-              Active hazard advisories, verified shelters, emergency hospitals, and one-tap SOS in {selectedDistrict}, {selectedState}.
+              Active hazard advisories, emergency shelters, and reference hospital contacts in {selectedDistrict}, {selectedState}.
             </p>
           </div>
           <div className="flex items-center gap-2.5 flex-wrap">
@@ -113,19 +84,10 @@ export default function CitizenPortalView({
               <Compass className="w-4 h-4" />
               <span>Find Safe Route</span>
             </button>
-            <button
-              type="button"
-              onClick={onOpenSOS}
-              className="px-4 py-2.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs flex items-center gap-2 shadow-sm transition"
-            >
-              <PhoneCall className="w-4 h-4" />
-              <span>One-Tap SOS</span>
-            </button>
           </div>
         </div>
       </div>
 
-      {/* Hotlines */}
       <div className="max-w-7xl mx-auto px-4 sm:px-8 py-5">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {emergencyHotlines.map((h) => (
@@ -149,11 +111,9 @@ export default function CitizenPortalView({
         </div>
       </div>
 
-      {/* Main Content */}
       <div className="max-w-7xl mx-auto px-4 sm:px-8 pb-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-7 space-y-4">
-            {/* Active Nearby Corridor Warnings */}
             <div className="raksha-card p-4 space-y-2.5">
               <div className="font-bold text-sm text-[#202124] flex items-center justify-between">
                 <span className="flex items-center gap-1.5">
@@ -209,16 +169,14 @@ export default function CitizenPortalView({
                       primary_route: {
                         travel_time_min: routeData.safe_corridor?.estimated_transit_time_min || 15,
                         total_length_km: routeData.safe_corridor?.total_distance_km || 10,
-                        max_water_depth_m: 0.15,
+                        status_reason: routeData.safe_corridor?.status_reason || null,
+                        segments: routeData.safe_corridor?.segments || [],
                       },
                       assigned_hospital: {
                         name: hospitals[0]?.name || destName,
                         beds_trauma_avail: hospitals[0]?.beds_trauma_avail ?? 'N/A',
                         beds_icu_avail: hospitals[0]?.beds_icu_avail ?? 'N/A',
                         beds_general_avail: hospitals[0]?.beds_general_avail ?? 'N/A',
-                      },
-                      assigned_vehicle: {
-                        callsign: routeData.source === 'fastapi_backend_router' ? 'Backend Verified Route' : 'Edge Fallback Route',
                       },
                     }
                   : null
@@ -228,9 +186,7 @@ export default function CitizenPortalView({
             />
           </div>
 
-          {/* Right Column: Shelters + Hospitals + Quick Report */}
           <div className="lg:col-span-5 space-y-5">
-            {/* Nearby Emergency Shelters */}
             <div className="raksha-card p-5 space-y-3">
               <div className="flex items-center justify-between border-b border-[#F0E5DD] pb-2.5">
                 <div className="flex items-center gap-2">
@@ -262,24 +218,29 @@ export default function CitizenPortalView({
               )}
             </div>
 
-            {/* Hospitals with transparent data source status */}
+            {/* Hospitals with prominent DEMO / SEED DATA label (Issue 17) */}
             <div className="raksha-card p-5 space-y-4">
-              <div className="flex items-center justify-between border-b border-[#F0E5DD] pb-3">
+              <div className="flex items-center justify-between border-b border-[#F0E5DD] pb-3 gap-2">
                 <div className="flex items-center gap-2">
                   <Building2 className="w-5 h-5 text-[#F28C45]" />
                   <h3 className="text-sm font-bold text-[#202124]">Emergency Hospitals</h3>
                 </div>
-                <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-[#FCE9DD] text-[#E87532] font-bold">
+                <span className="text-xs px-3 py-1 rounded-lg bg-amber-100 text-amber-950 border border-amber-400 font-extrabold">
                   {hospitals[0]?.bed_availability_verified ? 'LIVE HMIS' : 'DEMO / SEED DATA'}
                 </span>
               </div>
+              {!hospitals[0]?.bed_availability_verified && (
+                <div className="text-xs font-semibold text-amber-950 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl">
+                  Reference capacity, not live. Live hospital HMIS is not integrated.
+                </div>
+              )}
               <div className="space-y-3">
                 {hospitals.slice(0, 4).map((h) => (
                   <div key={h.id || h.name} className="p-3.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] space-y-2">
                     <div>
                       <div className="text-xs font-bold text-[#202124]">{h.name}</div>
                       <div className="text-[11px] text-[#737373]">
-                        {h.bed_availability_notice || 'Reference bed count'} • Contact: {h.contact || '108'}
+                        Contact: {h.contact || '108'}
                       </div>
                     </div>
                     <div className="grid grid-cols-3 gap-2 pt-1 text-center font-mono">
@@ -301,44 +262,23 @@ export default function CitizenPortalView({
               </div>
             </div>
 
-            {/* Citizen Road Hazard Report */}
+            {/* De-duplicated Hazard Report Link (Issue 21) */}
             <div className="raksha-card p-5 space-y-3">
               <div className="flex items-center gap-2 text-[#E87532]">
-                <AlertTriangle className="w-5 h-5" />
-                <h3 className="text-sm font-bold text-[#202124]">Quick Hazard Report</h3>
+                <FileWarning className="w-5 h-5" />
+                <h3 className="text-sm font-bold text-[#202124]">Report a Flooded or Blocked Road</h3>
               </div>
-              {reportSent ? (
-                <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold flex items-center justify-center gap-2">
-                  <CheckCircle2 className="w-5 h-5" />
-                  <span>Submitted for command verification!</span>
-                </div>
-              ) : (
-                <form onSubmit={handleCitizenSubmit} className="space-y-3 text-xs">
-                  <input
-                    type="text"
-                    required
-                    placeholder="Road / Landmark Name *"
-                    value={reportRoadName}
-                    onChange={(e) => setReportRoadName(e.target.value)}
-                    className="w-full bg-[#FFF9F5] border border-[#F0E5DD] rounded-xl px-3.5 py-2.5 text-[#202124] outline-none focus:border-[#F28C45]"
-                  />
-                  <textarea
-                    rows={2}
-                    placeholder="Water depth / obstruction notes..."
-                    value={citizenReportText}
-                    onChange={(e) => setCitizenReportText(e.target.value)}
-                    className="w-full bg-[#FFF9F5] border border-[#F0E5DD] rounded-xl px-3.5 py-2.5 text-[#202124] outline-none focus:border-[#F28C45]"
-                  />
-                  <button
-                    type="submit"
-                    disabled={isReporting}
-                    className="w-full py-2.5 rounded-xl raksha-btn-primary font-bold flex items-center justify-center gap-2"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>{isReporting ? 'Submitting...' : 'Submit Hazard Report'}</span>
-                  </button>
-                </form>
-              )}
+              <p className="text-xs text-[#737373]">
+                Submit photos, voice notes, water depth, and GPS coordinates via the unified report center.
+              </p>
+              <button
+                type="button"
+                onClick={onOpenReportsView}
+                className="w-full py-2.5 rounded-xl raksha-btn-primary text-xs font-bold flex items-center justify-center gap-2"
+              >
+                <span>Open Hazard Report Form</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
             </div>
           </div>
         </div>

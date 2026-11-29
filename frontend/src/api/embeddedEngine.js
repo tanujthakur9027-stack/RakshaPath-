@@ -62,13 +62,13 @@ export const NETWORK_NODES = {
     "lon": 78.042,
     "category": "Relief Shelter"
   },
-  "UP_AGRA_ARMY_HELI": {
-    "name": "Agra Air Force Station Tactical Helipad",
+  "UP_AGRA_SADAR": {
+    "name": "Agra Sadar Bazaar Crossing",
     "state": "Uttar Pradesh",
     "district": "Agra",
-    "lat": 27.155,
-    "lon": 77.962,
-    "category": "Helipad"
+    "lat": 27.161,
+    "lon": 78.012,
+    "category": "Junction"
   },
   "UP_YAMUNA_AGRA_CHOKE": {
     "name": "Strachey Bridge Yamuna Crossing Chokepoint",
@@ -649,15 +649,15 @@ export const NETWORK_EDGES = [
   ],
   [
     "UP_AGRA_HOSP",
-    "UP_AGRA_ARMY_HELI",
-    "Mall Road Tactical Highway",
-    6.8
+    "UP_AGRA_SADAR",
+    "Mahatma Gandhi Road (MG Road)",
+    2.6
   ],
   [
-    "UP_AGRA_ARMY_HELI",
+    "UP_AGRA_SADAR",
     "UP_TAJ_RELIEF",
-    "VIP Circular Bypass",
-    8.2
+    "Fatehabad Road - Taj Nagari",
+    3.8
   ],
   [
     "UP_EKANA_LKO",
@@ -1513,44 +1513,56 @@ export function computeUnifiedRoute(sourceNode, targetNode, vehicleType, waterDe
   }
 
   const safeCorridor = {
-    total_distance_km: Math.round(safeTotalDist * 10) / 10,
-    estimated_transit_time_min: Math.round(safeTotalTime * 10) / 10,
+    total_distance_km: Math.round(safeSegments.reduce((s, x) => s + x.distance_km, 0) * 10) / 10,
+    estimated_transit_time_min: Math.round(safeSegments.reduce((s, x) => s + x.transit_time_min, 0) * 10) / 10,
     average_risk_multiplier: Math.round(safeMaxHazard * 100) / 100,
     max_risk_multiplier: Math.round(safeMaxHazard * 100) / 100,
     safety_grade: safeGrade,
-    is_fully_passable: true,
+    is_fully_passable: baseEval.is_passable || safeSegments.length > 0,
+    status_reason: 'Estimated corridor from regional fallback graph',
     coordinates: safeCoords,
     nodes: safePathNodes,
     segments: safeSegments
   };
 
-  const shortestNaive = {
-    total_distance_km: Math.round(naiveTotalDist * 10) / 10,
-    estimated_transit_time_min: Math.round(naiveTotalTime * 10) / 10,
-    average_risk_multiplier: Math.round(naiveMaxHazard * 100) / 100,
-    max_risk_multiplier: Math.round(naiveMaxHazard * 100) / 100,
-    is_fully_passable: naivePassable,
-    safety_grade: naivePassable ? 'GRADE B - CAUTION' : 'GRADE D - CRITICAL DANGER',
-    coordinates: naiveCoords,
-    nodes: naivePathNodes
-  };
+  const isSamePath =
+    safePathNodes.length === naivePathNodes.length &&
+    safePathNodes.every((n, idx) => n === naivePathNodes[idx]);
+
+  const shortestNaive = isSamePath
+    ? null
+    : {
+        total_distance_km: Math.round(naiveTotalDist * 10) / 10,
+        estimated_transit_time_min: Math.round(naiveTotalTime * 10) / 10,
+        average_risk_multiplier: Math.round(naiveMaxHazard * 100) / 100,
+        max_risk_multiplier: Math.round(naiveMaxHazard * 100) / 100,
+        is_fully_passable: naivePassable,
+        safety_grade: naivePassable ? 'GRADE B - CAUTION' : 'GRADE D - CRITICAL DANGER',
+        status_reason: naivePassable ? 'Direct shortest path (caution)' : 'Passes high-hazard road segments',
+        coordinates: naiveCoords,
+        nodes: naivePathNodes
+      };
 
   // Comparative metrics
-  const distDiff = Math.round((safeCorridor.total_distance_km - shortestNaive.total_distance_km) * 10) / 10;
-  const riskReductionPct = Math.min(96, Math.max(15, Math.round(((shortestNaive.average_risk_multiplier - safeCorridor.average_risk_multiplier) / Math.max(0.01, shortestNaive.average_risk_multiplier)) * 100)));
+  const distDiff = shortestNaive ? Math.round((safeCorridor.total_distance_km - shortestNaive.total_distance_km) * 10) / 10 : 0;
+  const riskReductionPct = shortestNaive
+    ? Math.min(96, Math.max(15, Math.round(((shortestNaive.average_risk_multiplier - safeCorridor.average_risk_multiplier) / Math.max(0.01, shortestNaive.average_risk_multiplier)) * 100)))
+    : 0;
 
   return {
     success: true,
-    source: sourceNode,
+    source: 'embedded_edge_fallback',
+    has_distinct_backup: !isSamePath,
+    source_node: sourceNode,
     target: targetNode,
     vehicle_type: vehicleType,
     safe_corridor: safeCorridor,
     shortest_naive: shortestNaive,
     comparison: {
       distance_diff_km: distDiff,
-      risk_reduction_pct: isNaN(riskReductionPct) ? 75 : riskReductionPct,
-      hazards_avoided_count: safeSegments.length > 2 ? 3 : 1,
-      time_saved_min: Math.max(0, Math.round((shortestNaive.estimated_transit_time_min - safeCorridor.estimated_transit_time_min) * 10) / 10)
+      risk_reduction_pct: isNaN(riskReductionPct) ? 0 : riskReductionPct,
+      hazards_avoided_count: shortestNaive && safeSegments.length > 2 ? 1 : 0,
+      time_saved_min: shortestNaive ? Math.max(0, Math.round((shortestNaive.estimated_transit_time_min - safeCorridor.estimated_transit_time_min) * 10) / 10) : 0
     }
   };
 }

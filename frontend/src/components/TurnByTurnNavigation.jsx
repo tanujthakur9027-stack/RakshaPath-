@@ -26,53 +26,42 @@ export default function TurnByTurnNavigation({
   const vehicle = recommendation.assigned_vehicle;
   const hospital = recommendation.assigned_hospital;
 
-  const maxWaterCm = Math.round((route?.max_water_depth_m || 0.035) * 100);
+  const maxWaterCm = Math.round((route?.max_water_depth_m || 0) * 100);
   const safeWadingCm = vehicle?.safe_wading_depth_cm || 30;
+  const rawSegments = Array.isArray(route?.segments) ? route.segments : [];
 
-  // Synthesize understandable, intuitive turn steps based on the computed route
-  const steps = [
-    {
-      step: 1,
-      type: 'depart',
-      Icon: Truck,
-      title: 'Depart Rendezvous Point / Emergency Station',
-      detail: `Dispatch unit ${vehicle?.callsign || 'Emergency Unit'} via high-elevation arterial corridor.`,
-      water_cm: 0,
-      safety: 'Route Cleared',
-      badge_color: 'bg-emerald-950/80 text-emerald-400 border-emerald-800/80',
-    },
-    {
-      step: 2,
-      type: 'corridor',
-      Icon: Compass,
-      title: 'Transiting Elevated Bridge / Ridge Bypass',
-      detail: 'Utilizing elevated deck infrastructure safely elevated above flood crests and ground hazards.',
-      water_cm: Math.min(2, maxWaterCm),
-      safety: 'Clear Transit',
-      badge_color: 'bg-emerald-950/80 text-emerald-400 border-emerald-800/80',
-    },
-    {
-      step: 3,
-      type: 'hazard_avoidance',
-      Icon: ShieldCheck,
-      title: 'Hazard Bypassed: Lowland Floodway Diverted',
-      detail: 'Avoided low-lying riverbank underpass submerged under 45+ cm water, preventing engine stalling.',
-      water_cm: 45,
-      safety: 'Hazard Diverted',
-      is_avoided: true,
-      badge_color: 'bg-cyan-950/80 text-cyan-300 border-cyan-800/80',
-    },
-    {
-      step: 4,
-      type: 'approach',
-      Icon: Building2,
-      title: `Arrival at ${hospital?.name || 'Assigned Hospital'} Emergency Bay`,
-      detail: `Pre-verified bed allocation ready: Trauma (${hospital?.beds_trauma_avail || 8} avail), ICU (${hospital?.beds_icu_avail || 4} avail).`,
-      water_cm: 0,
-      safety: 'Bed Pre-Reserved',
-      badge_color: 'bg-emerald-950/80 text-emerald-400 border-emerald-800/80',
-    },
-  ];
+  const steps = rawSegments.length > 0
+    ? rawSegments.map((seg, idx) => {
+        const waterCm = Math.round((seg.water_depth_m || 0) * 100);
+        const passable = seg.is_passable !== false;
+        return {
+          step: idx + 1,
+          type: idx === 0 ? 'depart' : idx === rawSegments.length - 1 ? 'approach' : 'corridor',
+          Icon: idx === 0 ? Truck : idx === rawSegments.length - 1 ? Building2 : passable ? Compass : AlertTriangle,
+          title: seg.road_name || seg.name || `Corridor Segment ${idx + 1}`,
+          detail: `${seg.distance_km ?? '—'} km • ${seg.transit_time_min ?? '—'} min${seg.is_bridge ? ' • Elevated Bridge' : ''}`,
+          water_cm: waterCm,
+          safety: passable ? 'Passable' : 'Blocked / Caution',
+          badge_color: passable
+            ? 'bg-emerald-950/80 text-emerald-400 border-emerald-800/80'
+            : 'bg-red-950/80 text-red-400 border-red-800/80',
+        };
+      })
+    : [
+        {
+          step: 1,
+          type: 'corridor',
+          Icon: Compass,
+          title: `Proceed to ${hospital?.name || 'Assigned Destination'}`,
+          detail: `${route?.total_distance_km ?? '—'} km • ~${route?.total_duration_minutes ?? '—'} min (Segment breakdown unavailable)`,
+          water_cm: maxWaterCm,
+          safety: route?.is_feasible === false ? 'Route Blocked' : 'Active Corridor',
+          badge_color:
+            route?.is_feasible === false
+              ? 'bg-red-950/80 text-red-400 border-red-800/80'
+              : 'bg-emerald-950/80 text-emerald-400 border-emerald-800/80',
+        },
+      ];
 
   return (
     <div className="rounded-2xl bg-slate-950/80 border border-slate-800 overflow-hidden shadow-lg">

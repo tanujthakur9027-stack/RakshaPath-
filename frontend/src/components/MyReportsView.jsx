@@ -8,20 +8,22 @@ import {
   Send,
   CheckCircle2,
   Clock,
-  XCircle,
   AlertTriangle,
   CloudOff,
   RefreshCw,
 } from 'lucide-react';
 import { api } from '../api/client';
 import { getDevicePosition } from '../api/geolocation';
+import { t } from '../api/i18n';
 
 /**
  * Citizen & Field Report Center (#/reports)
- * Clean ride-app styled interface preserving photo upload, voice note, GPS lock,
- * offline queue synchronization, and backend verification status badges.
+ * Fixes Issue 18 (plain object payload so reports actually save & show as pending verification + form reset),
+ * Issue 19 (requires explicit GPS / pin or explicit approximate location choice),
+ * Issue 32 (honest offline queue per-item statuses, auto-sync on online, manual Sync now).
  */
 export default function MyReportsView({
+  lang = 'en',
   currentCityId = 'lucknow',
   selectedState = 'Uttar Pradesh',
   selectedDistrict = 'Lucknow',
@@ -35,6 +37,7 @@ export default function MyReportsView({
   const [severity, setSeverity] = useState(3);
   const [notes, setNotes] = useState('');
   const [coords, setCoords] = useState(null);
+  const [locationSource, setLocationSource] = useState('unset'); // 'unset' | 'gps' | 'approximate'
   const [gpsMsg, setGpsMsg] = useState('');
   const [photoFile, setPhotoFile] = useState(null);
   const [voiceBlob, setVoiceBlob] = useState(null);
@@ -42,7 +45,9 @@ export default function MyReportsView({
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const [reports, setReports] = useState([]);
-  const [offlineCount, setOfflineCount] = useState(() => api.getOfflineFieldReports().length);
+  const [offlineQueue, setOfflineQueue] = useState(() => api.getOfflineFieldReports());
+  const [syncingQueue, setSyncingQueue] = useState(false);
+  const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const recorderRef = useRef(null);
 
   const loadReports = async () => {
@@ -52,23 +57,54 @@ export default function MyReportsView({
     } catch {
       setReports([]);
     }
+    setOfflineQueue(api.getOfflineFieldReports());
   };
 
   useEffect(() => {
     loadReports();
   }, [currentCityId]);
 
+  useEffect(() => {
+    const onOnline = async () => {
+      setIsOnline(true);
+      if (api.getOfflineFieldReports().length > 0) {
+        setSyncingQueue(true);
+        const res = await api.syncOfflineFieldReports();
+        setOfflineQueue(api.getOfflineFieldReports());
+        setSyncingQueue(false);
+        if (res.synced > 0) {
+          setFeedback({ ok: true, text: `Reconnected: auto-synced ${res.synced} queued report(s).` });
+          await Promise.all([loadReports(), onRefreshIncidents()]);
+        }
+      }
+    };
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
   const handleLockGps = async () => {
     setGpsMsg('Acquiring GPS fix...');
     try {
       const { pos, mode } = await getDevicePosition();
       setCoords({ lat: pos.coords.latitude, lon: pos.coords.longitude });
+      setLocationSource('gps');
       setGpsMsg(
-        `GPS locked (${mode === 'network_fallback' ? 'Network' : 'High Accuracy'}): ${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`
+        `GPS locked (${mode === 'network_fallback' ? 'Wi-Fi/Network' : 'High Accuracy'}): ${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`
       );
     } catch (err) {
-      setGpsMsg(err.message || 'Location unavailable — using selected city area.');
+      setGpsMsg(err.message || 'GPS unavailable. Tap "Use Approximate Area" or retry outdoors.');
     }
+  };
+
+  const handleUseApproximate = () => {
+    setCoords({ lat: mapCenter[1], lon: mapCenter[0] });
+    setLocationSource('approximate');
+    setGpsMsg(`Approximate area center (${mapCenter[1].toFixed(4)}, ${mapCenter[0].toFixed(4)})`);
   };
 
   const toggleVoice = async () => {
@@ -84,7 +120,7 @@ export default function MyReportsView({
       rec.ondataavailable = (e) => chunks.push(e.data);
       rec.onstop = () => {
         setVoiceBlob(new Blob(chunks, { type: 'audio/webm' }));
-        stream.getTracks().forEach((t) => t.stop());
+        stream.getTracks().forEach((tTrack) => tTrack.stop());
       };
       recorderRef.current = rec;
       rec.start();
@@ -96,37 +132,53 @@ export default function MyReportsView({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (locationSource === 'unset' || !coords) {
+      setFeedback({ ok: false, text: 'Please attach your GPS location or confirm approximate area location before submitting.' });
+      return;
+    }
     setSubmitting(true);
     setFeedback(null);
-    const lat = coords?.lat ?? mapCenter[1];
-    const lon = coords?.lon ?? mapCenter[0];
     try {
-      const fd = new FormData();
-      fd.append('region_id', currentCityId);
-      fd.append('hazard_type', hazardType);
-      fd.append('water_depth_cm', String(waterDepthCm));
-      fd.append('vehicle_accessibility', severity >= 4 ? 'impassable' : 'passable_with_caution');
-      fd.append('severity', String(severity));
-      fd.append('lat', String(lat));
-      fd.append('lon', String(lon));
-      fd.append('notes', notes || `${hazardType.replace('_', ' ')} reported in ${selectedDistrict}, ${selectedState}`);
-      if (photoFile) fd.append('photo', photoFile);
-      if (voiceBlob) fd.append('voice_note', voiceBlob, 'report-voice.webm');
+      const payloadObj = {
+        region_id: currentCityId,
+        report_type: 'citizen_observation',
+        hazard_type: hazardType,
+        water_depth_cm: waterDepthCm,
+        vehicle_accessibility: severity >= 4 ? 'impassable' : 'passable_with_caution',
+        severity,
+        lat: coords.lat,
+        lon: coords.lon,
+        location_source: locationSource,
+        description: notes.trim() || `${hazardType.replace('_', ' ')} reported in ${selectedDistrict}, ${selectedState}`,
+        reported_at: new Date().toISOString(),
+      };
 
-      const res = await api.submitFieldReport(fd);
-      if (res.offline_queued) {
-        setOfflineCount(api.getOfflineFieldReports().length);
-        setFeedback({ ok: true, text: 'Saved offline — will automatically sync once connected.' });
+      const res = await api.submitFieldReport(payloadObj, photoFile, voiceBlob);
+      setOfflineQueue(api.getOfflineFieldReports());
+
+      if (res.queued_offline) {
+        setFeedback({ ok: true, text: 'Saved to offline queue — will sync automatically when online.' });
       } else {
+        const createdRep = res.report || {
+          id: `REP-${Date.now()}`,
+          ...payloadObj,
+          notes: payloadObj.description,
+          verification_status: 'pending',
+          created_at: payloadObj.reported_at,
+        };
+        setReports((prev) => [createdRep, ...prev.filter((x) => x.id !== createdRep.id)]);
         setFeedback({
           ok: true,
-          text: `Report submitted (${res.report?.id || 'saved'}). Status: ${res.report?.verification_status || 'pending verification'}.`,
+          text: `Report submitted (${createdRep.id}). Status: pending verification.`,
         });
       }
+      // Reset form on success to prevent duplicate submissions
       setNotes('');
       setPhotoFile(null);
       setVoiceBlob(null);
-      await Promise.all([loadReports(), onRefreshIncidents()]);
+      setWaterDepthCm(40);
+      setSeverity(3);
+      await onRefreshIncidents();
     } catch (err) {
       setFeedback({ ok: false, text: err.message || 'Could not submit report.' });
     } finally {
@@ -135,9 +187,14 @@ export default function MyReportsView({
   };
 
   const handleSyncOffline = async () => {
+    setSyncingQueue(true);
     const res = await api.syncOfflineFieldReports();
-    setOfflineCount(res.remaining);
-    setFeedback({ ok: true, text: `Synced ${res.synced} queued offline report(s).` });
+    setOfflineQueue(api.getOfflineFieldReports());
+    setSyncingQueue(false);
+    setFeedback({
+      ok: res.remaining === 0,
+      text: `Synced ${res.synced} report(s). Remaining in queue: ${res.remaining}.`,
+    });
     await Promise.all([loadReports(), onRefreshIncidents()]);
   };
 
@@ -146,26 +203,26 @@ export default function MyReportsView({
       <div className="raksha-peach-banner px-4 sm:px-6 py-6 border-b border-[#F0E5DD]">
         <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="font-display text-2xl font-extrabold text-[#202124]">My Road &amp; Hazard Reports</h1>
+            <h1 className="font-display text-2xl font-extrabold text-[#202124]">{t(lang, 'reports_title')}</h1>
             <p className="text-sm text-[#737373] mt-0.5">
               Report flooded roads, blockages or debris in {selectedDistrict}. Verified reports update safe routes.
             </p>
           </div>
-          {offlineCount > 0 && (
+          {offlineQueue.length > 0 && (
             <button
               type="button"
+              disabled={syncingQueue}
               onClick={handleSyncOffline}
               className="px-3.5 py-2 rounded-xl bg-white border border-[#F6B17A] text-[#E87532] text-xs font-bold flex items-center gap-1.5 shadow-sm"
             >
-              <CloudOff className="w-4 h-4" />
-              <span>Sync {offlineCount} Offline</span>
+              {!isOnline ? <CloudOff className="w-4 h-4" /> : <RefreshCw className={`w-4 h-4 ${syncingQueue ? 'animate-spin' : ''}`} />}
+              <span>{syncingQueue ? 'Syncing...' : `Sync now (${offlineQueue.length})`}</span>
             </button>
           )}
         </div>
       </div>
 
       <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Submit Hazard Form */}
         <form onSubmit={handleSubmit} className="lg:col-span-6 raksha-card p-5 space-y-4">
           <h2 className="font-display text-base font-extrabold text-[#202124]">Submit a New Hazard Report</h2>
 
@@ -205,7 +262,7 @@ export default function MyReportsView({
                 min="0"
                 max="300"
                 value={waterDepthCm}
-                onChange={(e) => setWaterDepthCm(Number(e.target.value))}
+                onChange={(e) => setWaterDepthCm(Math.max(0, Math.min(300, Number(e.target.value))))}
                 className="w-full px-3.5 py-2.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-sm text-[#202124] outline-none focus:border-[#F28C45]"
               />
             </div>
@@ -226,26 +283,40 @@ export default function MyReportsView({
             </div>
           </div>
 
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-bold text-[#202124]">Location Coordinates</label>
-              <button
-                type="button"
-                onClick={handleLockGps}
-                className="text-xs font-bold text-[#E87532] flex items-center gap-1 hover:underline"
-              >
-                <Crosshair className="w-3.5 h-3.5" />
-                <span>Attach My GPS</span>
-              </button>
+          {/* Issue 19: Explicit GPS or Approximate location selection */}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-bold text-[#202124]">Report Location</label>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleLockGps}
+                  className="text-xs font-bold text-[#E87532] flex items-center gap-1 hover:underline"
+                >
+                  <Crosshair className="w-3.5 h-3.5" />
+                  <span>Attach My GPS</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleUseApproximate}
+                  className="text-[11px] font-semibold text-[#737373] hover:text-[#202124] underline"
+                >
+                  Use Approximate Area
+                </button>
+              </div>
             </div>
-            <div className="px-3.5 py-2.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-xs text-[#737373] flex items-center gap-2">
-              <MapPin className="w-4 h-4 text-[#F28C45] shrink-0" />
-              <span className="truncate">
-                {gpsMsg ||
-                  (coords
-                    ? `${coords.lat.toFixed(5)}, ${coords.lon.toFixed(5)}`
-                    : `Area center (${mapCenter[1].toFixed(4)}, ${mapCenter[0].toFixed(4)})`)}
+            <div className="px-3.5 py-2.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-xs text-[#737373] flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2 min-w-0">
+                <MapPin className="w-4 h-4 text-[#F28C45] shrink-0" />
+                <span className="truncate">
+                  {gpsMsg || 'No location selected yet — tap Attach My GPS or Use Approximate Area.'}
+                </span>
               </span>
+              {locationSource !== 'unset' && (
+                <span className="px-2 py-0.5 rounded-full bg-[#FCE9DD] text-[#E87532] text-[10px] font-bold uppercase shrink-0">
+                  {locationSource}
+                </span>
+              )}
             </div>
           </div>
 
@@ -292,11 +363,11 @@ export default function MyReportsView({
             className="w-full py-3.5 rounded-2xl raksha-btn-primary font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-60"
           >
             <Send className="w-4 h-4" />
-            <span>{submitting ? 'Submitting Report...' : 'Submit Hazard Report'}</span>
+            <span>{submitting ? 'Submitting Report...' : t(lang, 'submit_report')}</span>
           </button>
         </form>
 
-        {/* Submitted Reports & Recent Incidents */}
+        {/* Submitted Reports & Offline Queue */}
         <div className="lg:col-span-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-base font-extrabold text-[#202124]">
@@ -312,14 +383,33 @@ export default function MyReportsView({
             </button>
           </div>
 
-          {reports.length === 0 && incidents.length === 0 ? (
+          {offlineQueue.length > 0 && (
+            <div className="space-y-2">
+              {offlineQueue.map((q) => (
+                <div key={q.client_report_id} className="raksha-card p-3.5 border-yellow-300 bg-yellow-50/50 space-y-1">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-[#202124] capitalize">{(q.hazard_type || 'hazard').replace('_', ' ')}</span>
+                    <span className="px-2 py-0.5 rounded-full bg-yellow-100 text-yellow-900 text-[10px] font-bold uppercase">
+                      {q.sync_status || 'queued'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#737373]">{q.description}</p>
+                  {q.sync_error && (
+                    <div className="text-[11px] text-red-700 font-semibold">Retry note: {q.sync_error}</div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {reports.length === 0 && incidents.length === 0 && offlineQueue.length === 0 ? (
             <div className="raksha-card p-6 text-center text-xs text-[#737373]">
               No road hazard reports recorded for {selectedDistrict} yet.
             </div>
           ) : (
             <div className="space-y-3">
               {reports.map((r) => (
-                <div key={r.id} className="raksha-card p-4 space-y-1.5">
+                <div key={r.id || r.client_report_id} className="raksha-card p-4 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-bold text-[#202124] capitalize">
                       {(r.hazard_type || 'hazard').replace('_', ' ')}
@@ -333,10 +423,12 @@ export default function MyReportsView({
                           : 'bg-yellow-50 text-yellow-800 border-yellow-200'
                       }`}
                     >
-                      {r.verification_status || 'pending'}
+                      {r.verification_status === 'pending' || !r.verification_status
+                        ? 'pending verification'
+                        : r.verification_status}
                     </span>
                   </div>
-                  <p className="text-xs text-[#737373]">{r.notes || 'Observation uploaded'}</p>
+                  <p className="text-xs text-[#737373]">{r.description || r.notes || 'Observation uploaded'}</p>
                   <div className="flex items-center gap-3 text-[11px] text-[#737373] pt-1">
                     <span className="flex items-center gap-1">
                       <Clock className="w-3 h-3" />

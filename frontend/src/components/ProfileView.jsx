@@ -13,6 +13,7 @@ import {
   Sliders,
 } from 'lucide-react';
 import { CITY_PRESETS } from '../api/embeddedEngine';
+import { formatDisplayName } from '../api/reportUtils';
 
 const CONTACTS_STORAGE_KEY = 'rakshapath_emergency_contacts';
 
@@ -67,7 +68,7 @@ export default function ProfileView({
             </div>
             <div>
               <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#202124]">
-                {currentUser?.display_name || currentRole}
+                {formatDisplayName(currentUser?.display_name || currentRole, currentUser?.role || 'citizen')}
               </h1>
               <div className="flex items-center gap-2 mt-1 flex-wrap">
                 <span className="px-2.5 py-0.5 rounded-full bg-white border border-[#F0E5DD] text-xs font-bold text-[#E87532]">
@@ -76,6 +77,10 @@ export default function ProfileView({
                 {currentUser?.user_id && (
                   <span className="text-xs text-[#737373]">ID: {currentUser.user_id}</span>
                 )}
+                {currentUser?.unit_id && (
+                  <span className="text-xs font-mono font-semibold text-[#E87532]">Unit: {currentUser.unit_id}</span>
+                )}
+                <span className="text-xs text-[#737373]">Region: {currentCityId}</span>
               </div>
             </div>
           </div>

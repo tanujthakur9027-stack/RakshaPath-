@@ -67,6 +67,7 @@ def generate_synthetic_prayagraj_network() -> nx.MultiDiGraph:
     G = nx.MultiDiGraph()
     G.graph["crs"] = "EPSG:4326"
     G.graph["name"] = "Prayagraj Drivable Emergency Network"
+    G.graph["graph_source"] = "city_road_network"
 
     # Define key landmark nodes
     # (id, name, lat, lon, elevation_m, zone_type)
@@ -246,18 +247,200 @@ def generate_synthetic_prayagraj_network() -> nx.MultiDiGraph:
             "maxweight": max_wt,
             "maxheight": max_ht,
             "width": width,
-            "geometry": [[u_lon, u_lat], [v_lon, v_lat]],
+            "geometry": [
+                [u_lon, u_lat],
+                [round((u_lon + v_lon) / 2.0 + 0.0004, 6), round((u_lat + v_lat) / 2.0 + 0.0003, 6)],
+                [v_lon, v_lat],
+            ],
         }
 
         # Add both forward and reverse
         G.add_edge(u, v, key=0, **edge_attrs)
         rev_attrs = dict(edge_attrs)
         rev_attrs["edge_id"] = f"E_{edge_idx}_rev"
-        rev_attrs["geometry"] = [[v_lon, v_lat], [u_lon, u_lat]]
+        rev_attrs["geometry"] = list(reversed(edge_attrs["geometry"]))
         G.add_edge(v, u, key=0, **rev_attrs)
         edge_idx += 1
 
     return G
+
+
+def _build_city_graph(
+    graph_name: str,
+    nodes_data: List[Tuple[str, str, float, float, float, str]],
+    edges_def: List[Tuple[str, str, str, str, float, float, float, bool, Optional[float], Optional[List[List[float]]]]],
+    rivers: List[List[Tuple[float, float]]],
+    base_river_level: float,
+) -> nx.MultiDiGraph:
+    G = nx.MultiDiGraph()
+    G.graph["crs"] = "EPSG:4326"
+    G.graph["name"] = graph_name
+    G.graph["graph_source"] = "city_road_network"
+
+    for n_id, name, lat, lon, elev, zone in nodes_data:
+        G.add_node(n_id, name=name, y=lat, x=lon, elevation_m=elev, zone_type=zone)
+
+    speed_map = {
+        "trunk": 65.0,
+        "motorway": 75.0,
+        "primary": 48.0,
+        "secondary": 38.0,
+        "tertiary": 28.0,
+        "residential": 22.0,
+    }
+
+    for idx, (u, v, name, hw, max_wt, max_ht, width, is_br, deck_elev, mid_pts) in enumerate(edges_def):
+        u_lat, u_lon, u_elev = G.nodes[u]["y"], G.nodes[u]["x"], G.nodes[u]["elevation_m"]
+        v_lat, v_lon, v_elev = G.nodes[v]["y"], G.nodes[v]["x"], G.nodes[v]["elevation_m"]
+
+        geom = [[u_lon, u_lat]] + (mid_pts or [[round((u_lon + v_lon) / 2.0, 6), round((u_lat + v_lat) / 2.0, 6)]]) + [[v_lon, v_lat]]
+        length_m = 0.0
+        for p1, p2 in zip(geom[:-1], geom[1:]):
+            length_m += haversine_distance_m(p1[1], p1[0], p2[1], p2[0])
+        length_m = round(length_m, 1)
+
+        mean_elev = round((u_elev + v_elev) / 2.0, 2)
+        slope_pct = round(abs(u_elev - v_elev) / max(10.0, length_m) * 100.0, 2)
+        dist_to_river_m = round(compute_dist_to_rivers_m((u_lat + v_lat) / 2.0, (u_lon + v_lon) / 2.0, rivers), 1)
+        hand_m = round(max(0.1, mean_elev - base_river_level), 2)
+        wetness_idx = round(math.log(100.0 / (max(0.1, slope_pct) + 0.05)), 2)
+        speed_kph = speed_map.get(hw, 30.0)
+        travel_time_sec = round(length_m / (speed_kph * 1000.0 / 3600.0), 1)
+
+        attrs = {
+            "edge_id": f"E_{idx}",
+            "name": name,
+            "highway": hw,
+            "length": length_m,
+            "speed_kph": speed_kph,
+            "travel_time_sec": travel_time_sec,
+            "elevation_m": mean_elev,
+            "slope": slope_pct,
+            "dist_to_river_m": dist_to_river_m,
+            "hand_m": hand_m,
+            "wetness_index": wetness_idx,
+            "is_bridge": is_br,
+            "bridge_deck_elevation_m": deck_elev if is_br else None,
+            "maxweight": max_wt,
+            "maxheight": max_ht,
+            "width": width,
+            "geometry": geom,
+        }
+        G.add_edge(u, v, key=0, **attrs)
+        rev = dict(attrs)
+        rev["edge_id"] = f"E_{idx}_rev"
+        rev["geometry"] = list(reversed(geom))
+        G.add_edge(v, u, key=0, **rev)
+    return G
+
+
+def generate_lucknow_network() -> nx.MultiDiGraph:
+    """Dedicated multi-corridor road network for Lucknow (Gomti River basin)."""
+    nodes = [
+        ("LKO_HAZRAT", "Hazratganj Crossing (Vidhan Sabha Marg)", 26.8467, 80.9462, 124.5, "ridge"),
+        ("LKO_CHARBAGH", "Charbagh Junction Station", 26.8318, 80.9225, 123.0, "transit"),
+        ("LKO_KGMU", "KGMU Trauma Center (Chowk)", 26.8680, 80.9160, 122.0, "medical"),
+        ("LKO_GOMTI_BRG", "Gomti Barrage Road", 26.8520, 80.9750, 113.5, "lowland_critical"),
+        ("LKO_LOHIA_PATH", "Lohia Path Elevated Flyover", 26.8540, 80.9855, 125.0, "bridge_deck"),
+        ("LKO_POLYTECHNIC", "Polytechnic Chauraha (Faizabad Rd)", 26.8720, 80.9960, 123.5, "urban"),
+        ("LKO_GOMTINAGAR", "Gomti Nagar Extension (Janeshwar)", 26.8380, 81.0030, 117.5, "lowland"),
+        ("LKO_EKANA", "Ekana Disaster Relief & Evacuation Hub", 26.8080, 81.0150, 121.0, "urban"),
+        ("LKO_SHAHEED_E", "Shaheed Path Elevated East", 26.7980, 80.9920, 126.5, "bridge_deck"),
+        ("LKO_SHAHEED_W", "Shaheed Path Ring Junction (Kanpur Rd)", 26.7830, 80.9020, 126.0, "bridge_deck"),
+        ("LKO_SGPGI", "SGPGI Apex Medical & Research Center", 26.7550, 80.9400, 124.0, "medical"),
+        ("LKO_TELIBAGH", "Telibagh Raebareli Road", 26.7880, 80.9440, 120.5, "urban"),
+    ]
+    edges = [
+        ("LKO_HAZRAT", "LKO_CHARBAGH", "Vidhan Sabha Marg", "primary", 35.0, 4.5, 14.0, False, None, [[80.9350, 26.8390]]),
+        ("LKO_HAZRAT", "LKO_KGMU", "Mahatma Gandhi - Shahmina Road", "primary", 30.0, 4.5, 12.0, False, None, [[80.9310, 26.8580]]),
+        ("LKO_HAZRAT", "LKO_GOMTI_BRG", "Gomti Barrage Link Road", "secondary", 20.0, 4.0, 10.0, False, None, [[80.9610, 26.8495]]),
+        ("LKO_HAZRAT", "LKO_LOHIA_PATH", "Vikramaditya - Lohia Path", "trunk", 45.0, 5.0, 16.0, True, 125.0, [[80.9660, 26.8510]]),
+        ("LKO_GOMTI_BRG", "LKO_LOHIA_PATH", "Gomti Riverfront Underpass", "residential", 15.0, 3.6, 8.0, False, None, [[80.9800, 26.8530]]),
+        ("LKO_LOHIA_PATH", "LKO_POLYTECHNIC", "Ayodhya Road Elevated Link", "primary", 35.0, 4.8, 14.0, False, None, [[80.9910, 26.8630]]),
+        ("LKO_LOHIA_PATH", "LKO_GOMTINAGAR", "Gomti Nagar Flyover Road", "primary", 35.0, 4.5, 14.0, False, None, [[80.9950, 26.8460]]),
+        ("LKO_GOMTINAGAR", "LKO_EKANA", "Amar Shaheed Path North", "trunk", 45.0, 5.0, 16.0, False, None, [[81.0095, 26.8230]]),
+        ("LKO_EKANA", "LKO_SHAHEED_E", "Shaheed Path Elevated Corridor", "trunk", 45.0, 5.0, 18.0, True, 126.5, [[81.0040, 26.8030]]),
+        ("LKO_SHAHEED_E", "LKO_TELIBAGH", "Shaheed Path - Raebareli Spur", "trunk", 45.0, 5.0, 16.0, True, 126.0, [[80.9680, 26.7930]]),
+        ("LKO_TELIBAGH", "LKO_SGPGI", "Raebareli Road (NH-30)", "primary", 40.0, 4.8, 14.0, False, None, [[80.9420, 26.7715]]),
+        ("LKO_CHARBAGH", "LKO_TELIBAGH", "Cantonment - Telibagh Road", "primary", 30.0, 4.5, 12.0, False, None, [[80.9330, 26.8100]]),
+        ("LKO_CHARBAGH", "LKO_SHAHEED_W", "Kanpur Road (NH-27)", "trunk", 45.0, 5.0, 16.0, False, None, [[80.9120, 26.8070]]),
+        ("LKO_SHAHEED_W", "LKO_SGPGI", "Shaheed Path South Bypass", "trunk", 45.0, 5.0, 16.0, True, 126.0, [[80.9210, 26.7690]]),
+    ]
+    gomti = [[(26.8850, 80.9100), (26.8650, 80.9450), (26.8520, 80.9750), (26.8320, 81.0100)]]
+    return _build_city_graph("Lucknow Drivable Emergency Network", nodes, edges, gomti, base_river_level=112.0)
+
+
+def generate_agra_network() -> nx.MultiDiGraph:
+    """Dedicated multi-corridor road network for Agra (Yamuna River basin)."""
+    nodes = [
+        ("AGR_SN_MED", "SN Medical College & Emergency Hospital", 27.1820, 78.0050, 169.0, "medical"),
+        ("AGR_BHAGWAN", "Bhagwan Talkies Crossing (MG Road)", 27.2040, 78.0010, 171.0, "ridge"),
+        ("AGR_SIKANDRA", "Sikandra NH-19 Junction", 27.2180, 77.9520, 172.0, "urban"),
+        ("AGR_WATERWORKS", "Waterworks Crossing (Yamuna Bridge)", 27.2030, 78.0270, 162.0, "lowland"),
+        ("AGR_STRACHEY", "Strachey Bridge Yamuna Span", 27.1950, 78.0320, 168.5, "bridge_deck"),
+        ("AGR_YAMUNA_KINARA", "Yamuna Kinara Lowland Road", 27.1810, 78.0290, 154.5, "lowland_critical"),
+        ("AGR_BIJLI_GHAR", "Bijli Ghar Bus Stand", 27.1795, 78.0155, 166.0, "urban"),
+        ("AGR_SADAR", "Sadar Bazaar / Mall Road Crossing", 27.1610, 78.0120, 168.0, "urban"),
+        ("AGR_FATEHABAD", "Fatehabad Road - Taj Nagari", 27.1630, 78.0460, 167.0, "urban"),
+        ("AGR_TAJ_RELIEF", "Taj Heritage Disaster Relief Center", 27.1750, 78.0420, 165.0, "urban"),
+        ("AGR_SHAMSHABAD", "Shamshabad Road Ring Link", 27.1450, 78.0350, 169.5, "ridge"),
+    ]
+    edges = [
+        ("AGR_SIKANDRA", "AGR_BHAGWAN", "NH-19 Agra Mathura Highway", "trunk", 45.0, 5.0, 16.0, False, None, [[77.9760, 27.2110]]),
+        ("AGR_BHAGWAN", "AGR_SN_MED", "Mahatma Gandhi Road (MG Road)", "primary", 35.0, 4.5, 14.0, False, None, [[78.0030, 27.1930]]),
+        ("AGR_BHAGWAN", "AGR_WATERWORKS", "NH-19 Inner Ring Approach", "trunk", 45.0, 5.0, 16.0, False, None, [[78.0140, 27.2035]]),
+        ("AGR_WATERWORKS", "AGR_STRACHEY", "Strachey Bridge Approach", "primary", 35.0, 4.8, 14.0, True, 168.5, [[78.0295, 27.1990]]),
+        ("AGR_STRACHEY", "AGR_TAJ_RELIEF", "Yamuna Eastern Link Road", "primary", 35.0, 4.5, 12.0, False, None, [[78.0370, 27.1850]]),
+        ("AGR_WATERWORKS", "AGR_YAMUNA_KINARA", "Yamuna Kinara Riverfront Road", "residential", 15.0, 3.6, 8.0, False, None, [[78.0285, 27.1920]]),
+        ("AGR_YAMUNA_KINARA", "AGR_BIJLI_GHAR", "Agra Fort Station Road", "secondary", 22.0, 4.0, 10.0, False, None, [[78.0220, 27.1800]]),
+        ("AGR_SN_MED", "AGR_BIJLI_GHAR", "Chhipitola - Raja Mandi Road", "primary", 30.0, 4.5, 12.0, False, None, [[78.0100, 27.1808]]),
+        ("AGR_SN_MED", "AGR_SADAR", "MG Road South Extension", "primary", 35.0, 4.5, 14.0, False, None, [[78.0085, 27.1715]]),
+        ("AGR_SADAR", "AGR_SHAMSHABAD", "Agra Cantonment - Shamshabad Link", "primary", 35.0, 4.5, 12.0, False, None, [[78.0235, 27.1530]]),
+        ("AGR_SHAMSHABAD", "AGR_FATEHABAD", "Agra Inner Ring Road East", "trunk", 45.0, 5.0, 16.0, True, 169.5, [[78.0405, 27.1540]]),
+        ("AGR_FATEHABAD", "AGR_TAJ_RELIEF", "Fatehabad Road Corridor", "primary", 35.0, 4.8, 14.0, False, None, [[78.0440, 27.1690]]),
+        ("AGR_BIJLI_GHAR", "AGR_FATEHABAD", "Taj East Gate Road", "secondary", 25.0, 4.2, 10.0, False, None, [[78.0310, 27.1710]]),
+    ]
+    yamuna = [[(27.2200, 78.0180), (27.1950, 78.0320), (27.1810, 78.0290), (27.1650, 78.0480)]]
+    return _build_city_graph("Agra Drivable Emergency Network", nodes, edges, yamuna, base_river_level=153.0)
+
+
+def generate_varanasi_network() -> nx.MultiDiGraph:
+    """Dedicated multi-corridor road network for Varanasi (Ganga & Varuna River basin)."""
+    nodes = [
+        ("VNS_BHU", "BHU Sir Sunderlal Apex Trauma Center", 25.2750, 82.9980, 80.5, "medical"),
+        ("VNS_LANKA", "Lanka Crossing (BHU Gate)", 25.2795, 82.9990, 79.0, "urban"),
+        ("VNS_ASSI", "Assi Ghat Riverfront Road", 25.2890, 83.0065, 65.5, "lowland_critical"),
+        ("VNS_DASHASHWAMEDH", "Dashashwamedh / Godowlia Ghat Road", 25.3075, 83.0100, 66.0, "lowland_critical"),
+        ("VNS_GHATS_SAR", "Kashi Ghats NDRF Water Rescue Base", 25.3100, 83.0120, 68.0, "lowland"),
+        ("VNS_GODOWLIA", "Godowlia - Maidagin Arterial", 25.3110, 83.0040, 76.5, "urban"),
+        ("VNS_CANTT", "Varanasi Cantt Junction & District Hub", 25.3270, 82.9860, 82.5, "ridge"),
+        ("VNS_SAMPURNANAND", "Sampurnanand Multi-Purpose Relief Shelter", 25.3280, 82.9850, 82.0, "ridge"),
+        ("VNS_SIGRA", "Sigra - Rathyatra Elevated Corridor", 25.3115, 82.9910, 81.0, "ridge"),
+        ("VNS_MAHAMOORGANJ", "Mahmoorganj - Manduadih Link", 25.3010, 82.9780, 81.5, "urban"),
+        ("VNS_RAJGHAT_BRG", "Malviya (Rajghat) Ganga Bridge", 25.3250, 83.0350, 84.0, "bridge_deck"),
+        ("VNS_SARNATH", "Sarnath Elevated Ring Arterial", 25.3680, 83.0250, 85.0, "ridge"),
+    ]
+    edges = [
+        ("VNS_BHU", "VNS_LANKA", "BHU Trauma - Lanka Road", "primary", 35.0, 4.5, 14.0, False, None, [[82.9985, 25.2772]]),
+        ("VNS_LANKA", "VNS_ASSI", "Lanka - Assi Ghat Link", "secondary", 22.0, 4.0, 10.0, False, None, [[83.0030, 25.2840]]),
+        ("VNS_ASSI", "VNS_DASHASHWAMEDH", "Ganga Ghat Lowland Corridor", "residential", 15.0, 3.6, 8.0, False, None, [[83.0085, 25.2980]]),
+        ("VNS_DASHASHWAMEDH", "VNS_GHATS_SAR", "Kashi Vishwanath Ghat Access", "secondary", 18.0, 3.8, 9.0, False, None, [[83.0110, 25.3088]]),
+        ("VNS_DASHASHWAMEDH", "VNS_GODOWLIA", "Godowlia Chowk Link", "primary", 25.0, 4.2, 11.0, False, None, [[83.0070, 25.3092]]),
+        ("VNS_GODOWLIA", "VNS_CANTT", "Maidagin - Cantt Station Road", "primary", 32.0, 4.5, 13.0, False, None, [[82.9950, 25.3190]]),
+        ("VNS_LANKA", "VNS_SIGRA", "Durgakund - Rathyatra Elevated Road", "primary", 38.0, 4.8, 14.0, False, None, [[82.9950, 25.2955]]),
+        ("VNS_SIGRA", "VNS_CANTT", "Sigra - Cantt Flyover", "trunk", 45.0, 5.0, 16.0, True, 82.0, [[82.9885, 25.3190]]),
+        ("VNS_CANTT", "VNS_SAMPURNANAND", "Cantt - Sampurnanand Relief Link", "primary", 35.0, 4.8, 14.0, False, None, [[82.9855, 25.3275]]),
+        ("VNS_LANKA", "VNS_MAHAMOORGANJ", "DLW - Manduadih Bypass", "trunk", 42.0, 5.0, 15.0, False, None, [[82.9885, 25.2900]]),
+        ("VNS_MAHAMOORGANJ", "VNS_SIGRA", "Mahmoorganj - Sigra Arterial", "primary", 35.0, 4.8, 14.0, False, None, [[82.9845, 25.3060]]),
+        ("VNS_MAHAMOORGANJ", "VNS_CANTT", "Manduadih - Cantt Elevated Link", "trunk", 45.0, 5.0, 16.0, True, 82.5, [[82.9810, 25.3140]]),
+        ("VNS_GHATS_SAR", "VNS_RAJGHAT_BRG", "Rajghat Bridge West Approach", "primary", 35.0, 4.8, 14.0, True, 84.0, [[83.0235, 25.3175]]),
+        ("VNS_CANTT", "VNS_RAJGHAT_BRG", "GT Road - Rajghat Corridor", "trunk", 45.0, 5.0, 16.0, False, None, [[83.0105, 25.3260]]),
+        ("VNS_RAJGHAT_BRG", "VNS_SARNATH", "Sarnath Ring Road North", "trunk", 45.0, 5.0, 16.0, False, None, [[83.0300, 25.3465]]),
+        ("VNS_CANTT", "VNS_SARNATH", "Pandeypur - Sarnath Highway", "primary", 40.0, 4.8, 14.0, False, None, [[83.0055, 25.3475]]),
+    ]
+    ganga = [[(25.2720, 83.0080), (25.2890, 83.0090), (25.3075, 83.0130), (25.3250, 83.0350)]]
+    return _build_city_graph("Varanasi Drivable Emergency Network", nodes, edges, ganga, base_river_level=64.0)
+
 
 def build_or_load_graph(region_id: str = "prayagraj", force_refresh: bool = False) -> nx.MultiDiGraph:
     """
@@ -289,11 +472,18 @@ def build_or_load_graph(region_id: str = "prayagraj", force_refresh: bool = Fals
     logger.info(f"Building road network graph for region '{region_id}'...")
     if region_id == "prayagraj":
         G = generate_synthetic_prayagraj_network()
+    elif region_id == "lucknow":
+        G = generate_lucknow_network()
+    elif region_id == "agra":
+        G = generate_agra_network()
+    elif region_id == "varanasi":
+        G = generate_varanasi_network()
     else:
         # Fallback or generic synthesis for other regional presets
         reg = region_manager.get_region(region_id)
         center = reg.get("center", {"lat": 25.4358, "lon": 81.8463})
         G = generate_synthetic_prayagraj_network()
+        G.graph["graph_source"] = "center_shifted_estimate"
         # Shift coordinate center for region
         lat_shift = center["lat"] - 25.4358
         lon_shift = center["lon"] - 81.8463

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Activity,
   Zap,
@@ -14,19 +14,34 @@ import {
   TrendingDown,
   Waves,
   FileText,
-  CheckCircle2
+  CheckCircle2,
+  AlertTriangle,
 } from 'lucide-react';
+import { api } from '../api/client';
 
 export default function EngineeringLabView({ onSwitchToOfficer }) {
   const [activeTab, setActiveTab] = useState('simpy'); // 'simpy' | 'wading' | 'bom' | 'iot'
+  const [simData, setSimData] = useState(null);
+  const [loadingSim, setLoadingSim] = useState(true);
 
-  const simpyIncidents = [
-    { id: 'INC-01', time: '14.2 min', loc: 'Shaheed Path Underpass Lowland', zone: 'Severe Inundation', spec: 'Trauma ICU', status: 'Safely Routed' },
-    { id: 'INC-02', time: '18.6 min', loc: 'Gomti Barrage Link', zone: '65cm Flood Breach', spec: 'General ER', status: 'Detoured Elevated' },
-    { id: 'INC-03', time: '21.0 min', loc: 'Yamuna Ring Road Sector 14', zone: 'Submerged Underpass', spec: 'Pediatric ICU', status: 'Safely Routed' },
-    { id: 'INC-04', time: '24.5 min', loc: 'Daraganj Sangam Access', zone: 'Confluence Backflow', spec: 'Trauma ICU', status: 'Bed Pre-Reserved' },
-    { id: 'INC-05', time: '28.1 min', loc: 'Civil Lines Arterial feeder', zone: 'Debris & Tree Scour', spec: 'Cardiac Care', status: 'Safely Routed' }
-  ];
+  useEffect(() => {
+    let active = true;
+    api.getSimulationResults().then((res) => {
+      if (active) {
+        setSimData(res);
+        setLoadingSim(false);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const metrics = simData?.metrics || null;
+  const baseline = metrics?.baseline || null;
+  const raksha = metrics?.raksh_path || null;
+  const improvement = metrics?.improvement || null;
+  const simpyIncidents = simData?.sample_incidents_preview || [];
 
   const bomList = [
     { item: 'ESP32-S3 Dual-Core Xtensa Microcontroller + Custom PCB', role: 'Edge data logging, Kalman wave filter, LoRaWAN stack', qty: 1, inr: '₹ 650', usd: '$ 7.80', vendor: 'Mouser / Robu.in' },
@@ -52,7 +67,7 @@ export default function EngineeringLabView({ onSwitchToOfficer }) {
               RakshaPath Simulation, Calculations &amp; BOM Benchmarks
             </h1>
             <p className="text-xs sm:text-sm text-[#737373] mt-1 max-w-2xl">
-              Deterministic validation of Risk-Weighted A*, SimPy 200-call Monte Carlo discrete-event simulations, and sub-₹3,700 IoT hardware.
+              Deterministic validation of Risk-Weighted A*, SimPy discrete-event simulations (verified via backend <code className="font-mono">/simulation/results</code>), and sub-₹3,700 IoT hardware.
             </p>
           </div>
 
@@ -76,7 +91,7 @@ export default function EngineeringLabView({ onSwitchToOfficer }) {
             }`}
           >
             <Activity className="w-4 h-4" />
-            <span>SimPy 200-Call Benchmark</span>
+            <span>SimPy Verified Benchmark</span>
           </button>
 
           <button
@@ -119,121 +134,161 @@ export default function EngineeringLabView({ onSwitchToOfficer }) {
         {/* Tab 1: SimPy Discrete-Event Simulation */}
         {activeTab === 'simpy' && (
           <div className="space-y-6">
-            {/* KPI Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="p-5 rounded-2xl bg-white border border-cyan-900/50 space-y-3">
-                <div className="flex items-center justify-between text-xs text-[#737373]">
-                  <span className="font-bold text-[#202124] flex items-center gap-1.5">
-                    <Clock className="w-4 h-4 text-[#E87532]" />
-                    P90 Tail Response Time
-                  </span>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FCE9DD] text-[#E87532] border border-[#F6B17A]">
-                    -25.9% Faster
-                  </span>
-                </div>
-                <div className="flex items-baseline justify-between">
-                  <div>
-                    <span className="text-3xl font-black font-mono text-[#202124]">28.3</span>
-                    <span className="text-xs text-[#737373] font-mono ml-1">min</span>
-                    <span className="block text-[11px] text-[#E87532] font-semibold">RakshaPath Dynamic Corridor</span>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-xl font-bold font-mono text-[#737373] line-through">38.2</span>
-                    <span className="text-xs text-[#737373] font-mono ml-1">min</span>
-                    <span className="block text-[11px] text-[#737373]">Google Maps Naive</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="p-5 rounded-2xl bg-white border border-emerald-900/50 space-y-3">
-                <div className="flex items-center justify-between text-xs text-[#737373]">
-                  <span className="font-bold text-[#202124] flex items-center gap-1.5">
-                    <Building2 className="w-4 h-4 text-emerald-700" />
-                    Hospital Diversions
-                  </span>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                    100% Eliminated
-                  </span>
-                </div>
-                <div className="flex items-baseline justify-between">
-                  <div>
-                    <span className="text-3xl font-black font-mono text-emerald-700">0</span>
-                    <span className="text-xs text-[#737373] font-mono ml-1">mismatches</span>
-                    <span className="block text-[11px] text-emerald-700 font-semibold">Verified ICU Bed Reserved</span>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-xl font-bold font-mono text-red-600">28.5%</span>
-                    <span className="block text-[11px] text-[#737373]">Diverted at Door</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="p-5 rounded-2xl bg-white border border-[#F0E5DD] space-y-3">
-                <div className="flex items-center justify-between text-xs text-[#737373]">
-                  <span className="font-bold text-[#202124] flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4 text-blue-400" />
-                    Ambulance Water Submersion
-                  </span>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-950 text-blue-300 border border-blue-700">
-                    Zero Stalls
-                  </span>
-                </div>
-                <div className="flex items-baseline justify-between">
-                  <div>
-                    <span className="text-3xl font-black font-mono text-blue-400">0.0%</span>
-                    <span className="block text-[11px] text-blue-300 font-semibold">100% Passable High Corridors</span>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-xl font-bold font-mono text-red-600">41.0%</span>
-                    <span className="block text-[11px] text-[#737373]">Stalled in &gt;30cm water</span>
-                  </div>
-                </div>
-              </div>
+            <div className="p-3.5 rounded-2xl bg-[#FCE9DD]/70 border border-[#F6B17A] text-xs text-[#202124] flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-[#9A3412]">
+                SIMULATED BENCHMARK DATA — Source: backend/data/simulation_results.json ({simData?.scenario_id || 'heavy_monsoon'}, {simData?.total_incidents ?? '—'} incidents)
+              </span>
+              {simData?.timestamp && (
+                <span className="font-mono text-[11px] text-[#737373]">Run: {simData.timestamp}</span>
+              )}
             </div>
 
-            {/* SimPy Call Stream Sample Table */}
-            <div className="bg-white border border-[#F0E5DD] rounded-2xl overflow-hidden shadow-xl space-y-2">
-              <div className="p-4 bg-[#FFF9F5] border-b border-[#F0E5DD] flex items-center justify-between text-xs">
-                <span className="font-bold text-[#202124] uppercase tracking-wider">
-                  Poisson Incident Stream Sample Log (24-Hour Surge Run)
-                </span>
-                <span className="text-[#E87532] font-mono font-bold">200 Incidents Processed</span>
+            {loadingSim ? (
+              <div className="p-6 rounded-2xl bg-white border border-[#F0E5DD] text-xs text-[#737373]">
+                Loading verified SimPy benchmark results from backend...
               </div>
+            ) : !metrics ? (
+              <div className="p-6 rounded-2xl bg-yellow-50 border border-yellow-300 text-xs text-yellow-950 flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-yellow-700" />
+                <span>Backend offline — verified SimPy benchmark results unavailable. Start the FastAPI server to inspect live benchmark metrics.</span>
+              </div>
+            ) : (
+              <>
+                {/* KPI Cards */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="p-5 rounded-2xl bg-white border border-[#F0E5DD] space-y-3">
+                    <div className="flex items-center justify-between text-xs text-[#737373]">
+                      <span className="font-bold text-[#202124] flex items-center gap-1.5">
+                        <Clock className="w-4 h-4 text-[#E87532]" />
+                        P90 Tail Response Time
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FCE9DD] text-[#E87532] border border-[#F6B17A]">
+                        {improvement.p90_response_time_reduction_pct > 0
+                          ? `-${improvement.p90_response_time_reduction_pct}% Faster`
+                          : `${improvement.p90_response_time_reduction_pct}%`}
+                      </span>
+                    </div>
+                    <div className="flex items-baseline justify-between">
+                      <div>
+                        <span className="text-3xl font-black font-mono text-[#202124]">{raksha.p90_response_time_minutes}</span>
+                        <span className="text-xs text-[#737373] font-mono ml-1">min</span>
+                        <span className="block text-[11px] text-[#E87532] font-semibold">RakshaPath (Mean: {raksha.mean_response_time_minutes}m)</span>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-xl font-bold font-mono text-[#737373] line-through">{baseline.p90_response_time_minutes}</span>
+                        <span className="text-xs text-[#737373] font-mono ml-1">min</span>
+                        <span className="block text-[11px] text-[#737373]">Baseline (Mean: {baseline.mean_response_time_minutes}m)</span>
+                      </div>
+                    </div>
+                  </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-[#FFF9F5] text-[#737373] font-mono text-[11px] uppercase border-b border-[#F0E5DD]">
-                    <tr>
-                      <th className="p-3">Incident ID</th>
-                      <th className="p-3">Arrival T+</th>
-                      <th className="p-3">Location</th>
-                      <th className="p-3">Zone Severity</th>
-                      <th className="p-3">Specialty</th>
-                      <th className="p-3">RakshaPath Result</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/60 font-mono text-[11px]">
-                    {simpyIncidents.map((s) => (
-                      <tr key={s.id} className="hover:bg-[#FFF9F5]/40">
-                        <td className="p-3 font-bold text-[#E87532]">{s.id}</td>
-                        <td className="p-3 text-[#4A4A4A]">{s.time}</td>
-                        <td className="p-3 text-[#202124] font-sans">{s.loc}</td>
-                        <td className="p-3">
-                          <span className="px-2 py-0.5 rounded text-[10px] bg-red-50 text-red-700 border border-red-200">
-                            {s.zone}
-                          </span>
-                        </td>
-                        <td className="p-3 text-emerald-700">{s.spec}</td>
-                        <td className="p-3 text-[#202124] font-sans font-bold flex items-center gap-1.5">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
-                          <span>{s.status}</span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+                  <div className="p-5 rounded-2xl bg-white border border-[#F0E5DD] space-y-3">
+                    <div className="flex items-center justify-between text-xs text-[#737373]">
+                      <span className="font-bold text-[#202124] flex items-center gap-1.5">
+                        <Building2 className="w-4 h-4 text-emerald-700" />
+                        Hospital Diversions
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        {improvement.diversions_prevented} Prevented
+                      </span>
+                    </div>
+                    <div className="flex items-baseline justify-between">
+                      <div>
+                        <span className="text-3xl font-black font-mono text-emerald-700">{raksha.hospital_capacity_mismatches}</span>
+                        <span className="text-xs text-[#737373] font-mono ml-1">mismatches</span>
+                        <span className="block text-[11px] text-emerald-700 font-semibold">Capacity-Aware Assignment ({raksha.capacity_mismatch_pct}%)</span>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-xl font-bold font-mono text-red-600">{baseline.capacity_mismatch_pct}%</span>
+                        <span className="block text-[11px] text-[#737373]">{baseline.hospital_capacity_mismatches} Baseline Mismatches</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="p-5 rounded-2xl bg-white border border-[#F0E5DD] space-y-3">
+                    <div className="flex items-center justify-between text-xs text-[#737373]">
+                      <span className="font-bold text-[#202124] flex items-center gap-1.5">
+                        <ShieldCheck className="w-4 h-4 text-[#E87532]" />
+                        Blocked / Completed Incidents
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FFF9F5] text-[#202124] border border-[#F0E5DD]">
+                        {raksha.completed_incidents}/{simData.total_incidents} Completed
+                      </span>
+                    </div>
+                    <div className="flex items-baseline justify-between">
+                      <div>
+                        <span className="text-3xl font-black font-mono text-[#202124]">{raksha.blocked_routes_pct}%</span>
+                        <span className="block text-[11px] text-emerald-700 font-semibold">RakshaPath Blocked ({raksha.blocked_routes_count})</span>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-xl font-bold font-mono text-[#737373]">{baseline.blocked_routes_pct}%</span>
+                        <span className="block text-[11px] text-[#737373]">Baseline Blocked ({baseline.blocked_routes_count})</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Performance Formulas */}
+                <div className="bg-white border border-[#F0E5DD] rounded-2xl p-5 space-y-2 text-xs">
+                  <h3 className="font-bold text-[#202124]">Performance &amp; Routing Formulas</h3>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 font-mono text-[11px] text-[#4A4A4A]">
+                    <div className="p-3 rounded-xl bg-[#FFF9F5] border border-[#F0E5DD]">
+                      <div className="font-bold text-[#E87532] mb-1">P90 Reduction %</div>
+                      <div>((Baseline_P90 - RakshaPath_P90) / Baseline_P90) × 100</div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-[#FFF9F5] border border-[#F0E5DD]">
+                      <div className="font-bold text-[#E87532] mb-1">Risk-Weighted Edge Cost</div>
+                      <div>Duration_sec + (-ln(pass_prob) × severity_lambda)</div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-[#FFF9F5] border border-[#F0E5DD]">
+                      <div className="font-bold text-[#E87532] mb-1">Sigmoid Wading Passability</div>
+                      <div>1 / (1 + exp(k × (depth_m - safe_wading_depth_m)))</div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* SimPy Call Stream Sample Table */}
+                <div className="bg-white border border-[#F0E5DD] rounded-2xl overflow-hidden shadow-xl space-y-2">
+                  <div className="p-4 bg-[#FFF9F5] border-b border-[#F0E5DD] flex items-center justify-between text-xs">
+                    <span className="font-bold text-[#202124] uppercase tracking-wider">
+                      Simulated Incident Stream Sample ({simData.scenario_id})
+                    </span>
+                    <span className="text-[#E87532] font-mono font-bold">{simData.total_incidents} Simulated Incidents</span>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-[#FFF9F5] text-[#737373] font-mono text-[11px] uppercase border-b border-[#F0E5DD]">
+                        <tr>
+                          <th className="p-3">Incident ID</th>
+                          <th className="p-3">Arrival T+</th>
+                          <th className="p-3">Location</th>
+                          <th className="p-3">Zone Type</th>
+                          <th className="p-3">Specialty</th>
+                          <th className="p-3">Severity</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#F0E5DD] font-mono text-[11px]">
+                        {simpyIncidents.map((s) => (
+                          <tr key={s.id} className="hover:bg-[#FFF9F5]/40">
+                            <td className="p-3 font-bold text-[#E87532]">{s.id}</td>
+                            <td className="p-3 text-[#4A4A4A]">{s.arrival_time_min} min</td>
+                            <td className="p-3 text-[#202124] font-sans">{s.location_name}</td>
+                            <td className="p-3">
+                              <span className="px-2 py-0.5 rounded text-[10px] bg-amber-50 text-amber-800 border border-amber-200 uppercase">
+                                {s.zone_type}
+                              </span>
+                            </td>
+                            <td className="p-3 text-emerald-700 uppercase">{s.required_specialty}</td>
+                            <td className="p-3 text-[#202124] font-bold">S{s.severity}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         )}
 

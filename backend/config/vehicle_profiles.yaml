@@ -59,3 +59,31 @@ profiles:
     can_deploy_boat: true
     boat_launch_min_depth_m: 0.40
     fleet_count_default: 2
+
+  car:
+    class_id: "car"
+    display_name: "Civilian Passenger Car"
+    safe_wading_depth_m: 0.15     # 15 cm
+    critical_wading_depth_m: 0.22 # 22 cm air-intake stall limit
+    soft_transition_k: 20.0
+    avg_speed_kph: 40.0
+    flood_speed_penalty_factor: 0.60
+    max_weight_tonnes: 2.0
+    max_height_m: 1.8
+    min_road_width_m: 2.2
+    capabilities: ["civilian_transport"]
+    fleet_count_default: 0
+
+  walking:
+    class_id: "walking"
+    display_name: "Pedestrian (On Foot)"
+    safe_wading_depth_m: 0.12     # 12 cm
+    critical_wading_depth_m: 0.20 # 20 cm safe wading limit
+    soft_transition_k: 22.0
+    avg_speed_kph: 4.8
+    flood_speed_penalty_factor: 0.55
+    max_weight_tonnes: 0.2
+    max_height_m: 2.0
+    min_road_width_m: 0.8
+    capabilities: ["pedestrian_evacuation"]
+    fleet_count_default: 0

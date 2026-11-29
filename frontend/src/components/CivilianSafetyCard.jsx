@@ -31,6 +31,8 @@ export default function CivilianSafetyCard({
 
   const route = activeRouteType === 'primary' ? recommendation.primary_route : recommendation.backup_route;
   const hospital = recommendation.assigned_hospital;
+  const realSegments = route?.segments || [];
+  const flaggedSegments = realSegments.filter((s) => s.water_depth_m > 0.15 || s.is_passable === false);
 
   const disasterTips = {
     flood: [
@@ -57,13 +59,6 @@ export default function CivilianSafetyCard({
 
   const tips = disasterTips[disasterType] || disasterTips.flood;
 
-  const hazardAvoidedText = {
-    flood: 'Bypassed submerged lowland links to keep travel within safe ground clearance.',
-    earthquake: 'Diverted away from older overpass spans with structural advisory.',
-    cyclone: 'Bypassed tree-canopied corridor prone to windfall obstructions.',
-    landslide: 'Rerouted around steep hillside road prone to rockfall.',
-  };
-
   return (
     <div className="raksha-card space-y-4 p-5 text-[#202124]">
       <div className="flex items-start justify-between border-b border-[#F0E5DD] pb-4">
@@ -71,14 +66,14 @@ export default function CivilianSafetyCard({
           <div className="flex items-center space-x-2">
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
             <span className="text-[11px] font-bold tracking-wider uppercase text-emerald-700">
-              Safe Route Advisory
+              Route Guidance
             </span>
           </div>
           <h3 className="font-display font-extrabold text-base text-[#202124] mt-1">
             {activeRouteType === 'primary' ? 'Recommended Primary Corridor' : 'Alternate Diversion Route'}
           </h3>
           <p className="text-xs text-[#737373] mt-0.5">
-            Evaluated for safer transit under {disasterType.replace('_', ' ')} conditions.
+            Evaluated for {disasterType.replace('_', ' ')} conditions.
           </p>
         </div>
 
@@ -90,44 +85,46 @@ export default function CivilianSafetyCard({
         </div>
       </div>
 
-      <div className="space-y-2.5">
-        <h4 className="text-xs font-bold uppercase tracking-wider text-[#737373] flex items-center gap-1.5">
-          <Info className="w-3.5 h-3.5 text-[#F28C45]" />
-          Why This Route Is Recommended
-        </h4>
+      {/* Real-data explanations only (Issue 20: no template text!) */}
+      {(route?.status_reason || flaggedSegments.length > 0 || hospital?.name) && (
+        <div className="space-y-2.5">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-[#737373] flex items-center gap-1.5">
+            <Info className="w-3.5 h-3.5 text-[#F28C45]" />
+            Route Details
+          </h4>
 
-        <div className="space-y-2 text-xs">
-          <div className="flex items-start space-x-2.5 p-2.5 rounded-xl bg-[#FFF9F5] border border-[#F0E5DD]">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-            <div>
-              <span className="font-bold text-[#202124]">Risk-Checked Path: </span>
-              <span className="text-[#737373]">
-                Favors elevated roads and bridges ahead of low-lying chokepoints.
-              </span>
-            </div>
-          </div>
+          <div className="space-y-2 text-xs">
+            {route?.status_reason && (
+              <div className="flex items-start space-x-2.5 p-2.5 rounded-xl bg-[#FFF9F5] border border-[#F0E5DD]">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span className="text-[#202124]">{route.status_reason}</span>
+              </div>
+            )}
 
-          <div className="flex items-start space-x-2.5 p-2.5 rounded-xl bg-orange-50/70 border border-orange-200">
-            <AlertTriangle className="w-4 h-4 text-[#E87532] shrink-0 mt-0.5" />
-            <div>
-              <span className="font-bold text-[#E87532]">Hazard Avoided: </span>
-              <span className="text-[#737373]">
-                {hazardAvoidedText[disasterType] || hazardAvoidedText.flood}
-              </span>
-            </div>
-          </div>
+            {flaggedSegments.slice(0, 2).map((seg, i) => (
+              <div key={i} className="flex items-start space-x-2.5 p-2.5 rounded-xl bg-orange-50/70 border border-orange-200">
+                <AlertTriangle className="w-4 h-4 text-[#E87532] shrink-0 mt-0.5" />
+                <span className="text-[#202124]">
+                  <b>{seg.road_name || seg.name}:</b>{' '}
+                  {seg.water_depth_m ? `predicted ${Math.round(seg.water_depth_m * 100)} cm water` : 'flagged segment'}
+                </span>
+              </div>
+            ))}
 
-          <div className="flex items-start space-x-2.5 p-2.5 rounded-xl bg-[#FFF9F5] border border-[#F0E5DD]">
-            <Building2 className="w-4 h-4 text-[#F28C45] shrink-0 mt-0.5" />
-            <div>
-              <span className="font-bold text-[#202124]">Nearest Medical Hub: </span>
-              <span className="text-[#737373]">
-                {hospital?.name || 'District Emergency Hospital'} (Reference capacity: Trauma {hospital?.beds_trauma_avail ?? 'N/A'}, ICU {hospital?.beds_icu_avail ?? 'N/A'}).
-              </span>
-            </div>
+            {hospital?.name && (
+              <div className="flex items-start space-x-2.5 p-2.5 rounded-xl bg-[#FFF9F5] border border-[#F0E5DD]">
+                <Building2 className="w-4 h-4 text-[#F28C45] shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-bold text-[#202124]">Nearest Reference Hospital: </span>
+                  <span className="text-[#737373]">
+                    {hospital.name} (Reference capacity, not live: Trauma {hospital.beds_trauma_avail ?? 'N/A'}, ICU {hospital.beds_icu_avail ?? 'N/A'}).
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
         </div>
-      </div>
+      )}
 
       <div className="p-3.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] space-y-2">
         <h4 className="text-[11px] font-bold text-[#202124] uppercase tracking-wider flex items-center gap-1.5">

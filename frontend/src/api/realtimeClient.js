@@ -65,7 +65,10 @@ class RakshaRealtimeClient {
     };
 
     this.ws.onerror = () => {
-      // Handled by onclose
+      this.lastError = 'WebSocket connection error';
+      if (!this.manualClose) {
+        this._setStatus(this.reconnectAttempts > 1 ? 'fallback_offline' : 'reconnecting');
+      }
     };
 
     this.ws.onclose = () => {

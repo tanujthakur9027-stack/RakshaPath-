@@ -13,14 +13,14 @@ import {
   LogOut,
   Layers,
   Crosshair,
+  Globe,
 } from 'lucide-react';
+import { SUPPORTED_LANGUAGES, t } from '../api/i18n';
+import { formatDisplayName } from '../api/reportUtils';
 
-/**
- * Unified Clean Navigation System (IMAGE 1 Palette)
- * - Desktop: Clean warm white top navbar with citizen primary items, role-permitted Operations dropdown, notification alerts, SOS & profile/logout.
- * - Mobile: Compact top brand + SOS bar, and touch-friendly bottom navigation with More drawer.
- */
 export default function Header({
+  lang = 'en',
+  onSelectLang = () => {},
   activeView = 'home',
   onSelectView = () => {},
   currentUser = null,
@@ -37,21 +37,23 @@ export default function Header({
   const [opsOpen, setOpsOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
 
+  const formattedUserName = formatDisplayName(currentUser?.display_name || currentRole, currentUser?.role || 'citizen');
+  const roleLabel = (currentUser?.role || 'citizen').replace('_', ' ').toUpperCase();
+
   const primaryTabs = [
-    { id: 'home', label: 'Home', icon: Home },
-    { id: 'route', label: 'Find Safe Route', shortLabel: 'Route', icon: Route },
-    { id: 'reports', label: 'My Reports', shortLabel: 'Reports', icon: FileWarning },
-    { id: 'alerts', label: 'Alerts', shortLabel: 'Alerts', icon: Bell, badge: incidentsCount > 0 ? incidentsCount : null },
-    { id: 'profile', label: 'Profile', shortLabel: 'Profile', icon: User },
+    { id: 'home', label: t(lang, 'nav_home'), icon: Home },
+    { id: 'route', label: t(lang, 'nav_route'), shortLabel: t(lang, 'nav_route'), icon: Route },
+    { id: 'reports', label: t(lang, 'nav_reports'), shortLabel: t(lang, 'nav_reports'), icon: FileWarning },
+    { id: 'alerts', label: t(lang, 'nav_alerts'), shortLabel: t(lang, 'nav_alerts'), icon: Bell, badge: incidentsCount > 0 ? incidentsCount : null },
+    { id: 'profile', label: t(lang, 'nav_profile'), shortLabel: t(lang, 'nav_profile'), icon: User },
   ];
 
-  const isOpsViewActive = allowedOpsTabs.some((t) => t.id === activeView);
+  const isOpsViewActive = allowedOpsTabs.some((tItem) => tItem.id === activeView);
 
   return (
     <>
-      {/* Top Desktop & Mobile Header */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#F0E5DD] px-4 sm:px-6 py-2.5 select-none">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
           {/* Brand */}
           <button
             type="button"
@@ -70,7 +72,7 @@ export default function Header({
                   className={`hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                     wsStatus === 'connected'
                       ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                      : 'bg-[#FFF9F5] text-[#737373] border-[#F0E5DD]'
+                      : 'bg-yellow-50 text-yellow-800 border-yellow-200'
                   }`}
                 >
                   <span
@@ -78,7 +80,7 @@ export default function Header({
                       wsStatus === 'connected' ? 'bg-emerald-500' : 'bg-amber-500'
                     }`}
                   />
-                  {wsStatus === 'connected' ? 'Live' : 'Ready'}
+                  {wsStatus === 'connected' ? 'Live' : 'Reconnecting'}
                 </span>
                 {allowedOpsTabs.length > 0 && (
                   <span className="hidden lg:inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[#FCE9DD] text-[#E87532]">
@@ -107,7 +109,7 @@ export default function Header({
                     setOpsOpen(false);
                     onSelectView(tab.id);
                   }}
-                  className={`relative px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+                  className={`relative px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
                     isActive
                       ? 'bg-gradient-to-r from-[#F28C45] to-[#E87532] text-white shadow-sm'
                       : 'text-[#737373] hover:text-[#202124] hover:bg-white'
@@ -128,13 +130,12 @@ export default function Header({
               );
             })}
 
-            {/* Role-Gated Operations Dropdown */}
             {allowedOpsTabs.length > 0 && (
               <div className="relative">
                 <button
                   type="button"
                   onClick={() => setOpsOpen(!opsOpen)}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
                     isOpsViewActive
                       ? 'bg-[#202124] text-white shadow-sm'
                       : 'text-[#202124] hover:bg-white'
@@ -171,34 +172,52 @@ export default function Header({
             )}
           </nav>
 
-          {/* Right Quick Actions */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Right Quick Actions (Indian Language Switcher, GPS, Full Name + Role Tooltip, Single SOS, Logout) */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <label htmlFor="lang-select" className="sr-only">Language</label>
+            <div className="inline-flex items-center gap-1 bg-[#FFF9F5] border border-[#F0E5DD] rounded-xl px-2 py-1.5 text-xs">
+              <Globe className="w-3.5 h-3.5 text-[#F28C45] shrink-0" />
+              <select
+                id="lang-select"
+                value={lang}
+                onChange={(e) => onSelectLang(e.target.value)}
+                className="bg-transparent text-xs font-bold text-[#202124] outline-none cursor-pointer"
+                title="Select Indian Language"
+              >
+                {SUPPORTED_LANGUAGES.map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {l.native}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <button
               type="button"
               onClick={onGeolocate}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FFF9F5] hover:bg-[#FCE9DD]/70 border border-[#F0E5DD] text-xs font-bold text-[#202124] transition"
+              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#FFF9F5] hover:bg-[#FCE9DD]/70 border border-[#F0E5DD] text-xs font-bold text-[#202124] transition"
               title="Use my current GPS location"
             >
               <Crosshair className="w-3.5 h-3.5 text-[#F28C45]" />
-              <span className="hidden lg:inline">My GPS</span>
+              <span className="hidden xl:inline">My GPS</span>
             </button>
 
             <button
               type="button"
               onClick={onOpenAuth}
-              className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FCE9DD]/70 hover:bg-[#FCE9DD] text-[#E87532] border border-[#F6B17A]/50 text-xs font-bold transition max-w-[150px] truncate"
-              title="Account & Role"
+              className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FCE9DD]/70 hover:bg-[#FCE9DD] text-[#E87532] border border-[#F6B17A]/50 text-xs font-bold transition whitespace-nowrap"
+              title={`${formattedUserName} (${roleLabel}) — Click to switch role`}
             >
-              <span className="truncate">{currentUser?.display_name || currentRole}</span>
+              <span>{formattedUserName}</span>
             </button>
 
             <button
               type="button"
               onClick={onOpenSOS}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-sm transition"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-sm transition"
             >
               <PhoneCall className="w-3.5 h-3.5" />
-              <span>SOS</span>
+              <span>{t(lang, 'sos')}</span>
             </button>
 
             <button
@@ -213,7 +232,7 @@ export default function Header({
         </div>
       </header>
 
-      {/* Mobile Bottom Navigation Bar */}
+      {/* Mobile Bottom Navigation */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#F0E5DD] px-2 py-1.5 flex items-center justify-around shadow-lg">
         {primaryTabs.slice(0, 4).map((tab) => {
           const Icon = tab.icon;
@@ -227,12 +246,12 @@ export default function Header({
                 setMoreOpen(false);
                 onSelectView(tab.id);
               }}
-              className={`flex flex-col items-center justify-center px-3 py-1 rounded-xl min-w-[58px] transition ${
+              className={`flex flex-col items-center justify-center px-2.5 py-1 rounded-xl min-w-[58px] transition ${
                 isActive ? 'text-[#E87532] bg-[#FCE9DD]/60' : 'text-[#737373]'
               }`}
             >
               <Icon className="w-4 h-4" />
-              <span className="text-[10px] font-bold mt-0.5">{tab.shortLabel || tab.label}</span>
+              <span className="text-[10px] font-bold mt-0.5 truncate max-w-[68px]">{tab.shortLabel || tab.label}</span>
             </button>
           );
         })}
@@ -240,7 +259,7 @@ export default function Header({
         <button
           type="button"
           onClick={() => setMoreOpen(!moreOpen)}
-          className={`flex flex-col items-center justify-center px-3 py-1 rounded-xl min-w-[58px] transition ${
+          className={`flex flex-col items-center justify-center px-2.5 py-1 rounded-xl min-w-[58px] transition ${
             moreOpen || activeView === 'profile' || isOpsViewActive
               ? 'text-[#E87532] bg-[#FCE9DD]/60'
               : 'text-[#737373]'
@@ -253,7 +272,7 @@ export default function Header({
 
       {/* Mobile More Bottom Sheet */}
       {moreOpen && (
-        <div className="md:hidden fixed inset-0 z-30 bg-black/30 backdrop-blur-xs" onClick={() => setMoreOpen(false)}>
+        <div className="md:hidden fixed inset-0 z-30 bg-black/30" onClick={() => setMoreOpen(false)}>
           <div
             className="absolute bottom-16 left-3 right-3 bg-white border border-[#F0E5DD] rounded-3xl shadow-2xl p-4 space-y-2 max-h-[70vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
@@ -268,9 +287,9 @@ export default function Header({
             >
               <span className="flex items-center gap-2">
                 <User className="w-4 h-4 text-[#F28C45]" />
-                Profile &amp; Emergency Contacts
+                {t(lang, 'nav_profile')}
               </span>
-              <span className="text-[11px] text-[#E87532]">{currentUser?.display_name || currentRole}</span>
+              <span className="text-[11px] text-[#E87532]">{formattedUserName} ({roleLabel})</span>
             </button>
 
             {allowedOpsTabs.length > 0 && (

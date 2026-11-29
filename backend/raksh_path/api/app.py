@@ -485,7 +485,17 @@ async def sync_external_sources(region_id: str = Query("prayagraj")):
 
 
 @app.post("/sensors/{sensor_id}/ingest")
-def ingest_iot_sensor(sensor_id: str, req: SensorIngestRequest):
+def ingest_iot_sensor(
+    sensor_id: str,
+    req: SensorIngestRequest,
+    user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+):
+    if user and user.get("role") not in ("commander", "admin"):
+        raise HTTPException(status_code=403, detail="Only commander or admin can ingest sensor telemetry")
+    meta = req.metadata or {}
+    is_test_packet = meta.get("source") == "ops_test_ingest" or bool(meta.get("is_synthetic", False)) or req.quality_flag == "test"
+    if mode_manager.requires_live_only() and is_test_packet:
+        raise HTTPException(status_code=403, detail="Test telemetry ingestion is blocked in Live Mode")
     try:
         res = iot_registry.ingest_observation(
             sensor_id=sensor_id,
@@ -496,8 +506,8 @@ def ingest_iot_sensor(sensor_id: str, req: SensorIngestRequest):
             source_timestamp=req.source_timestamp,
             quality_flag=req.quality_flag,
             gateway_id=req.gateway_id,
-            metadata=req.metadata,
-            is_synthetic=False,
+            metadata=meta,
+            is_synthetic=is_test_packet,
         )
         return {"success": True, **res}
     except ValueError as exc:
@@ -580,17 +590,35 @@ def compute_backend_route(payload: Dict[str, Any]):
     if not res.get("success"):
         raise HTTPException(status_code=400, detail=res.get("message", "No route found"))
     prim = res["primary_route"]
-    bak = res["backup_route"]
+    has_distinct = bool(res.get("has_distinct_backup", False))
+    bak = res.get("backup_route") if has_distinct else None
+    graph_source = res.get("graph_source", "city_road_network")
+    is_road_verified = graph_source == "city_road_network"
+    prim_passable = prim["overall_reliability_pct"] >= 50 and prim.get("min_segment_passability", 1.0) >= 0.45
+    if not prim_passable:
+        prim_grade = "ROUTE BLOCKED"
+    elif prim["overall_reliability_pct"] >= 85:
+        prim_grade = "GRADE A - OPTIMAL"
+    else:
+        prim_grade = "GRADE B - CAUTION"
+
+    bak_passable = bool(bak and bak["overall_reliability_pct"] >= 50 and bak.get("min_segment_passability", 1.0) >= 0.45)
+
     return {
         "success": True,
         "source": "fastapi_backend_router",
+        "graph_source": graph_source,
+        "is_road_verified": is_road_verified,
+        "has_distinct_backup": bool(res.get("has_distinct_backup", False)),
+        "data_quality": "verified_road_graph" if is_road_verified else "estimated_shifted_graph",
         "safe_corridor": {
             "coordinates": prim["coordinates"],
             "total_distance_km": prim["total_distance_km"],
             "estimated_transit_time_min": prim["total_duration_minutes"],
             "average_risk_multiplier": round(100.0 / max(10.0, prim["overall_reliability_pct"]), 2),
-            "safety_grade": "GRADE A - OPTIMAL" if prim["overall_reliability_pct"] >= 85 else "GRADE B - CAUTION",
-            "is_fully_passable": prim["overall_reliability_pct"] >= 50,
+            "safety_grade": prim_grade,
+            "is_fully_passable": prim_passable,
+            "status_reason": prim.get("status_reason", "Evaluated on city road network"),
             "segments": prim.get("segments", []),
         },
         "shortest_naive": {
@@ -598,14 +626,65 @@ def compute_backend_route(payload: Dict[str, Any]):
             "total_distance_km": bak["total_distance_km"],
             "estimated_transit_time_min": bak["total_duration_minutes"],
             "average_risk_multiplier": round(100.0 / max(10.0, bak["overall_reliability_pct"]), 2),
-            "is_fully_passable": bak["overall_reliability_pct"] >= 50,
-        },
+            "is_fully_passable": bak_passable,
+            "status_reason": bak.get("status_reason", "Alternative corridor"),
+        } if bak else None,
         "comparison": {
-            "distance_diff_km": round(max(0.0, prim["total_distance_km"] - bak["total_distance_km"]), 2),
-            "risk_reduction_pct": round(max(0.0, prim["overall_reliability_pct"] - bak["overall_reliability_pct"]), 1),
+            "distance_diff_km": round(max(0.0, prim["total_distance_km"] - bak["total_distance_km"]), 2) if bak else 0.0,
+            "risk_reduction_pct": round(max(0.0, prim["overall_reliability_pct"] - bak["overall_reliability_pct"]), 1) if bak else 0.0,
             "hazards_avoided_count": len(updater.blocked_reports),
         },
     }
+
+
+@app.post("/api/hazard/suggest")
+async def suggest_hazard_endpoint(payload: Dict[str, Any]):
+    """Suggests most likely hazard using GPS, live Open-Meteo weather/river, and recent verified reports (~5km, 6h)."""
+    from datetime import datetime, timedelta, timezone
+    from raksh_path.core.disaster_types import suggest_hazard_from_signals
+    from raksh_path.core.road_graph import haversine_distance_m
+
+    region_id = payload.get("region_id") or "prayagraj"
+    reg = region_manager.get_region(region_id)
+    lat = float(payload.get("lat") if payload.get("lat") is not None else reg.get("center", {}).get("lat", 25.4358))
+    lon = float(payload.get("lon") if payload.get("lon") is not None else reg.get("center", {}).get("lon", 81.8463))
+    device_shaking_confirmed = bool(payload.get("device_shaking_confirmed", False))
+
+    weather_res = await adapter_registry.adapters["open_meteo_weather"].fetch(region_id, lat, lon)
+    flood_res = await adapter_registry.adapters["open_meteo_flood"].fetch(region_id, lat, lon)
+    w_obs_list = getattr(weather_res, "observations", None) or (weather_res.get("observations") if isinstance(weather_res, dict) else [])
+    r_obs_list = getattr(flood_res, "observations", None) or (flood_res.get("observations") if isinstance(flood_res, dict) else [])
+    weather_obs = w_obs_list[0] if w_obs_list else None
+    river_obs = r_obs_list[0] if r_obs_list else None
+
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=6)
+    all_verified = list_reports(region_id=region_id, status_filter="verified")
+    nearby_verified = []
+    for rep in all_verified:
+        try:
+            d_m = haversine_distance_m(lat, lon, float(rep["lat"]), float(rep["lon"]))
+            if d_m <= 5500.0:
+                created_raw = rep.get("created_at")
+                if created_raw:
+                    dt = datetime.fromisoformat(str(created_raw).replace("Z", "+00:00"))
+                    if dt.tzinfo is None:
+                        dt = dt.replace(tzinfo=timezone.utc)
+                    if dt < cutoff:
+                        continue
+                nearby_verified.append(rep)
+        except Exception:
+            continue
+
+    result = suggest_hazard_from_signals(
+        lat=lat,
+        lon=lon,
+        region_data=reg,
+        weather_obs=weather_obs,
+        river_obs=river_obs,
+        nearby_verified_reports=nearby_verified,
+        device_shaking_confirmed=device_shaking_confirmed,
+    )
+    return {"success": True, **result}
 
 
 # ----------------- CREW GPS TRACKING (MODULE 3) -----------------
@@ -1052,6 +1131,8 @@ def trigger_dynamic_reoptimization(
     reason: str = Query("Manual dispatcher optimization run"),
     user: Optional[Dict[str, Any]] = Depends(get_optional_user),
 ):
+    if user and user.get("role") not in ("dispatcher", "commander", "admin"):
+        raise HTTPException(status_code=403, detail="Dispatcher, commander, or admin role required")
     if dispatch_engine.region_id != region_id:
         dispatch_engine.switch_region(region_id)
     res = dispatch_engine.reoptimize_active_dispatches(
@@ -1217,11 +1298,21 @@ def get_recommendation(incident_id: str):
 def override_dispatch(
     incident_id: str,
     payload: OverrideDispatchRequest,
-    user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+    user: Dict[str, Any] = Depends(require_roles("dispatcher", "commander", "admin")),
 ):
     inc = get_incident_by_id(incident_id)
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")
+    if not inc.get("claimed_by"):
+        raise HTTPException(status_code=409, detail="Incident must be claimed before manual dispatch override")
+    if not payload.unit_id or not payload.hospital_id:
+        raise HTTPException(status_code=400, detail="Both unit_id and hospital_id are required")
+
+    inc_region = inc.get("region_id", "prayagraj")
+    if dispatch_engine.region_id != inc_region:
+        dispatch_engine.switch_region(inc_region)
+    if router.region_id != inc_region:
+        router.switch_region(inc_region)
 
     unit = next((u for u in dispatch_engine.fleet if u["unit_id"] == payload.unit_id), None)
     hospital = next((h for h in dispatch_engine.hospitals if h["id"] == payload.hospital_id), None)

@@ -393,7 +393,8 @@ export const api = {
 
   getOfflineFieldReports: () => {
     try {
-      return JSON.parse(localStorage.getItem(OFFLINE_REPORTS_KEY) || '[]');
+      const raw = JSON.parse(localStorage.getItem(OFFLINE_REPORTS_KEY) || '[]');
+      return Array.isArray(raw) ? raw.filter((x) => x && x.client_report_id) : [];
     } catch {
       return [];
     }
@@ -401,9 +402,15 @@ export const api = {
 
   queueOfflineFieldReport: (reportObj) => {
     const list = api.getOfflineFieldReports();
+    const cid = reportObj.client_report_id || `OFF-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    if (list.some((x) => x.client_report_id === cid)) {
+      return list.find((x) => x.client_report_id === cid);
+    }
     const item = {
       ...reportObj,
-      client_report_id: reportObj.client_report_id || `OFF-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      client_report_id: cid,
+      sync_status: 'queued',
+      sync_error: null,
       queued_at: new Date().toISOString(),
     };
     list.push(item);
@@ -421,33 +428,66 @@ export const api = {
     if (voiceBlob) form.append('voice_note', voiceBlob, 'voice_note.webm');
 
     try {
-      return await apiFetch('/reports/field', { method: 'POST', body: form }, 5000);
-    } catch {
-      const queued = api.queueOfflineFieldReport({ ...reportPayload, client_report_id: clientReportId });
-      localFieldReports.unshift({ ...queued, verification_status: 'pending_offline' });
+      const res = await apiFetch('/reports/field', { method: 'POST', body: form }, 6000);
+      // Remove from offline queue if it existed
+      const remaining = api.getOfflineFieldReports().filter((x) => x.client_report_id !== clientReportId);
+      localStorage.setItem(OFFLINE_REPORTS_KEY, JSON.stringify(remaining));
+      return res;
+    } catch (err) {
+      const queued = api.queueOfflineFieldReport({
+        ...reportPayload,
+        client_report_id: clientReportId,
+        sync_error: err.message || 'Network unavailable',
+      });
+      if (!localFieldReports.some((x) => x.client_report_id === clientReportId)) {
+        localFieldReports.unshift({ ...queued, verification_status: 'pending_offline' });
+      }
       return { success: true, queued_offline: true, report: queued };
     }
   },
 
-  syncOfflineFieldReports: async () => {
+  syncOfflineFieldReports: async (onProgress = null) => {
     const pending = api.getOfflineFieldReports();
-    if (!pending.length) return { synced: 0, remaining: 0 };
+    if (!pending.length) return { synced: 0, remaining: 0, items: [] };
     const remaining = [];
     let synced = 0;
+    const seen = new Set();
+
     for (const item of pending) {
+      if (seen.has(item.client_report_id)) continue;
+      seen.add(item.client_report_id);
+      if (item.sync_status === 'rejected') {
+        remaining.push(item);
+        continue;
+      }
+      if (onProgress) onProgress(item.client_report_id, 'syncing');
+
       try {
         const form = new FormData();
         Object.entries(item).forEach(([k, v]) => {
-          if (v !== undefined && v !== null && k !== 'queued_at') form.append(k, String(v));
+          if (
+            v !== undefined &&
+            v !== null &&
+            !['queued_at', 'sync_status', 'sync_error', 'retry_count', 'last_attempt_at'].includes(k)
+          ) {
+            form.append(k, String(v));
+          }
         });
-        await apiFetch('/reports/field', { method: 'POST', body: form }, 4000);
+        await apiFetch('/reports/field', { method: 'POST', body: form }, 5000);
         synced += 1;
-      } catch {
-        remaining.push(item);
+      } catch (err) {
+        const isPermanent = [400, 401, 403, 422].includes(err?.status);
+        remaining.push({
+          ...item,
+          sync_status: isPermanent ? 'rejected' : 'retry_pending',
+          retry_count: (item.retry_count || 0) + 1,
+          last_attempt_at: new Date().toISOString(),
+          sync_error: err.message || 'Sync failed',
+        });
       }
     }
     localStorage.setItem(OFFLINE_REPORTS_KEY, JSON.stringify(remaining));
-    return { synced, remaining: remaining.length };
+    return { synced, remaining: remaining.length, items: remaining };
   },
 
   getFieldReports: async (regionId = null, status = null) => {
@@ -525,8 +565,35 @@ export const api = {
     }
   },
 
+  getSimulationResults: async () => {
+    try {
+      return await apiFetch('/simulation/results', {}, 4000);
+    } catch {
+      return null;
+    }
+  },
+
   evaluateHazard: (waterDepth, damage, debris, vehicleType) => {
     return calculateHazardRisk(waterDepth, damage, debris, vehicleType);
+  },
+
+  suggestHazard: async (payload) => {
+    try {
+      return await apiFetch('/api/hazard/suggest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }, 6000);
+    } catch {
+      return {
+        success: false,
+        suggested_hazard: 'multi-hazard',
+        confidence: 0.25,
+        is_multi_hazard: true,
+        reason: 'Live hazard suggestion unavailable offline; routing conservatively.',
+        sources_used: ['Offline Baseline'],
+      };
+    }
   },
 
   computeRoute: async (
@@ -550,9 +617,11 @@ export const api = {
     const destLat = customDest ? customDest[1] : destNode?.lat;
     const destLon = customDest ? customDest[0] : destNode?.lon;
 
-    // Map citizen modes ('walking', 'car') onto supported backend road-clearance class while tuning speed accurately
-    const backendVehicle =
-      vehicle === 'walking' || vehicle === 'car' ? 'ambulance' : vehicle;
+    const backendVehicleMap = {
+      ndrf_truck: 'rescue_truck',
+      flood_boat: 'boat_truck',
+    };
+    const backendVehicle = backendVehicleMap[vehicle] || vehicle || 'ambulance';
 
     if (originLat != null && originLon != null && destLat != null && destLon != null) {
       try {
@@ -566,7 +635,7 @@ export const api = {
             dest_lat: destLat,
             dest_lon: destLon,
             vehicle_type: backendVehicle,
-            disaster_type: disasterType,
+            disaster_type: disasterType === 'auto' || disasterType === 'multi-hazard' || disasterType === 'not_sure' ? 'flood' : disasterType,
             severity: options?.severity || 3,
             water_depth_cm: waterDepth,
             damage_level: damage,
@@ -574,24 +643,85 @@ export const api = {
           }),
         }, 4500);
         if (res?.safe_corridor) {
-          if (vehicle === 'walking' && res.safe_corridor.total_distance_km) {
-            const walkMins = Math.max(2, Math.round((res.safe_corridor.total_distance_km / 4.8) * 60));
+          if (vehicle === 'walking' && res.safe_corridor.segments?.length) {
+            const scaledSegs = res.safe_corridor.segments.map((s) => ({
+              ...s,
+              transit_time_min: Math.round((Number(s.distance_km || 0.2) / 4.8) * 60 * 10) / 10,
+            }));
+            const totalWalkMin = Math.round(scaledSegs.reduce((a, b) => a + b.transit_time_min, 0) * 10) / 10;
             return {
               ...res,
               safe_corridor: {
                 ...res.safe_corridor,
-                estimated_transit_time_min: walkMins,
+                estimated_transit_time_min: totalWalkMin,
+                segments: scaledSegs,
               },
             };
           }
           return res;
         }
       } catch {
-        // fall through to embedded edge fallback when backend is offline or origin is outside road graph
+        // try OSRM real road geometry next
+      }
+
+      // 2. OSRM road-snapped fallback when backend graph doesn't cover inter-city or is offline
+      try {
+        const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${originLon},${originLat};${destLon},${destLat}?overview=full&geometries=geojson&steps=true&alternatives=true`;
+        const r = await fetch(osrmUrl, { signal: AbortSignal.timeout(3000) });
+        if (r.ok) {
+          const osrm = await r.json();
+          const primaryRoute = osrm?.routes?.[0];
+          if (primaryRoute?.geometry?.coordinates?.length > 1) {
+            const steps = (primaryRoute.legs?.[0]?.steps || []).map((st) => ({
+              road_name: st.name || st.ref || 'Local Road',
+              distance_km: Math.round((st.distance / 1000) * 100) / 100,
+              transit_time_min: Math.round((vehicle === 'walking' ? (st.distance / 1000 / 4.8) * 60 : st.duration / 60) * 10) / 10,
+              is_passable: true,
+            }));
+            const totalDist = Math.round(steps.reduce((s, x) => s + x.distance_km, 0) * 10) / 10;
+            const totalMin = Math.round(steps.reduce((s, x) => s + x.transit_time_min, 0) * 10) / 10;
+            const altRoute = osrm?.routes?.[1];
+            return {
+              success: true,
+              source: 'osrm_road_router',
+              data_quality: 'osrm_road_geometry_unverified_hazards',
+              is_road_verified: false,
+              has_distinct_backup: Boolean(altRoute?.geometry?.coordinates?.length > 1),
+              banner: 'Road geometry from OSRM; live flood hazards estimated.',
+              safe_corridor: {
+                coordinates: primaryRoute.geometry.coordinates,
+                total_distance_km: totalDist || Math.round((primaryRoute.distance / 1000) * 10) / 10,
+                estimated_transit_time_min: totalMin || Math.round((primaryRoute.duration / 60) * 10) / 10,
+                average_risk_multiplier: 1.5,
+                is_fully_passable: true,
+                status_reason: 'Road geometry via OSRM; hazard closures not verified',
+                segments: steps,
+              },
+              shortest_naive: altRoute
+                ? {
+                    coordinates: altRoute.geometry.coordinates,
+                    total_distance_km: Math.round((altRoute.distance / 1000) * 10) / 10,
+                    estimated_transit_time_min: Math.round((altRoute.duration / 60) * 10) / 10,
+                    is_fully_passable: true,
+                    status_reason: 'OSRM alternative road corridor (hazards unverified)',
+                  }
+                : null,
+            };
+          }
+        }
+      } catch {
+        // fall through to embedded edge fallback
       }
     }
+
     const fallback = computeUnifiedRoute(source, target, vehicle, waterDepth, damage, debris, incidents || dynamicIncidents);
-    return { ...fallback, source: 'embedded_edge_fallback' };
+    return {
+      ...fallback,
+      source: 'embedded_edge_fallback',
+      data_quality: 'estimated_fallback',
+      is_road_verified: false,
+      banner: 'Estimated route, not road-verified',
+    };
   },
 
   sendCivilianSOS: async (data) => {

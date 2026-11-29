@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   ArrowLeft,
   Navigation,
@@ -12,35 +12,23 @@ import {
   ChevronUp,
   Building2,
   Home,
-  PhoneCall,
   GitBranch,
   FileText,
   Play,
   Square,
   ShieldAlert,
+  Truck,
 } from 'lucide-react';
 import MapView from './MapView';
 import { api } from '../api/client';
 import { VEHICLE_PROFILES } from '../api/embeddedEngine';
-
-function getSimpleRiskBadge(safeCorridor) {
-  if (!safeCorridor) {
-    return { label: 'Checking', bg: 'bg-slate-100', text: 'text-[#737373]', border: 'border-[#F0E5DD]' };
-  }
-  if (safeCorridor.is_fully_passable === false) {
-    return { label: 'Route Blocked', bg: 'bg-red-50', text: 'text-red-700', border: 'border-red-200' };
-  }
-  const mult = Number(safeCorridor.average_risk_multiplier || 1.0);
-  if (mult <= 1.35) {
-    return { label: 'Safe', bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-200' };
-  }
-  if (mult <= 2.4) {
-    return { label: 'Caution', bg: 'bg-yellow-50', text: 'text-yellow-800', border: 'border-yellow-200' };
-  }
-  return { label: 'High Risk', bg: 'bg-orange-50', text: 'text-orange-700', border: 'border-orange-200' };
-}
+import { deriveRouteStatus, filterFacilitiesNearRoute } from '../api/reportUtils';
+import { t } from '../api/i18n';
 
 export default function RouteOutputView({
+  lang = 'en',
+  currentUser = null,
+  assignedUnit = null,
   currentCityId,
   disasterType,
   routeData,
@@ -54,10 +42,10 @@ export default function RouteOutputView({
   destName,
   userGpsCoords,
   vehicleType,
+  priority = 'normal',
   onRecalculate,
   onBackToHome,
   onOpenReport,
-  onOpenSOS,
 }) {
   const [showDetails, setShowDetails] = useState(false);
   const [showAlternativeFocus, setShowAlternativeFocus] = useState(false);
@@ -68,6 +56,8 @@ export default function RouteOutputView({
   const [routeAlerts, setRouteAlerts] = useState(null);
   const [shelters, setShelters] = useState([]);
   const navTimerRef = useRef(null);
+
+  const isCrew = currentUser?.role === 'field_crew';
 
   useEffect(() => {
     let active = true;
@@ -84,7 +74,6 @@ export default function RouteOutputView({
     };
   }, [currentCityId, vehicleType]);
 
-  // Turn-by-turn live navigation simulation step progression
   useEffect(() => {
     if (navTimerRef.current) clearInterval(navTimerRef.current);
     if (!isNavigating || !routeData?.safe_corridor?.coordinates?.length) {
@@ -109,10 +98,18 @@ export default function RouteOutputView({
   const safe = routeData?.safe_corridor;
   const alt = routeData?.shortest_naive;
   const segments = safe?.segments || [];
-  const riskBadge = getSimpleRiskBadge(safe);
+  const routeStatus = useMemo(() => deriveRouteStatus(routeData), [routeData]);
   const profile = VEHICLE_PROFILES[vehicleType] || VEHICLE_PROFILES.car;
 
-  const isBackendRoute = routeData?.source === 'fastapi_backend_router' || routeData?.source === 'websocket_dispatch_update';
+  // Filter facilities strictly near the route / destination (Issue 8)
+  const nearbyShelters = useMemo(
+    () => filterFacilitiesNearRoute(shelters, safe?.coordinates, destCoords || mapCenter, 35).slice(0, 3),
+    [shelters, safe?.coordinates, destCoords, mapCenter]
+  );
+  const nearbyHospitals = useMemo(
+    () => filterFacilitiesNearRoute(hospitals, safe?.coordinates, destCoords || mapCenter, 35).slice(0, 3),
+    [hospitals, safe?.coordinates, destCoords, mapCenter]
+  );
 
   const handleRecalc = async () => {
     setIsRefreshing(true);
@@ -131,15 +128,16 @@ export default function RouteOutputView({
 
   const activeAlerts = routeAlerts?.alerts || [];
   const cityIncidents = (incidents || []).slice(0, 3);
+  const assignedIncident = incidents?.[0] || null;
 
   return (
     <div className="flex-1 flex flex-col lg:flex-row bg-[#FFF9F5] overflow-hidden pb-16 md:pb-0">
-      {/* Map-First Main Canvas (IMAGE 1 Screen 3 Reference) */}
+      {/* Map-First Main Canvas */}
       <div className="relative w-full lg:flex-1 h-[44vh] min-h-[290px] lg:h-full">
         <MapView
           regionCenter={mapCenter}
           routeData={routeData}
-          hospitals={hospitals}
+          hospitals={nearbyHospitals}
           fleet={fleet}
           incidents={incidents}
           originCoords={originCoords}
@@ -152,7 +150,6 @@ export default function RouteOutputView({
           highlightAlternative={showAlternativeFocus}
         />
 
-        {/* Top-left Back & Trip Pill Overlay */}
         <div className="absolute top-3 left-3 right-16 z-20 flex flex-wrap items-center gap-2 pointer-events-none">
           <button
             type="button"
@@ -170,8 +167,8 @@ export default function RouteOutputView({
           </div>
         </div>
 
-        {/* Live Turn-by-Turn Banner when navigating */}
-        {isNavigating && segments.length > 0 && (
+        {/* Live Turn-by-Turn Banner */}
+        {isNavigating && segments.length > 0 && !routeStatus.isBlocked && (
           <div className="absolute bottom-4 left-3 right-3 sm:left-4 sm:right-auto sm:max-w-sm z-20 bg-white/95 backdrop-blur-md border-2 border-[#F28C45] rounded-2xl p-3.5 shadow-xl">
             <div className="flex items-center justify-between gap-2 mb-1">
               <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#E87532]">
@@ -181,8 +178,8 @@ export default function RouteOutputView({
                 Step {navStepIdx + 1} / {segments.length}
               </span>
             </div>
-            <div className="text-sm font-bold text-[#202124] truncate">
-              Follow {segments[navStepIdx]?.road_name || 'Safe Corridor'}
+            <div className="text-sm font-bold text-[#202124] break-words">
+              Follow {segments[navStepIdx]?.road_name || segments[navStepIdx]?.name || 'Road Segment'}
             </div>
             <div className="text-xs text-[#737373] mt-0.5">
               {segments[navStepIdx]?.distance_km} km • ~{segments[navStepIdx]?.transit_time_min} min
@@ -191,43 +188,72 @@ export default function RouteOutputView({
         )}
       </div>
 
-      {/* Right / Bottom Route Summary Card */}
-      <div className="w-full lg:w-[430px] xl:w-[460px] flex-1 lg:flex-initial lg:h-full overflow-y-auto bg-white border-t lg:border-t-0 lg:border-l border-[#F0E5DD] rounded-t-3xl lg:rounded-none shadow-2xl lg:shadow-none -mt-3 lg:mt-0 relative z-20 p-5 space-y-4">
-        {/* Status & Source Header */}
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <span
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${riskBadge.bg} ${riskBadge.text} ${riskBadge.border}`}
-              >
-                {riskBadge.label === 'Safe' ? <CheckCircle2 className="w-3.5 h-3.5" /> : riskBadge.label === 'Route Blocked' ? <XCircle className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
-                <span>{riskBadge.label}</span>
+      {/* Right / Bottom Route Summary Card (Single SOS in Header only — Issue 16) */}
+      <div className="w-full lg:w-[440px] xl:w-[470px] flex-1 lg:flex-initial lg:h-full overflow-y-auto bg-white border-t lg:border-t-0 lg:border-l border-[#F0E5DD] rounded-t-3xl lg:rounded-none shadow-2xl lg:shadow-none -mt-3 lg:mt-0 relative z-20 p-5 space-y-4">
+        {/* Crew Context Banner (Issues 23 & 24) */}
+        {isCrew && (
+          <div className="p-3.5 rounded-2xl bg-[#FCE9DD]/75 border border-[#F6B17A] space-y-1.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-extrabold text-[#E87532] flex items-center gap-1.5">
+                <Truck className="w-4 h-4" />
+                Unit {assignedUnit?.unit_id || currentUser?.unit_id || 'AMB-01'} ({profile.name})
               </span>
-
-              <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#FFF9F5] border border-[#F0E5DD] text-[#737373]">
-                {isBackendRoute ? 'Live Backend Router' : 'Embedded Edge Fallback'}
+              <span className="px-2 py-0.5 rounded-full bg-white border border-[#F0E5DD] text-[10px] font-extrabold uppercase text-emerald-700">
+                {(assignedUnit?.crew_status || assignedUnit?.status || 'EN_ROUTE').replace('_', ' ')}
               </span>
             </div>
-            <h1 className="font-display text-lg sm:text-xl font-extrabold text-[#202124] mt-2 leading-snug">
-              Recommended Safe Route
-            </h1>
-            <p className="text-xs text-[#737373] mt-0.5">
-              {profile.name} • {disasterType.replace('_', ' ')}
-            </p>
+            <div className="text-[#202124]">
+              Destination: <b>{destName}</b> • Priority: <b className="uppercase">{priority}</b>
+            </div>
+            {assignedIncident && (
+              <div className="text-[11px] text-[#737373]">
+                Active Incident: {assignedIncident.title} ({assignedIncident.severity})
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Fallback / Data Quality Honesty Banner (Issue 2) */}
+        {routeStatus.isEstimated && (
+          <div className="p-3 rounded-2xl bg-yellow-50 border border-yellow-300 text-yellow-950 text-xs font-semibold flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-yellow-700 shrink-0 mt-0.5" />
+            <span>
+              {routeData?.banner || 'Estimated route, not road-verified'} — Verify local road conditions before proceeding.
+            </span>
+          </div>
+        )}
+
+        {/* Single Source of Truth Status Header (Issues 1 & 6) */}
+        <div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <span
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${routeStatus.badgeClass}`}
+            >
+              {routeStatus.code === 'safe' ? (
+                <CheckCircle2 className="w-3.5 h-3.5" />
+              ) : routeStatus.isBlocked ? (
+                <XCircle className="w-3.5 h-3.5" />
+              ) : (
+                <AlertTriangle className="w-3.5 h-3.5" />
+              )}
+              <span>{routeStatus.label}</span>
+            </span>
+
+            <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#FFF9F5] border border-[#F0E5DD] text-[#737373]">
+              {routeData?.is_road_verified ? 'Verified Road Network' : 'Estimated Source'}
+            </span>
           </div>
 
-          <button
-            type="button"
-            onClick={onOpenSOS}
-            className="px-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-1 shrink-0 transition"
-          >
-            <PhoneCall className="w-3.5 h-3.5" />
-            <span>SOS</span>
-          </button>
+          <h1 className="font-display text-lg sm:text-xl font-extrabold text-[#202124] mt-2 leading-snug">
+            {routeStatus.isBlocked ? 'Route Blocked — Do Not Proceed' : 'Recommended Safe Route'}
+          </h1>
+          <p className="text-xs text-[#737373] mt-0.5 break-words">
+            {profile.name} ({profile.max_water_clearance_cm}cm clearance) • {routeStatus.reason}
+          </p>
         </div>
 
         {/* Key Stats Row */}
-        {safe ? (
+        {safe && !routeStatus.isBlocked ? (
           <div className="grid grid-cols-3 gap-2.5">
             <div className="p-3 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD]">
               <div className="flex items-center gap-1 text-[11px] font-semibold text-[#737373]">
@@ -255,27 +281,30 @@ export default function RouteOutputView({
                 <span>Status</span>
               </div>
               <div className="text-sm font-extrabold text-[#202124] mt-1.5">
-                {safe.is_fully_passable !== false ? 'Passable' : 'Blocked'}
+                {routeStatus.isEstimated ? 'Estimated' : 'Passable'}
               </div>
             </div>
           </div>
         ) : (
-          <div className="p-4 rounded-2xl bg-[#FCE9DD]/50 border border-[#F0E5DD] text-xs text-[#202124]">
-            Route metrics unavailable for this pair right now. Tap Recalculate Route to retry.
+          <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-900 space-y-1">
+            <div className="font-bold">No safe ETA available because this route is blocked.</div>
+            <div>{routeStatus.reason}</div>
           </div>
         )}
 
         {/* Primary & Secondary Action Buttons */}
         <div className="space-y-2.5">
-          <button
-            type="button"
-            onClick={() => setIsNavigating(!isNavigating)}
-            disabled={!safe}
-            className="w-full py-3.5 rounded-2xl raksha-btn-primary font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-50"
-          >
-            {isNavigating ? <Square className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}
-            <span>{isNavigating ? 'Stop Navigation' : 'Start Navigation'}</span>
-          </button>
+          {!routeStatus.isBlocked && (
+            <button
+              type="button"
+              onClick={() => setIsNavigating(!isNavigating)}
+              disabled={!safe}
+              className="w-full py-3.5 rounded-2xl raksha-btn-primary font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              {isNavigating ? <Square className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}
+              <span>{isNavigating ? t(lang, 'stop_navigation') : t(lang, 'start_navigation')}</span>
+            </button>
+          )}
 
           <div className="grid grid-cols-3 gap-2">
             <button
@@ -293,8 +322,9 @@ export default function RouteOutputView({
 
             <button
               type="button"
+              disabled={!alt}
               onClick={() => setShowAlternativeFocus(!showAlternativeFocus)}
-              className={`py-2.5 px-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1 transition ${
+              className={`py-2.5 px-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1 transition disabled:opacity-45 ${
                 showAlternativeFocus
                   ? 'bg-[#FCE9DD] border-[#F28C45] text-[#E87532]'
                   : 'bg-[#FFF9F5] border-[#F0E5DD] text-[#202124] hover:border-[#F6B17A]'
@@ -311,13 +341,13 @@ export default function RouteOutputView({
               className="py-2.5 px-2 rounded-xl bg-[#FFF9F5] border border-[#F0E5DD] hover:border-[#F6B17A] text-[#202124] text-xs font-bold flex items-center justify-center gap-1 transition"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-              <span>Recalculate</span>
+              <span>{t(lang, 'recalculate')}</span>
             </button>
           </div>
         </div>
 
-        {/* Alternative Route Info */}
-        {alt && (
+        {/* Alternative Route Info (Issues 6 & 7: only shown if distinct, full wrapping text) */}
+        {alt ? (
           <div
             className={`p-3.5 rounded-2xl border transition ${
               showAlternativeFocus
@@ -326,7 +356,7 @@ export default function RouteOutputView({
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-bold text-[#202124]">Alternative / Direct Shortest Path</div>
+              <div className="text-xs font-bold text-[#202124]">Alternative Corridor</div>
               <span
                 className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                   alt.is_fully_passable ? 'bg-yellow-100 text-yellow-800' : 'bg-red-100 text-red-700'
@@ -335,10 +365,14 @@ export default function RouteOutputView({
                 {alt.is_fully_passable ? 'Caution' : 'Higher Hazard'}
               </span>
             </div>
-            <div className="text-xs text-[#737373] mt-1">
+            <div className="text-xs text-[#737373] mt-1 break-words leading-relaxed">
               {alt.total_distance_km} km • ~{alt.estimated_transit_time_min} min
-              {alt.is_fully_passable === false ? ' • May cross flooded or blocked roads' : ''}
+              {alt.status_reason ? ` • ${alt.status_reason}` : ''}
             </div>
+          </div>
+        ) : (
+          <div className="p-3 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-xs text-[#737373]">
+            No distinct alternative corridor is available for this origin/destination pair.
           </div>
         )}
 
@@ -361,15 +395,15 @@ export default function RouteOutputView({
             {segments.length === 0 ? (
               <p className="text-xs text-[#737373]">Segment breakdown unavailable for direct link.</p>
             ) : (
-              <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+              <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
                 {segments.map((seg, idx) => (
                   <div
                     key={idx}
-                    className="p-2.5 rounded-xl bg-white border border-[#F0E5DD] flex items-center justify-between text-xs"
+                    className="p-2.5 rounded-xl bg-white border border-[#F0E5DD] flex items-center justify-between text-xs gap-2"
                   >
-                    <div className="min-w-0 pr-2">
-                      <div className="font-semibold text-[#202124] truncate">
-                        {idx + 1}. {seg.road_name || 'Corridor Road'}
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[#202124] break-words">
+                        {idx + 1}. {seg.road_name || seg.name || 'Road Segment'}
                       </div>
                       <div className="text-[11px] text-[#737373]">
                         {seg.distance_km} km • {seg.transit_time_min} min
@@ -389,7 +423,7 @@ export default function RouteOutputView({
           </div>
         )}
 
-        {/* Road Closure & Corridor Alerts (Honest Status) */}
+        {/* Road Closure & Corridor Alerts (Derived from single source of truth) */}
         <div className="p-3.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-[#202124] flex items-center gap-1.5">
@@ -401,9 +435,15 @@ export default function RouteOutputView({
             </span>
           </div>
 
-          {activeAlerts.length === 0 && cityIncidents.length === 0 ? (
+          {routeStatus.isBlocked ? (
+            <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900">
+              {routeStatus.reason}
+            </div>
+          ) : activeAlerts.length === 0 && cityIncidents.length === 0 ? (
             <p className="text-xs text-[#737373]">
-              No verified road closures reported along this route right now. Stay alert to changing weather.
+              {routeStatus.isEstimated
+                ? 'Live road-closure feed could not be verified for this estimated path.'
+                : 'No verified road closures reported along this route right now.'}
             </p>
           ) : (
             <div className="space-y-1.5">
@@ -425,52 +465,66 @@ export default function RouteOutputView({
           )}
         </div>
 
-        {/* Nearby Verified Shelters & Hospitals */}
+        {/* Nearby Facilities filtered by distance from route (Issues 8 & 17) */}
         <div className="space-y-2.5">
-          <div className="text-xs font-bold text-[#202124] flex items-center justify-between">
-            <span>Nearby Hospitals &amp; Shelters</span>
-            <span className="text-[10px] font-normal text-[#737373]">Verified / Seed labelled</span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-[#202124]">Nearby Hospitals &amp; Shelters (&le;35 km)</span>
           </div>
 
-          <div className="grid grid-cols-1 gap-2">
-            {shelters.slice(0, 2).map((s, idx) => (
-              <div key={s.id || idx} className="p-3 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] flex items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-xl bg-[#FCE9DD] text-[#E87532] flex items-center justify-center shrink-0">
-                    <Home className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="font-bold text-[#202124] truncate">{s.name}</div>
-                    <div className="text-[11px] text-[#737373]">
-                      Shelter • {s.available_capacity ?? s.capacity ?? 'Open'} capacity
+          {nearbyShelters.length === 0 && nearbyHospitals.length === 0 ? (
+            <div className="p-3 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-xs text-[#737373]">
+              No registered shelters or hospitals within 35 km of this route.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-2">
+              {nearbyShelters.map((s, idx) => (
+                <div key={s.id || idx} className="p-3 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-[#FCE9DD] text-[#E87532] flex items-center justify-center shrink-0">
+                      <Home className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-bold text-[#202124] break-words">{s.name}</div>
+                      <div className="text-[11px] text-[#737373]">
+                        Shelter • {s.distance_km != null ? `${s.distance_km} km away • ` : ''}
+                        {s.capacity_available ?? s.available_capacity ?? 'Open'} capacity
+                      </div>
                     </div>
                   </div>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold shrink-0">
+                    OPEN
+                  </span>
                 </div>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold shrink-0">
-                  OPEN
-                </span>
-              </div>
-            ))}
+              ))}
 
-            {(hospitals || []).slice(0, 2).map((h, idx) => (
-              <div key={h.id || idx} className="p-3 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] flex items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-xl bg-white border border-[#F0E5DD] text-[#E87532] flex items-center justify-center shrink-0">
-                    <Building2 className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="font-bold text-[#202124] truncate">{h.name}</div>
-                    <div className="text-[11px] text-[#737373]">
-                      ICU: {h.beds_icu_avail ?? '—'} • Trauma: {h.beds_trauma_avail ?? '—'}
+              {nearbyHospitals.map((h, idx) => (
+                <div key={h.id || idx} className="p-3 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] space-y-1.5 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-white border border-[#F0E5DD] text-[#E87532] flex items-center justify-center shrink-0">
+                        <Building2 className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-bold text-[#202124] break-words">{h.name}</div>
+                        <div className="text-[11px] text-[#737373]">
+                          {h.distance_km != null ? `${h.distance_km} km away • ` : ''}
+                          ICU: {h.beds_icu_avail ?? '—'} • Trauma: {h.beds_trauma_avail ?? '—'}
+                        </div>
+                      </div>
                     </div>
+                    <span className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-950 border border-amber-400 text-[11px] font-extrabold shrink-0">
+                      {h.bed_availability_verified ? 'LIVE HMIS' : 'DEMO / SEED REF'}
+                    </span>
                   </div>
+                  {!h.bed_availability_verified && (
+                    <div className="text-[11px] font-semibold text-amber-900 pl-10">
+                      Reference capacity, not live.
+                    </div>
+                  )}
                 </div>
-                <span className="px-2 py-0.5 rounded-full bg-[#FCE9DD] text-[#E87532] text-[10px] font-bold shrink-0">
-                  {h.is_live_hmis ? 'LIVE HMIS' : 'SEED REF'}
-                </span>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

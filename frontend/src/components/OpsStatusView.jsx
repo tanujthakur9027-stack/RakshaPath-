@@ -20,6 +20,7 @@ export default function OpsStatusView({
 }) {
   const [ops, setOps] = useState(null);
   const [sensorsData, setSensorsData] = useState({ sensors: [], external_sources: [] });
+  const [regionalWeather, setRegionalWeather] = useState(null);
   const [comparison, setComparison] = useState(null);
   const [auditLogs, setAuditLogs] = useState([]);
   const [syncing, setSyncing] = useState(false);
@@ -29,10 +30,11 @@ export default function OpsStatusView({
   const [statusMsg, setStatusMsg] = useState('');
 
   const loadAll = useCallback(async () => {
-    const [o, s, c] = await Promise.all([
+    const [o, s, c, w] = await Promise.all([
       api.getOpsStatus(),
       api.getSensors(regionId),
       api.getModeComparison(),
+      api.getLiveWeather(regionId),
     ]);
     setOps(o);
     setSensorsData(s);
@@ -40,6 +42,7 @@ export default function OpsStatusView({
       setIngestSensorId(s.sensors[0].id);
     }
     setComparison(c);
+    setRegionalWeather(w);
 
     try {
       const aud = await api.getAuditLogs(25);
@@ -83,12 +86,19 @@ export default function OpsStatusView({
     }
   };
 
+  const activeMode = ops?.operating_mode?.mode || operatingMode;
+
   const handleTestIngest = async (e) => {
     e.preventDefault();
+    if (activeMode === 'live') {
+      setStatusMsg('Test telemetry ingestion is blocked in LIVE mode.');
+      return;
+    }
     try {
       const res = await api.ingestSensorObservation(ingestSensorId, {
         water_level_m: Number(ingestLevel),
         rainfall_mm_h: Number(ingestRain),
+        metadata: { source: 'ops_test_ingest', is_synthetic: true },
       });
       setStatusMsg(
         `Ingested ${ingestSensorId}: ${ingestLevel}m${res.abnormal_change ? ' [ABNORMAL RATE-OF-RISE DETECTED]' : ''}`
@@ -240,6 +250,21 @@ export default function OpsStatusView({
           </div>
         </div>
 
+        {/* Regional Weather Summary for Selected City */}
+        <div className="raksha-card p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div>
+            <span className="font-bold text-[#202124] uppercase">Regional Weather ({regionId})</span>
+            <p className="text-[11px] text-[#737373]">
+              {regionalWeather?.weather?.observations?.[0]
+                ? `Rainfall: ${regionalWeather.weather.observations[0].rainfall_mm_h ?? 0} mm/h • Source: ${regionalWeather.weather.source_name || 'Open-Meteo'}`
+                : 'Live regional weather feed unavailable or awaiting sync.'}
+            </p>
+          </div>
+          <span className="px-2.5 py-1 rounded-full bg-[#FFF9F5] border border-[#F0E5DD] text-[10px] font-bold text-[#737373]">
+            {regionalWeather?.weather?.status === 'connected' ? 'LIVE WEATHER' : 'WEATHER ADVISORY'}
+          </span>
+        </div>
+
         {/* External Live Data Adapters */}
         <div className="raksha-card overflow-hidden">
           <div className="p-4 bg-[#FFF9F5] border-b border-[#F0E5DD] flex flex-wrap items-center justify-between gap-2">
@@ -280,7 +305,9 @@ export default function OpsStatusView({
                     <td className="p-3 font-mono text-[11px] text-[#737373]">
                       {src.last_sync_at ? new Date(src.last_sync_at).toLocaleTimeString() : '—'}
                     </td>
-                    <td className="p-3 text-[11px] text-[#737373] max-w-xs truncate">{src.error || (src.is_live_verified ? 'Live verified' : 'Awaiting poll')}</td>
+                    <td className="p-3 text-[11px] text-[#737373] max-w-md whitespace-normal break-words">
+                      {src.error || (src.status === 'not_configured' ? 'Feed not configured (API key/endpoint required for live ingestion).' : src.is_live_verified ? 'Live verified' : 'Awaiting poll')}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -306,7 +333,7 @@ export default function OpsStatusView({
                           : 'bg-slate-100 text-[#737373] border-[#F0E5DD]'
                       }`}
                     >
-                      {s.computed_status}
+                      {s.computed_status === 'offline' ? 'OFFLINE (NO HARDWARE)' : s.computed_status}
                     </span>
                   </div>
                   <div className="text-[11px] text-[#737373] font-mono">
@@ -328,7 +355,17 @@ export default function OpsStatusView({
           </div>
 
           <form onSubmit={handleTestIngest} className="raksha-card p-4 space-y-3 text-xs">
-            <h3 className="text-sm font-bold text-[#202124]">Ingest IoT Telemetry Packet</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-[#202124]">Ingest Test IoT Telemetry</h3>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                SIM/HYBRID ONLY
+              </span>
+            </div>
+            {activeMode === 'live' && (
+              <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-[11px] font-semibold">
+                Test telemetry ingestion is disabled in LIVE mode to prevent synthetic data from polluting live operations.
+              </div>
+            )}
             <div>
               <label className="text-[#737373] font-semibold block mb-1">Sensor Node</label>
               <select
@@ -365,7 +402,8 @@ export default function OpsStatusView({
             </div>
             <button
               type="submit"
-              className="w-full py-2.5 rounded-xl raksha-btn-primary font-bold flex items-center justify-center gap-2"
+              disabled={activeMode === 'live'}
+              className="w-full py-2.5 rounded-xl raksha-btn-primary font-bold flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <Send className="w-3.5 h-3.5" /> Push Telemetry Sample
             </button>

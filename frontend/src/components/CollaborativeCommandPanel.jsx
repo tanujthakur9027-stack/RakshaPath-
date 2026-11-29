@@ -61,11 +61,7 @@ export default function CollaborativeCommandPanel({
   const ensureAuth = async () => {
     const sess = api.getSession();
     if (sess?.access_token) return sess;
-    return await api.login({
-      userId: currentUser?.user_id || 'dispatcher-lead',
-      role: currentUser?.role || 'commander',
-      displayName: currentUser?.display_name || 'Command Officer',
-    });
+    throw new Error('Authentication required: sign in with Dispatcher, Commander, or Admin role.');
   };
 
   const handleClaim = async (incId, force = false) => {
@@ -433,6 +429,16 @@ export default function CollaborativeCommandPanel({
                   {rep.description || 'Field observation'} {rep.water_depth_cm != null ? `• Water Depth: ${rep.water_depth_cm} cm` : ''}
                 </p>
                 <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {rep.linked_incident_id && (
+                    <button
+                      type="button"
+                      disabled={busyId === rep.linked_incident_id}
+                      onClick={() => handleClaim(rep.linked_incident_id)}
+                      className="px-2 py-0.5 rounded bg-[#FCE9DD] hover:bg-[#F6B17A]/40 text-[#9A3412] border border-[#F6B17A] text-[10px] font-bold"
+                    >
+                      Claim &amp; Dispatch {rep.linked_incident_id}
+                    </button>
+                  )}
                   {rep.photo_path && (
                     <span className="inline-flex items-center gap-1 text-[10px] text-[#E87532]">
                       <Camera className="w-3 h-3" /> Photo Attached

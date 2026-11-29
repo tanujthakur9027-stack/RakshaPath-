@@ -27,6 +27,7 @@ import { api } from './api/client';
 import { realtimeClient } from './api/realtimeClient';
 import { getDevicePosition } from './api/geolocation';
 import { CITY_PRESETS, NETWORK_NODES, VEHICLE_PROFILES } from './api/embeddedEngine';
+import { deriveUnitVehicleProfile, formatDisplayName } from './api/reportUtils';
 
 const ALL_VIEWS = [
   'splash',
@@ -89,8 +90,15 @@ export default function App() {
   const [activeView, setActiveView] = useState(initialHash === 'splash' ? 'login' : initialHash);
 
   // Core Auth & Role State
+  const [lang, setLang] = useState(() => localStorage.getItem('rakshapath_lang') || 'en');
+  const handleSelectLang = (nextLang) => {
+    setLang(nextLang);
+    localStorage.setItem('rakshapath_lang', nextLang);
+  };
   const [currentUser, setCurrentUser] = useState(() => api.getSession()?.user || null);
-  const [currentRole, setCurrentRole] = useState(() => api.getSession()?.user?.display_name || 'Citizen');
+  const [currentRole, setCurrentRole] = useState(() =>
+    formatDisplayName(api.getSession()?.user?.display_name || 'Citizen', api.getSession()?.user?.role || 'citizen')
+  );
   const userRole = currentUser?.role || 'citizen';
 
   const allowedOpsTabs = useMemo(() => {
@@ -120,17 +128,17 @@ export default function App() {
 
   // Core City & Hazard State
   const [currentCityId, setCurrentCityId] = useState('lucknow');
-  const [disasterType, setDisasterType] = useState('flood');
+  const [disasterType, setDisasterType] = useState('auto');
   const [isCivilianMode, setIsCivilianMode] = useState(false);
   const [wsStatus, setWsStatus] = useState('disconnected');
   const [operatingMode, setOperatingMode] = useState('hybrid');
   const [realtimeTick, setRealtimeTick] = useState(0);
   const [liveCrewDispatch, setLiveCrewDispatch] = useState(null);
 
-  // Selected Territory & Endpoints
+  // Selected Territory & Endpoints (Issue 10: originNodeId defaults to null)
   const [selectedState, setSelectedState] = useState('Uttar Pradesh');
   const [selectedDistrict, setSelectedDistrict] = useState('Lucknow');
-  const [originNodeId, setOriginNodeId] = useState('UP_GOMTI_CHOKE');
+  const [originNodeId, setOriginNodeId] = useState(null);
   const [destNodeId, setDestNodeId] = useState('UP_SGPGI_LKO');
   const [customRouteEndpoints, setCustomRouteEndpoints] = useState(null);
 
@@ -186,8 +194,9 @@ export default function App() {
     setCurrentCityId(cityId);
     setSelectedState(preset.state);
     setSelectedDistrict(preset.district);
-    setOriginNodeId(preset.defaultOrigin);
+    setOriginNodeId(null);
     setDestNodeId(preset.defaultDest);
+    setDisasterType('auto');
     setCustomRouteEndpoints(null);
     setMapCenter(preset.coords);
   }, []);
@@ -196,21 +205,23 @@ export default function App() {
     setSelectedState(state);
     const firstDistrict = Object.values(NETWORK_NODES).find((n) => n.state === state)?.district || '';
     setSelectedDistrict(firstDistrict);
-    const stateNodes = Object.entries(NETWORK_NODES).filter(([_, n]) => n.state === state);
-    if (stateNodes.length > 1) {
-      setOriginNodeId(stateNodes[0][0]);
-      setDestNodeId(stateNodes[1][0]);
-      setMapCenter([stateNodes[0][1].lon, stateNodes[0][1].lat]);
+    const stateNodes = Object.entries(NETWORK_NODES).filter(([, n]) => n.state === state);
+    setOriginNodeId(null);
+    if (stateNodes.length > 0) {
+      const hosp = stateNodes.find(([, n]) => n.category === 'Hospital') || stateNodes[0];
+      setDestNodeId(hosp[0]);
+      setMapCenter([hosp[1].lon, hosp[1].lat]);
     }
   };
 
   const handleSelectDistrict = (district) => {
     setSelectedDistrict(district);
-    const distNodes = Object.entries(NETWORK_NODES).filter(([_, n]) => n.district === district);
-    if (distNodes.length > 1) {
-      setOriginNodeId(distNodes[0][0]);
-      setDestNodeId(distNodes[1][0]);
-      setMapCenter([distNodes[0][1].lon, distNodes[0][1].lat]);
+    const distNodes = Object.entries(NETWORK_NODES).filter(([, n]) => n.district === district);
+    setOriginNodeId(null);
+    if (distNodes.length > 0) {
+      const hosp = distNodes.find(([, n]) => n.category === 'Hospital') || distNodes[0];
+      setDestNodeId(hosp[0]);
+      setMapCenter([hosp[1].lon, hosp[1].lat]);
     }
   };
 
@@ -277,24 +288,40 @@ export default function App() {
     }
   };
 
+  // Derive assigned unit & lock vehicle profile for Field Crew (Issues 22 & 23)
+  const assignedUnit = useMemo(() => {
+    if (userRole !== 'field_crew') return null;
+    const targetId = currentUser?.unit_id || 'AMB-01';
+    return (fleet || []).find((u) => (u.unit_id || u.id) === targetId) || fleet?.[0] || { unit_id: targetId, class_id: 'ambulance' };
+  }, [userRole, currentUser?.unit_id, fleet]);
+
+  const effectiveVehicleType = useMemo(() => {
+    if (userRole === 'field_crew' && assignedUnit) {
+      return deriveUnitVehicleProfile(assignedUnit, 'ambulance').key;
+    }
+    return vehicleType;
+  }, [userRole, assignedUnit, vehicleType]);
+
   const vehicleEval = useMemo(() => {
-    return api.evaluateHazard(waterDepth, damageLevel, debrisLevel, vehicleType);
-  }, [waterDepth, damageLevel, debrisLevel, vehicleType]);
+    return api.evaluateHazard(waterDepth, damageLevel, debrisLevel, effectiveVehicleType);
+  }, [waterDepth, damageLevel, debrisLevel, effectiveVehicleType]);
 
   const recalculateRoute = useCallback(
     async (overrideOpts = null) => {
       try {
         const opts = overrideOpts || customRouteEndpoints || {};
+        if (!originNodeId && !opts.originCoords) return;
+        const haz = opts.effectiveHazard || (disasterType === 'auto' ? 'flood' : disasterType);
         const res = await api.computeRoute(
           originNodeId,
           destNodeId,
-          vehicleType,
+          effectiveVehicleType,
           waterDepth,
           damageLevel,
           debrisLevel,
           incidents,
           currentCityId,
-          disasterType,
+          haz,
           { ...opts, severity: prioritySeverity }
         );
         setRouteData(res);
@@ -305,7 +332,7 @@ export default function App() {
     [
       originNodeId,
       destNodeId,
-      vehicleType,
+      effectiveVehicleType,
       waterDepth,
       damageLevel,
       debrisLevel,
@@ -488,6 +515,8 @@ export default function App() {
   return (
     <div className="flex flex-col h-screen w-screen bg-[#FFF9F5] font-sans overflow-hidden text-[#202124]">
       <Header
+        lang={lang}
+        onSelectLang={handleSelectLang}
         activeView={activeView}
         onSelectView={handleSelectView}
         currentUser={currentUser}
@@ -554,6 +583,7 @@ export default function App() {
       {/* 3. Main Home / Input Page */}
       {!isOpsRestricted && activeView === 'home' && (
         <HomeInputView
+          lang={lang}
           currentUser={currentUser}
           currentCityId={currentCityId}
           onSelectCity={handleSelectCity}
@@ -567,8 +597,9 @@ export default function App() {
           onGeolocate={handleGeolocate}
           disasterType={disasterType}
           onSelectDisaster={setDisasterType}
-          vehicleType={vehicleType}
+          vehicleType={effectiveVehicleType}
           onSelectVehicle={setVehicleType}
+          isVehicleLocked={userRole === 'field_crew'}
           priority={priority}
           onSelectPriority={(pId, sev) => {
             setPriority(pId);
@@ -593,8 +624,11 @@ export default function App() {
       {/* 4. Separate Route Output Page */}
       {!isOpsRestricted && activeView === 'route' && (
         <RouteOutputView
+          lang={lang}
+          currentUser={currentUser}
+          assignedUnit={assignedUnit}
           currentCityId={currentCityId}
-          disasterType={disasterType}
+          disasterType={customRouteEndpoints?.effectiveHazard || (disasterType === 'auto' ? 'flood' : disasterType)}
           routeData={routeData}
           hospitals={hospitals}
           fleet={fleet}
@@ -605,17 +639,18 @@ export default function App() {
           originName={originName}
           destName={destName}
           userGpsCoords={userGpsCoords}
-          vehicleType={vehicleType}
+          vehicleType={effectiveVehicleType}
+          priority={priority}
           onRecalculate={() => recalculateRoute()}
           onBackToHome={() => handleSelectView('home')}
           onOpenReport={() => setIsReportOpen(true)}
-          onOpenSOS={() => setIsSOSOpen(true)}
         />
       )}
 
       {/* 5. My Reports Page */}
       {!isOpsRestricted && activeView === 'reports' && (
         <MyReportsView
+          lang={lang}
           currentCityId={currentCityId}
           selectedState={selectedState}
           selectedDistrict={selectedDistrict}
@@ -646,6 +681,7 @@ export default function App() {
           disasterType={disasterType}
           onReportIncident={handleReportIncident}
           onFindRouteView={() => handleSelectView('home')}
+          onOpenReportsView={() => handleSelectView('reports')}
         />
       )}
 
@@ -679,11 +715,12 @@ export default function App() {
           destCoords={destCoords}
           originName={originName}
           destName={destName}
-          vehicleType={vehicleType}
+          vehicleType={effectiveVehicleType}
           liveCrewDispatch={liveCrewDispatch}
           onReportIncident={handleReportIncident}
           selectedState={selectedState}
           selectedDistrict={selectedDistrict}
+          wsStatus={wsStatus}
         />
       )}
 

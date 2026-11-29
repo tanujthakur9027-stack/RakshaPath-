@@ -264,28 +264,42 @@ class EmergencyRouter:
                     coordinates.append([u_node["x"], u_node["y"]])
                 coordinates.append([v_node["x"], v_node["y"]])
 
+            seg_dist_km = round(edge_dict.get("length", 0.0) / 1000.0, 2)
+            seg_min = round(e_dur / 60.0, 2)
             segments.append({
                 "from_node": u,
                 "to_node": v,
                 "name": edge_dict.get("name", "Unnamed Road"),
+                "road_name": edge_dict.get("name", "Unnamed Road"),
                 "length_m": round(edge_dict.get("length", 0.0), 1),
+                "distance_km": seg_dist_km,
                 "duration_sec": round(e_dur, 1),
+                "transit_time_min": seg_min,
                 "water_depth_m": round(depth_m, 3),
                 "pass_probability": round(e_prob, 4),
+                "is_passable": e_prob >= 0.45,
                 "is_bridge": bool(edge_dict.get("is_bridge", False))
             })
 
         overall_reliability = round(math.exp(cum_log_reliability) * 100.0, 1)
-        eta_minutes = round(total_duration_sec / 60.0, 1)
+        total_distance_km = round(sum(s["distance_km"] for s in segments), 2)
+        eta_minutes = round(sum(s["transit_time_min"] for s in segments), 1)
+
+        flagged = [s for s in segments if not s["is_passable"] or s["pass_probability"] < 0.80]
+        if flagged:
+            status_reason = f"Passes {len(flagged)} flagged segment(s) (max water {round(max_flood_depth * 100)} cm)"
+        else:
+            status_reason = "All segments clear for selected vehicle"
 
         return {
             "path_nodes": path,
             "coordinates": coordinates,
-            "total_distance_km": round(total_length_m / 1000.0, 2),
+            "total_distance_km": total_distance_km,
             "total_duration_minutes": eta_minutes,
             "overall_reliability_pct": overall_reliability,
             "max_water_depth_m": round(max_flood_depth, 3),
             "min_segment_passability": round(min_pass_prob, 4),
+            "status_reason": status_reason,
             "segments": segments,
             "is_feasible": True
         }
@@ -313,6 +327,14 @@ class EmergencyRouter:
             return {
                 "success": False,
                 "message": "Origin and destination are identical or could not be mapped to street network."
+            }
+
+        orig_snap_m = haversine_distance_m(origin_lat, origin_lon, self.G.nodes[orig_node]["y"], self.G.nodes[orig_node]["x"])
+        dest_snap_m = haversine_distance_m(dest_lat, dest_lon, self.G.nodes[dest_node]["y"], self.G.nodes[dest_node]["x"])
+        if orig_snap_m > 35000.0 or dest_snap_m > 35000.0:
+            return {
+                "success": False,
+                "message": "Origin or destination is outside this city road network (>35 km)."
             }
 
         # 1. Primary route computation
@@ -360,16 +382,18 @@ class EmergencyRouter:
             common_edges = primary_edges.intersection(backup_edges)
             diversity_ratio = round(1.0 - (len(common_edges) / max(1, len(primary_edges))), 3)
 
+        has_distinct = backup is not None and diversity_ratio > 0.10
         return {
             "success": True,
             "vehicle_class": vehicle_class,
             "start_hour": start_hour,
             "scenario_id": scenario_id,
             "severity": severity,
+            "graph_source": self.G.graph.get("graph_source", "city_road_network"),
             "primary_route": primary,
             "backup_route": backup if backup else primary,
             "diversity_ratio": diversity_ratio,
-            "has_distinct_backup": backup is not None and diversity_ratio > 0.15
+            "has_distinct_backup": has_distinct
         }
 
 router = EmergencyRouter()

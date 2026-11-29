@@ -5,7 +5,7 @@ models, risk categories, geospatial styling, and emergency recommendations.
 Strictly NEVER uses the flood model to predict earthquakes or landslides.
 """
 from abc import ABC, abstractmethod
-from typing import Dict, Any, List, Tuple
+from typing import Dict, Any, List, Optional, Tuple
 
 
 class HazardModule(ABC):
@@ -411,3 +411,123 @@ def evaluate_multi_hazard_edge(
         vehicle_class=vehicle_class,
         scenario_intensity=scenario_intensity,
     )
+
+
+def evaluate_hazard_terrain_plausibility(hazard_type: str, region_data: Dict[str, Any]) -> Dict[str, Any]:
+    """Checks whether a selected hazard fits the region's terrain/geography."""
+    terrain = region_data.get("terrain", {})
+    avg_slope = float(terrain.get("avg_slope_pct", 1.5))
+    is_coastal = bool(region_data.get("is_coastal", False)) or region_data.get("id") in ("mumbai", "chennai", "kolkata")
+
+    if hazard_type == "landslide" and avg_slope < 5.0:
+        return {
+            "plausible": False,
+            "note": f"Unlikely in this area: {region_data.get('name', 'this region')} is a flat plain (avg slope {avg_slope}%).",
+        }
+    if hazard_type == "cyclone" and not is_coastal:
+        return {
+            "plausible": False,
+            "note": f"Unlikely in this area: {region_data.get('name', 'this region')} is an inland city; severe rainfall or wind advisory may apply instead.",
+        }
+    return {"plausible": True, "note": None}
+
+
+def suggest_hazard_from_signals(
+    lat: float,
+    lon: float,
+    region_data: Dict[str, Any],
+    weather_obs: Optional[Dict[str, Any]] = None,
+    river_obs: Optional[Dict[str, Any]] = None,
+    nearby_verified_reports: Optional[List[Dict[str, Any]]] = None,
+    device_shaking_confirmed: bool = False,
+) -> Dict[str, Any]:
+    """
+    Combines live weather, river discharge, verified nearby reports (~5 km, 6h),
+    and optional confirmed device shaking into an honest hazard suggestion.
+    Never auto-declares an earthquake from device motion alone.
+    """
+    scores: Dict[str, float] = {
+        "flood": 0.0,
+        "urban_waterlogging": 0.0,
+        "severe_rainfall": 0.0,
+        "cyclone": 0.0,
+        "landslide": 0.0,
+        "earthquake": 0.0,
+    }
+    reasons: List[str] = []
+    sources_used: List[str] = []
+
+    if weather_obs:
+        sources_used.append("Open-Meteo Weather")
+        rain_mm = float(weather_obs.get("rainfall_mm_h") or 0.0)
+        wind_kph = float((weather_obs.get("raw") or {}).get("wind_speed_10m_kph") or 0.0)
+        if rain_mm >= 20.0:
+            scores["severe_rainfall"] += 0.45
+            scores["urban_waterlogging"] += 0.40
+            scores["flood"] += 0.30
+            reasons.append(f"Heavy rainfall ({rain_mm:.1f} mm/h)")
+        elif rain_mm >= 5.0:
+            scores["urban_waterlogging"] += 0.30
+            scores["severe_rainfall"] += 0.25
+            reasons.append(f"Moderate rainfall ({rain_mm:.1f} mm/h)")
+        if wind_kph >= 55.0:
+            scores["cyclone"] += 0.45
+            reasons.append(f"Strong winds ({wind_kph:.0f} km/h)")
+
+    if river_obs:
+        sources_used.append("Open-Meteo GloFAS River Discharge")
+        discharge = float(river_obs.get("discharge_cumecs") or 0.0)
+        if discharge >= 800.0:
+            scores["flood"] += 0.50
+            reasons.append(f"Elevated river discharge ({discharge:.0f} m³/s)")
+        elif discharge >= 250.0:
+            scores["flood"] += 0.25
+
+    reports = nearby_verified_reports or []
+    if reports:
+        sources_used.append(f"Verified Field Reports ({len(reports)} within 5 km / 6h)")
+        for rep in reports:
+            ht = str(rep.get("hazard_type") or "").lower()
+            if "flood" in ht or float(rep.get("water_depth_cm") or 0) >= 25:
+                scores["flood"] += 0.35
+                scores["urban_waterlogging"] += 0.25
+            elif "landslide" in ht:
+                scores["landslide"] += 0.45
+            elif "quake" in ht or "bridge" in ht or "collapse" in ht:
+                scores["earthquake"] += 0.30
+            elif "cyclone" in ht or "tree" in ht:
+                scores["cyclone"] += 0.30
+        reasons.append(f"{len(reports)} verified nearby report(s)")
+
+    if device_shaking_confirmed:
+        sources_used.append("User-confirmed shaking signal (weak)")
+        # Treat as a weak signal only — never auto-declare earthquake alone
+        scores["earthquake"] += 0.25
+        reasons.append("User-confirmed sudden shaking (weak signal)")
+
+    top_hazard, top_score = max(scores.items(), key=lambda kv: kv[1])
+    confidence = round(min(0.95, max(0.20, top_score)), 2)
+
+    if top_score < 0.40:
+        return {
+            "suggested_hazard": "multi-hazard",
+            "confidence": confidence,
+            "is_multi_hazard": True,
+            "reason": (
+                "No single dominant live hazard signal detected; routing conservatively on combined risk."
+                if not reasons
+                else f"Low single-hazard confidence ({', '.join(reasons)}); using combined multi-hazard risk."
+            ),
+            "sources_used": sources_used or ["Regional Baseline"],
+            "terrain_check": {"plausible": True, "note": None},
+        }
+
+    terrain_check = evaluate_hazard_terrain_plausibility(top_hazard, region_data)
+    return {
+        "suggested_hazard": top_hazard,
+        "confidence": confidence,
+        "is_multi_hazard": False,
+        "reason": "; ".join(reasons) if reasons else f"Based on live telemetry for {region_data.get('name', 'area')}.",
+        "sources_used": sources_used,
+        "terrain_check": terrain_check,
+    }

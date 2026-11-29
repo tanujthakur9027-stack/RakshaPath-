@@ -161,7 +161,7 @@ export default function NationalDashboardView({ onDeployRegion = () => {} }) {
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <h3 className="font-bold text-sm text-[#202124]">{b.name}</h3>
-                    <p className="text-[11px] text-[#737373] line-clamp-1">{b.states.join(', ')}</p>
+                    <p className="text-[11px] text-[#737373] break-words">{b.states.join(', ')}</p>
                   </div>
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border ${
@@ -305,7 +305,7 @@ export default function NationalDashboardView({ onDeployRegion = () => {} }) {
                             : 'bg-slate-100 text-[#737373] border-[#F0E5DD]'
                         }`}
                       >
-                        {st.computed_status}
+                        {st.computed_status === 'offline' ? 'OFFLINE (NO HARDWARE)' : st.computed_status}
                       </span>
                     </div>
                     <div className="text-[#737373] font-mono text-[11px]">

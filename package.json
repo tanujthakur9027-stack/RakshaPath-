@@ -1,8 +1,20 @@
 {
   "name": "rakshapath",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
-  "description": "RakshaPath (रक्षापथ) - National Emergency Mobility Network & Autonomous Disaster Corridor AI",
+  "description": "RakshaPath 3.0 — Flood-Safe Emergency Routing, Field Crew Telemetry & Disaster Dispatch Platform",
+  "keywords": [
+    "disaster-response",
+    "emergency-routing",
+    "flood-prediction",
+    "hungarian-algorithm",
+    "fastapi",
+    "react",
+    "maplibre-gl",
+    "simpy",
+    "lightgbm",
+    "rakshapath"
+  ],
   "scripts": {
     "dev": "npm --prefix frontend run dev",
     "build": "npm --prefix frontend run build",

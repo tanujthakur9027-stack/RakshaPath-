@@ -1,19 +1,20 @@
-# 🛡️ RakshaPath (रक्षापथ)
-### National Emergency Mobility Network • Autonomous Disaster Corridor AI
+# 🛡️ RakshaPath 3.0 (रक्षापथ)
+### Flood-Safe Emergency Routing, Field Crew Telemetry & Disaster Dispatch Platform
 
-[![Hackathon Ready](https://img.shields.io/badge/Hackathon-Submission%20Ready-gold.svg)](file:///HACKATHON_SUBMISSION.md)
+[![Hackathon Ready](https://img.shields.io/badge/Hackathon-Submission%20Ready-gold.svg)](HACKATHON_SUBMISSION.md)
 [![Vercel Deployment](https://img.shields.io/badge/Vercel-Edge%20Ready-black.svg?logo=vercel)](https://vercel.com)
-[![Pytest](https://img.shields.io/badge/pytest-22%20passed-emerald)](file:///tests)
 [![Python](https://img.shields.io/badge/Python-3.11-blue)](https://python.org)
-[![FastAPI](https://img.shields.io/badge/FastAPI-1.0.0-cyan)](https://fastapi.tiangolo.com)
+[![FastAPI](https://img.shields.io/badge/FastAPI-3.0.0-cyan)](https://fastapi.tiangolo.com)
 [![React](https://img.shields.io/badge/React-19-blue)](https://react.dev)
 [![MapLibre](https://img.shields.io/badge/MapLibre%20GL-6.13-purple)](https://maplibre.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-> 🏆 **Hackathon Evaluator Quick Links**:
-> - 📄 [Hackathon Submission Dossier (Pitch & Q&A)](file:///HACKATHON_SUBMISSION.md)
-> - 🎬 [Live Presentation & 3-Minute Demo Script](file:///DEMO_SCRIPT.md)
-> - 🌐 **Live Web Application**: Deploy in 30s on [Vercel](https://vercel.com) or run locally on `http://localhost:5173`
+> 🏆 **Evaluator Quick Links**:
+> - 📄 [Hackathon Submission Dossier (Pitch & Q&A)](HACKATHON_SUBMISSION.md)
+> - 🎬 [Live Presentation & 3-Minute Demo Script](DEMO_SCRIPT.md)
+> - 🌐 **Web Application**: Run locally on `http://localhost:5173` with FastAPI backend on `http://localhost:8000`
+
+**Repository Topics**: `disaster-response` · `emergency-routing` · `flood-prediction` · `hungarian-algorithm` · `fastapi` · `react` · `maplibre-gl` · `simpy` · `lightgbm` · `rakshapath`
 
 ---
 

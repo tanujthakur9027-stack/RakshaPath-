@@ -279,6 +279,7 @@ export default function MapView({
 
     // 1. Hospital / Shelter Markers
     (Array.isArray(hospitals) ? hospitals : []).forEach((h) => {
+      if (h.lat == null || h.lon == null) return;
       const el = document.createElement('div');
       el.className =
         'flex items-center justify-center w-8 h-8 rounded-full bg-slate-900 border-2 border-emerald-400 text-emerald-400 font-bold shadow-lg shadow-emerald-950/60 cursor-pointer transform hover:scale-110 transition-transform';
@@ -346,6 +347,7 @@ export default function MapView({
 
     // 3. Incident Markers
     (Array.isArray(incidents) ? incidents : []).forEach((inc) => {
+      if (inc.lat == null || inc.lon == null) return;
       const isSelected = selectedIncident && selectedIncident.id === inc.id;
       const el = document.createElement('div');
       const isCritical = inc.severity === 'Critical' || inc.severity === 'P1';
@@ -383,10 +385,11 @@ export default function MapView({
     // 4. Origin & Destination Markers
     if (originCoords) {
       const elOrigin = document.createElement('div');
-      elOrigin.className = 'flex items-center justify-center w-8 h-8 rounded-full bg-emerald-500 border-2 border-white text-white font-bold shadow-xl animate-bounce';
+      elOrigin.className = 'flex items-center justify-center w-8 h-8 rounded-full bg-emerald-500 border-2 border-white text-white font-bold shadow-xl';
       elOrigin.innerHTML = '🟢';
       const originMarker = new maplibregl.Marker({ element: elOrigin })
         .setLngLat(originCoords)
+        .setPopup(new maplibregl.Popup({ offset: 12, closeButton: false }).setHTML(`<div style="background:#fff;color:#065f46;padding:6px 10px;border-radius:8px;border:1px solid #a7f3d0;font-size:11px;font-weight:700;">Origin: ${originName}</div>`))
         .addTo(map.current);
       markersRef.current.endpoints.push(originMarker);
     }
@@ -397,17 +400,26 @@ export default function MapView({
       elDest.innerHTML = '🏁';
       const destMarker = new maplibregl.Marker({ element: elDest })
         .setLngLat(destCoords)
+        .setPopup(new maplibregl.Popup({ offset: 12, closeButton: false }).setHTML(`<div style="background:#fff;color:#9f1239;padding:6px 10px;border-radius:8px;border:1px solid #fecdd3;font-size:11px;font-weight:700;">Destination: ${destName}</div>`))
         .addTo(map.current);
       markersRef.current.endpoints.push(destMarker);
     }
 
-    if (userGpsCoords) {
+    const gpsDifferentFromOrigin =
+      userGpsCoords &&
+      (!originCoords ||
+        Math.hypot(userGpsCoords[0] - originCoords[0], userGpsCoords[1] - originCoords[1]) > 0.0006);
+
+    if (gpsDifferentFromOrigin) {
       const elGps = document.createElement('div');
-      elGps.className = 'flex items-center justify-center w-8 h-8 rounded-full bg-sky-500 border-2 border-white text-white font-bold shadow-xl ring-4 ring-sky-400/40';
-      elGps.innerHTML = '📍';
+      elGps.className = 'flex flex-col items-center cursor-pointer';
+      elGps.innerHTML = `
+        <div class="flex items-center justify-center w-8 h-8 rounded-full bg-sky-600 border-2 border-white text-white font-bold shadow-xl ring-4 ring-sky-400/40">📍</div>
+        <span style="margin-top:2px;background:#0369a1;color:#fff;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.2);">Your GPS</span>
+      `;
       const gpsMarker = new maplibregl.Marker({ element: elGps })
         .setLngLat(userGpsCoords)
-        .setPopup(new maplibregl.Popup({ offset: 12, closeButton: false }).setHTML('<div style="background:#0f172a;color:#38bdf8;padding:6px 10px;border-radius:6px;font-size:11px;font-weight:700;">Your Live GPS Location</div>'))
+        .setPopup(new maplibregl.Popup({ offset: 12, closeButton: false }).setHTML('<div style="background:#fff;color:#0369a1;padding:6px 10px;border-radius:8px;border:1px solid #bae6fd;font-size:11px;font-weight:700;">Your Live GPS Location</div>'))
         .addTo(map.current);
       markersRef.current.endpoints.push(gpsMarker);
     }

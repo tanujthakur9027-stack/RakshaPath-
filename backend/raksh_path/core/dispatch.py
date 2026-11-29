@@ -421,8 +421,22 @@ class DispatchEngine:
         if not candidate_units:
             return {"trigger_reason": trigger_reason, "evaluated_incidents": len(all_target_incidents), "proposals": []}
 
-        # Limit pool to nearest/diverse units for speed
-        candidate_units = candidate_units[:14]
+        # Select a diverse pool across all vehicle classes (up to 4 per class, capped at 14)
+        diverse_pool: List[Dict[str, Any]] = []
+        class_counts: Dict[str, int] = {}
+        for u in candidate_units:
+            cid = u.get("class_id", "ambulance")
+            if class_counts.get(cid, 0) < 4:
+                diverse_pool.append(u)
+                class_counts[cid] = class_counts.get(cid, 0) + 1
+        if len(diverse_pool) < 14:
+            seen_ids = {u["unit_id"] for u in diverse_pool}
+            for u in candidate_units:
+                if u["unit_id"] not in seen_ids:
+                    diverse_pool.append(u)
+                    if len(diverse_pool) >= 14:
+                        break
+        candidate_units = diverse_pool[:14]
         current_assignment_by_inc: Dict[str, Dict[str, Any]] = {
             m["incident_id"]: m for m in region_missions
         }

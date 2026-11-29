@@ -14,6 +14,7 @@ import {
   FileText
 } from 'lucide-react';
 import MissionSimulationControl from './MissionSimulationControl';
+import { deriveRouteStatus } from '../api/reportUtils';
 
 export default function RouteMetricsHUD({
   routeData,
@@ -29,13 +30,13 @@ export default function RouteMetricsHUD({
   if (!routeData || !routeData.safe_corridor) return null;
 
   const { safe_corridor, shortest_naive, comparison } = routeData;
-  const isOptimal =
-    safe_corridor.safety_grade?.includes('GRADE A') ||
-    safe_corridor.average_risk_multiplier <= 1.3;
-  const displayGrade =
-    safe_corridor.average_risk_multiplier <= 1.3
-      ? 'GRADE A - OPTIMAL'
-      : safe_corridor.safety_grade || 'GRADE B - CAUTION';
+  const routeStatus = deriveRouteStatus(routeData);
+  const isOptimal = routeStatus.code === 'safe';
+  const displayGrade = routeStatus.isBlocked
+    ? 'ROUTE BLOCKED'
+    : routeStatus.code === 'safe'
+    ? 'GRADE A - OPTIMAL'
+    : routeStatus.label.toUpperCase();
 
   return (
     <div className="absolute top-4 left-4 right-4 z-20 pointer-events-none flex flex-col items-center select-none gap-2">
@@ -49,8 +50,10 @@ export default function RouteMetricsHUD({
           >
             <Sliders className="w-3.5 h-3.5 text-[#E87532] group-hover:rotate-90 transition-transform" />
             <span>View Route Metrics</span>
-            <span className="text-[11px] font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200/60 font-semibold">
-              {safe_corridor.total_distance_km} km • {safe_corridor.estimated_transit_time_min} mins • x{safe_corridor.average_risk_multiplier}
+            <span className={`text-[11px] font-mono px-2 py-0.5 rounded-full border font-semibold ${routeStatus.badgeClass}`}>
+              {routeStatus.isBlocked
+                ? 'Blocked'
+                : `${safe_corridor.total_distance_km} km • ${safe_corridor.estimated_transit_time_min} mins • x${safe_corridor.average_risk_multiplier}`}
             </span>
             <ChevronDown className="w-3.5 h-3.5 text-[#E87532] animate-pulse" />
           </button>

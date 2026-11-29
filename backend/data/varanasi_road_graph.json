@@ -1,0 +1,1279 @@
+{
+  "graph": {
+    "crs": "EPSG:4326",
+    "name": "Varanasi Drivable Emergency Network",
+    "graph_source": "city_road_network"
+  },
+  "nodes": {
+    "VNS_BHU": {
+      "name": "BHU Sir Sunderlal Apex Trauma Center",
+      "y": 25.275,
+      "x": 82.998,
+      "elevation_m": 80.5,
+      "zone_type": "medical"
+    },
+    "VNS_LANKA": {
+      "name": "Lanka Crossing (BHU Gate)",
+      "y": 25.2795,
+      "x": 82.999,
+      "elevation_m": 79.0,
+      "zone_type": "urban"
+    },
+    "VNS_ASSI": {
+      "name": "Assi Ghat Riverfront Road",
+      "y": 25.289,
+      "x": 83.0065,
+      "elevation_m": 65.5,
+      "zone_type": "lowland_critical"
+    },
+    "VNS_DASHASHWAMEDH": {
+      "name": "Dashashwamedh / Godowlia Ghat Road",
+      "y": 25.3075,
+      "x": 83.01,
+      "elevation_m": 66.0,
+      "zone_type": "lowland_critical"
+    },
+    "VNS_GHATS_SAR": {
+      "name": "Kashi Ghats NDRF Water Rescue Base",
+      "y": 25.31,
+      "x": 83.012,
+      "elevation_m": 68.0,
+      "zone_type": "lowland"
+    },
+    "VNS_GODOWLIA": {
+      "name": "Godowlia - Maidagin Arterial",
+      "y": 25.311,
+      "x": 83.004,
+      "elevation_m": 76.5,
+      "zone_type": "urban"
+    },
+    "VNS_CANTT": {
+      "name": "Varanasi Cantt Junction & District Hub",
+      "y": 25.327,
+      "x": 82.986,
+      "elevation_m": 82.5,
+      "zone_type": "ridge"
+    },
+    "VNS_SAMPURNANAND": {
+      "name": "Sampurnanand Multi-Purpose Relief Shelter",
+      "y": 25.328,
+      "x": 82.985,
+      "elevation_m": 82.0,
+      "zone_type": "ridge"
+    },
+    "VNS_SIGRA": {
+      "name": "Sigra - Rathyatra Elevated Corridor",
+      "y": 25.3115,
+      "x": 82.991,
+      "elevation_m": 81.0,
+      "zone_type": "ridge"
+    },
+    "VNS_MAHAMOORGANJ": {
+      "name": "Mahmoorganj - Manduadih Link",
+      "y": 25.301,
+      "x": 82.978,
+      "elevation_m": 81.5,
+      "zone_type": "urban"
+    },
+    "VNS_RAJGHAT_BRG": {
+      "name": "Malviya (Rajghat) Ganga Bridge",
+      "y": 25.325,
+      "x": 83.035,
+      "elevation_m": 84.0,
+      "zone_type": "bridge_deck"
+    },
+    "VNS_SARNATH": {
+      "name": "Sarnath Elevated Ring Arterial",
+      "y": 25.368,
+      "x": 83.025,
+      "elevation_m": 85.0,
+      "zone_type": "ridge"
+    }
+  },
+  "edges": [
+    {
+      "u": "VNS_BHU",
+      "v": "VNS_LANKA",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_0",
+        "name": "BHU Trauma - Lanka Road",
+        "highway": "primary",
+        "length": 510.4,
+        "speed_kph": 48.0,
+        "travel_time_sec": 38.3,
+        "elevation_m": 79.75,
+        "slope": 0.29,
+        "dist_to_river_m": 1119.5,
+        "hand_m": 15.75,
+        "wetness_index": 5.68,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 35.0,
+        "maxheight": 4.5,
+        "width": 14.0,
+        "geometry": [
+          [
+            82.998,
+            25.275
+          ],
+          [
+            82.9985,
+            25.2772
+          ],
+          [
+            82.999,
+            25.2795
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_LANKA",
+      "v": "VNS_BHU",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_0_rev",
+        "name": "BHU Trauma - Lanka Road",
+        "highway": "primary",
+        "length": 510.4,
+        "speed_kph": 48.0,
+        "travel_time_sec": 38.3,
+        "elevation_m": 79.75,
+        "slope": 0.29,
+        "dist_to_river_m": 1119.5,
+        "hand_m": 15.75,
+        "wetness_index": 5.68,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 35.0,
+        "maxheight": 4.5,
+        "width": 14.0,
+        "geometry": [
+          [
+            82.999,
+            25.2795
+          ],
+          [
+            82.9985,
+            25.2772
+          ],
+          [
+            82.998,
+            25.275
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_LANKA",
+      "v": "VNS_ASSI",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_1",
+        "name": "Lanka - Assi Ghat Link",
+        "highway": "secondary",
+        "length": 1299.9,
+        "speed_kph": 38.0,
+        "travel_time_sec": 123.1,
+        "elevation_m": 72.25,
+        "slope": 1.04,
+        "dist_to_river_m": 820.9,
+        "hand_m": 8.25,
+        "wetness_index": 4.52,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 22.0,
+        "maxheight": 4.0,
+        "width": 10.0,
+        "geometry": [
+          [
+            82.999,
+            25.2795
+          ],
+          [
+            83.003,
+            25.284
+          ],
+          [
+            83.0065,
+            25.289
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_LANKA",
+      "v": "VNS_SIGRA",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_6",
+        "name": "Durgakund - Rathyatra Elevated Road",
+        "highway": "primary",
+        "length": 3648.0,
+        "speed_kph": 48.0,
+        "travel_time_sec": 273.6,
+        "elevation_m": 80.0,
+        "slope": 0.05,
+        "dist_to_river_m": 1582.2,
+        "hand_m": 16.0,
+        "wetness_index": 6.5,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 38.0,
+        "maxheight": 4.8,
+        "width": 14.0,
+        "geometry": [
+          [
+            82.999,
+            25.2795
+          ],
+          [
+            82.995,
+            25.2955
+          ],
+          [
+            82.991,
+            25.3115
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_LANKA",
+      "v": "VNS_MAHAMOORGANJ",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_9",
+        "name": "DLW - Manduadih Bypass",
+        "highway": "trunk",
+        "length": 3189.7,
+        "speed_kph": 65.0,
+        "travel_time_sec": 176.7,
+        "elevation_m": 80.25,
+        "slope": 0.08,
+        "dist_to_river_m": 2065.7,
+        "hand_m": 16.25,
+        "wetness_index": 6.5,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 42.0,
+        "maxheight": 5.0,
+        "width": 15.0,
+        "geometry": [
+          [
+            82.999,
+            25.2795
+          ],
+          [
+            82.9885,
+            25.29
+          ],
+          [
+            82.978,
+            25.301
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_ASSI",
+      "v": "VNS_LANKA",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_1_rev",
+        "name": "Lanka - Assi Ghat Link",
+        "highway": "secondary",
+        "length": 1299.9,
+        "speed_kph": 38.0,
+        "travel_time_sec": 123.1,
+        "elevation_m": 72.25,
+        "slope": 1.04,
+        "dist_to_river_m": 820.9,
+        "hand_m": 8.25,
+        "wetness_index": 4.52,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 22.0,
+        "maxheight": 4.0,
+        "width": 10.0,
+        "geometry": [
+          [
+            83.0065,
+            25.289
+          ],
+          [
+            83.003,
+            25.284
+          ],
+          [
+            82.999,
+            25.2795
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_ASSI",
+      "v": "VNS_DASHASHWAMEDH",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_2",
+        "name": "Ganga Ghat Lowland Corridor",
+        "highway": "residential",
+        "length": 2087.8,
+        "speed_kph": 22.0,
+        "travel_time_sec": 341.6,
+        "elevation_m": 65.75,
+        "slope": 0.02,
+        "dist_to_river_m": 1031.3,
+        "hand_m": 1.75,
+        "wetness_index": 6.5,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 15.0,
+        "maxheight": 3.6,
+        "width": 8.0,
+        "geometry": [
+          [
+            83.0065,
+            25.289
+          ],
+          [
+            83.0085,
+            25.298
+          ],
+          [
+            83.01,
+            25.3075
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_DASHASHWAMEDH",
+      "v": "VNS_ASSI",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_2_rev",
+        "name": "Ganga Ghat Lowland Corridor",
+        "highway": "residential",
+        "length": 2087.8,
+        "speed_kph": 22.0,
+        "travel_time_sec": 341.6,
+        "elevation_m": 65.75,
+        "slope": 0.02,
+        "dist_to_river_m": 1031.3,
+        "hand_m": 1.75,
+        "wetness_index": 6.5,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 15.0,
+        "maxheight": 3.6,
+        "width": 8.0,
+        "geometry": [
+          [
+            83.01,
+            25.3075
+          ],
+          [
+            83.0085,
+            25.298
+          ],
+          [
+            83.0065,
+            25.289
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_DASHASHWAMEDH",
+      "v": "VNS_GHATS_SAR",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_3",
+        "name": "Kashi Vishwanath Ghat Access",
+        "highway": "secondary",
+        "length": 343.1,
+        "speed_kph": 38.0,
+        "travel_time_sec": 32.5,
+        "elevation_m": 67.0,
+        "slope": 0.58,
+        "dist_to_river_m": 244.4,
+        "hand_m": 3.0,
+        "wetness_index": 5.07,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 18.0,
+        "maxheight": 3.8,
+        "width": 9.0,
+        "geometry": [
+          [
+            83.01,
+            25.3075
+          ],
+          [
+            83.011,
+            25.3088
+          ],
+          [
+            83.012,
+            25.31
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_DASHASHWAMEDH",
+      "v": "VNS_GODOWLIA",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_4",
+        "name": "Godowlia Chowk Link",
+        "highway": "primary",
+        "length": 717.9,
+        "speed_kph": 48.0,
+        "travel_time_sec": 53.8,
+        "elevation_m": 71.25,
+        "slope": 1.46,
+        "dist_to_river_m": 633.7,
+        "hand_m": 7.25,
+        "wetness_index": 4.19,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 25.0,
+        "maxheight": 4.2,
+        "width": 11.0,
+        "geometry": [
+          [
+            83.01,
+            25.3075
+          ],
+          [
+            83.007,
+            25.3092
+          ],
+          [
+            83.004,
+            25.311
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_GHATS_SAR",
+      "v": "VNS_DASHASHWAMEDH",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_3_rev",
+        "name": "Kashi Vishwanath Ghat Access",
+        "highway": "secondary",
+        "length": 343.1,
+        "speed_kph": 38.0,
+        "travel_time_sec": 32.5,
+        "elevation_m": 67.0,
+        "slope": 0.58,
+        "dist_to_river_m": 244.4,
+        "hand_m": 3.0,
+        "wetness_index": 5.07,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 18.0,
+        "maxheight": 3.8,
+        "width": 9.0,
+        "geometry": [
+          [
+            83.012,
+            25.31
+          ],
+          [
+            83.011,
+            25.3088
+          ],
+          [
+            83.01,
+            25.3075
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_GHATS_SAR",
+      "v": "VNS_RAJGHAT_BRG",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_12",
+        "name": "Rajghat Bridge West Approach",
+        "highway": "primary",
+        "length": 2850.7,
+        "speed_kph": 48.0,
+        "travel_time_sec": 213.8,
+        "elevation_m": 76.0,
+        "slope": 0.56,
+        "dist_to_river_m": 1425.3,
+        "hand_m": 12.0,
+        "wetness_index": 5.1,
+        "is_bridge": true,
+        "bridge_deck_elevation_m": 84.0,
+        "maxweight": 35.0,
+        "maxheight": 4.8,
+        "width": 14.0,
+        "geometry": [
+          [
+            83.012,
+            25.31
+          ],
+          [
+            83.0235,
+            25.3175
+          ],
+          [
+            83.035,
+            25.325
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_GODOWLIA",
+      "v": "VNS_DASHASHWAMEDH",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_4_rev",
+        "name": "Godowlia Chowk Link",
+        "highway": "primary",
+        "length": 717.9,
+        "speed_kph": 48.0,
+        "travel_time_sec": 53.8,
+        "elevation_m": 71.25,
+        "slope": 1.46,
+        "dist_to_river_m": 633.7,
+        "hand_m": 7.25,
+        "wetness_index": 4.19,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 25.0,
+        "maxheight": 4.2,
+        "width": 11.0,
+        "geometry": [
+          [
+            83.004,
+            25.311
+          ],
+          [
+            83.007,
+            25.3092
+          ],
+          [
+            83.01,
+            25.3075
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_GODOWLIA",
+      "v": "VNS_CANTT",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_5",
+        "name": "Maidagin - Cantt Station Road",
+        "highway": "primary",
+        "length": 2537.4,
+        "speed_kph": 48.0,
+        "travel_time_sec": 190.3,
+        "elevation_m": 79.5,
+        "slope": 0.24,
+        "dist_to_river_m": 2215.6,
+        "hand_m": 15.5,
+        "wetness_index": 5.84,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 32.0,
+        "maxheight": 4.5,
+        "width": 13.0,
+        "geometry": [
+          [
+            83.004,
+            25.311
+          ],
+          [
+            82.995,
+            25.319
+          ],
+          [
+            82.986,
+            25.327
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_CANTT",
+      "v": "VNS_GODOWLIA",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_5_rev",
+        "name": "Maidagin - Cantt Station Road",
+        "highway": "primary",
+        "length": 2537.4,
+        "speed_kph": 48.0,
+        "travel_time_sec": 190.3,
+        "elevation_m": 79.5,
+        "slope": 0.24,
+        "dist_to_river_m": 2215.6,
+        "hand_m": 15.5,
+        "wetness_index": 5.84,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 32.0,
+        "maxheight": 4.5,
+        "width": 13.0,
+        "geometry": [
+          [
+            82.986,
+            25.327
+          ],
+          [
+            82.995,
+            25.319
+          ],
+          [
+            83.004,
+            25.311
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_CANTT",
+      "v": "VNS_SIGRA",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_7_rev",
+        "name": "Sigra - Cantt Flyover",
+        "highway": "trunk",
+        "length": 1795.4,
+        "speed_kph": 65.0,
+        "travel_time_sec": 99.4,
+        "elevation_m": 81.75,
+        "slope": 0.08,
+        "dist_to_river_m": 2787.8,
+        "hand_m": 17.75,
+        "wetness_index": 6.5,
+        "is_bridge": true,
+        "bridge_deck_elevation_m": 82.0,
+        "maxweight": 45.0,
+        "maxheight": 5.0,
+        "width": 16.0,
+        "geometry": [
+          [
+            82.986,
+            25.327
+          ],
+          [
+            82.9885,
+            25.319
+          ],
+          [
+            82.991,
+            25.3115
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_CANTT",
+      "v": "VNS_SAMPURNANAND",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_8",
+        "name": "Cantt - Sampurnanand Relief Link",
+        "highway": "primary",
+        "length": 149.9,
+        "speed_kph": 48.0,
+        "travel_time_sec": 11.2,
+        "elevation_m": 82.25,
+        "slope": 0.33,
+        "dist_to_river_m": 3547.7,
+        "hand_m": 18.25,
+        "wetness_index": 5.57,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 35.0,
+        "maxheight": 4.8,
+        "width": 14.0,
+        "geometry": [
+          [
+            82.986,
+            25.327
+          ],
+          [
+            82.9855,
+            25.3275
+          ],
+          [
+            82.985,
+            25.328
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_CANTT",
+      "v": "VNS_MAHAMOORGANJ",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_11_rev",
+        "name": "Manduadih - Cantt Elevated Link",
+        "highway": "trunk",
+        "length": 3007.1,
+        "speed_kph": 65.0,
+        "travel_time_sec": 166.5,
+        "elevation_m": 82.0,
+        "slope": 0.03,
+        "dist_to_river_m": 3198.9,
+        "hand_m": 18.0,
+        "wetness_index": 6.5,
+        "is_bridge": true,
+        "bridge_deck_elevation_m": 82.5,
+        "maxweight": 45.0,
+        "maxheight": 5.0,
+        "width": 16.0,
+        "geometry": [
+          [
+            82.986,
+            25.327
+          ],
+          [
+            82.981,
+            25.314
+          ],
+          [
+            82.978,
+            25.301
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_CANTT",
+      "v": "VNS_RAJGHAT_BRG",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_13",
+        "name": "GT Road - Rajghat Corridor",
+        "highway": "trunk",
+        "length": 4929.9,
+        "speed_kph": 65.0,
+        "travel_time_sec": 273.0,
+        "elevation_m": 83.25,
+        "slope": 0.03,
+        "dist_to_river_m": 2072.4,
+        "hand_m": 19.25,
+        "wetness_index": 6.5,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 45.0,
+        "maxheight": 5.0,
+        "width": 16.0,
+        "geometry": [
+          [
+            82.986,
+            25.327
+          ],
+          [
+            83.0105,
+            25.326
+          ],
+          [
+            83.035,
+            25.325
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_CANTT",
+      "v": "VNS_SARNATH",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_15",
+        "name": "Pandeypur - Sarnath Highway",
+        "highway": "primary",
+        "length": 6012.0,
+        "speed_kph": 48.0,
+        "travel_time_sec": 450.9,
+        "elevation_m": 83.75,
+        "slope": 0.04,
+        "dist_to_river_m": 3879.3,
+        "hand_m": 19.75,
+        "wetness_index": 6.5,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 40.0,
+        "maxheight": 4.8,
+        "width": 14.0,
+        "geometry": [
+          [
+            82.986,
+            25.327
+          ],
+          [
+            83.0055,
+            25.3475
+          ],
+          [
+            83.025,
+            25.368
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_SAMPURNANAND",
+      "v": "VNS_CANTT",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_8_rev",
+        "name": "Cantt - Sampurnanand Relief Link",
+        "highway": "primary",
+        "length": 149.9,
+        "speed_kph": 48.0,
+        "travel_time_sec": 11.2,
+        "elevation_m": 82.25,
+        "slope": 0.33,
+        "dist_to_river_m": 3547.7,
+        "hand_m": 18.25,
+        "wetness_index": 5.57,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 35.0,
+        "maxheight": 4.8,
+        "width": 14.0,
+        "geometry": [
+          [
+            82.985,
+            25.328
+          ],
+          [
+            82.9855,
+            25.3275
+          ],
+          [
+            82.986,
+            25.327
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_SIGRA",
+      "v": "VNS_LANKA",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_6_rev",
+        "name": "Durgakund - Rathyatra Elevated Road",
+        "highway": "primary",
+        "length": 3648.0,
+        "speed_kph": 48.0,
+        "travel_time_sec": 273.6,
+        "elevation_m": 80.0,
+        "slope": 0.05,
+        "dist_to_river_m": 1582.2,
+        "hand_m": 16.0,
+        "wetness_index": 6.5,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 38.0,
+        "maxheight": 4.8,
+        "width": 14.0,
+        "geometry": [
+          [
+            82.991,
+            25.3115
+          ],
+          [
+            82.995,
+            25.2955
+          ],
+          [
+            82.999,
+            25.2795
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_SIGRA",
+      "v": "VNS_CANTT",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_7",
+        "name": "Sigra - Cantt Flyover",
+        "highway": "trunk",
+        "length": 1795.4,
+        "speed_kph": 65.0,
+        "travel_time_sec": 99.4,
+        "elevation_m": 81.75,
+        "slope": 0.08,
+        "dist_to_river_m": 2787.8,
+        "hand_m": 17.75,
+        "wetness_index": 6.5,
+        "is_bridge": true,
+        "bridge_deck_elevation_m": 82.0,
+        "maxweight": 45.0,
+        "maxheight": 5.0,
+        "width": 16.0,
+        "geometry": [
+          [
+            82.991,
+            25.3115
+          ],
+          [
+            82.9885,
+            25.319
+          ],
+          [
+            82.986,
+            25.327
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_SIGRA",
+      "v": "VNS_MAHAMOORGANJ",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_10_rev",
+        "name": "Mahmoorganj - Sigra Arterial",
+        "highway": "primary",
+        "length": 1752.9,
+        "speed_kph": 48.0,
+        "travel_time_sec": 131.5,
+        "elevation_m": 81.25,
+        "slope": 0.03,
+        "dist_to_river_m": 2868.3,
+        "hand_m": 17.25,
+        "wetness_index": 6.5,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 35.0,
+        "maxheight": 4.8,
+        "width": 14.0,
+        "geometry": [
+          [
+            82.991,
+            25.3115
+          ],
+          [
+            82.9845,
+            25.306
+          ],
+          [
+            82.978,
+            25.301
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_MAHAMOORGANJ",
+      "v": "VNS_LANKA",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_9_rev",
+        "name": "DLW - Manduadih Bypass",
+        "highway": "trunk",
+        "length": 3189.7,
+        "speed_kph": 65.0,
+        "travel_time_sec": 176.7,
+        "elevation_m": 80.25,
+        "slope": 0.08,
+        "dist_to_river_m": 2065.7,
+        "hand_m": 16.25,
+        "wetness_index": 6.5,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 42.0,
+        "maxheight": 5.0,
+        "width": 15.0,
+        "geometry": [
+          [
+            82.978,
+            25.301
+          ],
+          [
+            82.9885,
+            25.29
+          ],
+          [
+            82.999,
+            25.2795
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_MAHAMOORGANJ",
+      "v": "VNS_SIGRA",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_10",
+        "name": "Mahmoorganj - Sigra Arterial",
+        "highway": "primary",
+        "length": 1752.9,
+        "speed_kph": 48.0,
+        "travel_time_sec": 131.5,
+        "elevation_m": 81.25,
+        "slope": 0.03,
+        "dist_to_river_m": 2868.3,
+        "hand_m": 17.25,
+        "wetness_index": 6.5,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 35.0,
+        "maxheight": 4.8,
+        "width": 14.0,
+        "geometry": [
+          [
+            82.978,
+            25.301
+          ],
+          [
+            82.9845,
+            25.306
+          ],
+          [
+            82.991,
+            25.3115
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_MAHAMOORGANJ",
+      "v": "VNS_CANTT",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_11",
+        "name": "Manduadih - Cantt Elevated Link",
+        "highway": "trunk",
+        "length": 3007.1,
+        "speed_kph": 65.0,
+        "travel_time_sec": 166.5,
+        "elevation_m": 82.0,
+        "slope": 0.03,
+        "dist_to_river_m": 3198.9,
+        "hand_m": 18.0,
+        "wetness_index": 6.5,
+        "is_bridge": true,
+        "bridge_deck_elevation_m": 82.5,
+        "maxweight": 45.0,
+        "maxheight": 5.0,
+        "width": 16.0,
+        "geometry": [
+          [
+            82.978,
+            25.301
+          ],
+          [
+            82.981,
+            25.314
+          ],
+          [
+            82.986,
+            25.327
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_RAJGHAT_BRG",
+      "v": "VNS_GHATS_SAR",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_12_rev",
+        "name": "Rajghat Bridge West Approach",
+        "highway": "primary",
+        "length": 2850.7,
+        "speed_kph": 48.0,
+        "travel_time_sec": 213.8,
+        "elevation_m": 76.0,
+        "slope": 0.56,
+        "dist_to_river_m": 1425.3,
+        "hand_m": 12.0,
+        "wetness_index": 5.1,
+        "is_bridge": true,
+        "bridge_deck_elevation_m": 84.0,
+        "maxweight": 35.0,
+        "maxheight": 4.8,
+        "width": 14.0,
+        "geometry": [
+          [
+            83.035,
+            25.325
+          ],
+          [
+            83.0235,
+            25.3175
+          ],
+          [
+            83.012,
+            25.31
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_RAJGHAT_BRG",
+      "v": "VNS_CANTT",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_13_rev",
+        "name": "GT Road - Rajghat Corridor",
+        "highway": "trunk",
+        "length": 4929.9,
+        "speed_kph": 65.0,
+        "travel_time_sec": 273.0,
+        "elevation_m": 83.25,
+        "slope": 0.03,
+        "dist_to_river_m": 2072.4,
+        "hand_m": 19.25,
+        "wetness_index": 6.5,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 45.0,
+        "maxheight": 5.0,
+        "width": 16.0,
+        "geometry": [
+          [
+            83.035,
+            25.325
+          ],
+          [
+            83.0105,
+            25.326
+          ],
+          [
+            82.986,
+            25.327
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_RAJGHAT_BRG",
+      "v": "VNS_SARNATH",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_14",
+        "name": "Sarnath Ring Road North",
+        "highway": "trunk",
+        "length": 4885.8,
+        "speed_kph": 65.0,
+        "travel_time_sec": 270.6,
+        "elevation_m": 84.5,
+        "slope": 0.02,
+        "dist_to_river_m": 2442.9,
+        "hand_m": 20.5,
+        "wetness_index": 6.5,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 45.0,
+        "maxheight": 5.0,
+        "width": 16.0,
+        "geometry": [
+          [
+            83.035,
+            25.325
+          ],
+          [
+            83.03,
+            25.3465
+          ],
+          [
+            83.025,
+            25.368
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_SARNATH",
+      "v": "VNS_RAJGHAT_BRG",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_14_rev",
+        "name": "Sarnath Ring Road North",
+        "highway": "trunk",
+        "length": 4885.8,
+        "speed_kph": 65.0,
+        "travel_time_sec": 270.6,
+        "elevation_m": 84.5,
+        "slope": 0.02,
+        "dist_to_river_m": 2442.9,
+        "hand_m": 20.5,
+        "wetness_index": 6.5,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 45.0,
+        "maxheight": 5.0,
+        "width": 16.0,
+        "geometry": [
+          [
+            83.025,
+            25.368
+          ],
+          [
+            83.03,
+            25.3465
+          ],
+          [
+            83.035,
+            25.325
+          ]
+        ]
+      }
+    },
+    {
+      "u": "VNS_SARNATH",
+      "v": "VNS_CANTT",
+      "key": 0,
+      "attrs": {
+        "edge_id": "E_15_rev",
+        "name": "Pandeypur - Sarnath Highway",
+        "highway": "primary",
+        "length": 6012.0,
+        "speed_kph": 48.0,
+        "travel_time_sec": 450.9,
+        "elevation_m": 83.75,
+        "slope": 0.04,
+        "dist_to_river_m": 3879.3,
+        "hand_m": 19.75,
+        "wetness_index": 6.5,
+        "is_bridge": false,
+        "bridge_deck_elevation_m": null,
+        "maxweight": 40.0,
+        "maxheight": 4.8,
+        "width": 14.0,
+        "geometry": [
+          [
+            83.025,
+            25.368
+          ],
+          [
+            83.0055,
+            25.3475
+          ],
+          [
+            82.986,
+            25.327
+          ]
+        ]
+      }
+    }
+  ]
+}
