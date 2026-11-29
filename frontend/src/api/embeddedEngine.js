@@ -1120,49 +1120,64 @@ export const NETWORK_EDGES = [
 export const VEHICLE_PROFILES = {
   walking: {
     name: 'Walking / On Foot',
+    safe_wading_depth_cm: 12.0,
     max_water_clearance_cm: 20.0,
     max_damage_tolerance: 7.0,
     max_debris_tolerance: 6.0,
-    base_speed_kmh: 5.0,
+    base_speed_kmh: 4.8,
     is_amphibious: false,
     description: 'Pedestrian Evacuation & Safe Walkway Access'
   },
   car: {
     name: 'Personal Car / Cab',
+    safe_wading_depth_cm: 15.0,
     max_water_clearance_cm: 22.0,
     max_damage_tolerance: 4.5,
     max_debris_tolerance: 3.5,
-    base_speed_kmh: 45.0,
+    base_speed_kmh: 40.0,
     is_amphibious: false,
     description: 'Standard Passenger Car (Low Water Clearance)'
   },
   ambulance: {
     name: 'Life Support Ambulance',
+    safe_wading_depth_cm: 30.0,
     max_water_clearance_cm: 30.0,
     max_damage_tolerance: 5.0,
     max_debris_tolerance: 4.0,
-    base_speed_kmh: 60.0,
-    is_amphibious: false,
-    description: 'Standard Emergency Life Support Ambulance'
-  },
-  ndrf_truck: {
-    name: 'Rescue Vehicle (NDRF)',
-    max_water_clearance_cm: 85.0,
-    max_damage_tolerance: 8.0,
-    max_debris_tolerance: 7.5,
     base_speed_kmh: 45.0,
     is_amphibious: false,
-    description: 'Heavy-duty All-Terrain Rescue Vehicle'
+    description: 'Standard Emergency Life Support Ambulance (108/ALS)'
+  },
+  fire_tender: {
+    name: 'State Fire & Rescue Tender',
+    safe_wading_depth_cm: 50.0,
+    max_water_clearance_cm: 50.0,
+    max_damage_tolerance: 7.5,
+    max_debris_tolerance: 7.0,
+    base_speed_kmh: 38.0,
+    is_amphibious: false,
+    description: 'Heavy Fire & Rescue Tender'
+  },
+  ndrf_truck: {
+    name: 'High-Clearance Rescue Truck',
+    safe_wading_depth_cm: 60.0,
+    max_water_clearance_cm: 60.0,
+    max_damage_tolerance: 8.0,
+    max_debris_tolerance: 7.5,
+    base_speed_kmh: 35.0,
+    is_amphibious: false,
+    description: 'SDRF/NDRF 4x4 High-Clearance Rescue Truck (60 cm safe wading)'
   },
   flood_boat: {
-    name: 'Tactical Flood Boat',
-    max_water_clearance_cm: 999.0,
+    name: 'Inflatable Boat Carrier Truck',
+    safe_wading_depth_cm: 60.0,
+    max_water_clearance_cm: 70.0,
     min_water_depth_cm: 20.0,
     max_damage_tolerance: 9.0,
     max_debris_tolerance: 6.0,
-    base_speed_kmh: 25.0,
+    base_speed_kmh: 32.0,
     is_amphibious: true,
-    description: 'Tactical Inflatable Water Rescue Craft'
+    description: 'NDRF Inflatable Motor Boat (IRB) Carrier (70+ cm)'
   },
   rapid_response: {
     name: 'Rapid Response 4x4',

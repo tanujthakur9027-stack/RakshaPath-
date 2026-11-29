@@ -221,11 +221,16 @@ export default function MapView({
       naiveSrc.setData({ type: 'FeatureCollection', features: [] });
     }
 
-    // Auto-fit bounds if corridor coordinates exist
-    if (routeData?.safe_corridor?.coordinates?.length > 1) {
+    // Auto-fit bounds covering origin, destination, and route coordinates
+    if (
+      routeData?.safe_corridor?.coordinates?.length > 1 ||
+      (originCoords && destCoords)
+    ) {
       try {
         const bounds = new maplibregl.LngLatBounds();
-        routeData.safe_corridor.coordinates.forEach((coord) => bounds.extend(coord));
+        if (originCoords) bounds.extend(originCoords);
+        if (destCoords) bounds.extend(destCoords);
+        (routeData?.safe_corridor?.coordinates || []).forEach((coord) => bounds.extend(coord));
         if (routeData?.shortest_naive?.coordinates) {
           routeData.shortest_naive.coordinates.forEach((coord) => bounds.extend(coord));
         }
@@ -234,7 +239,7 @@ export default function MapView({
         console.error('FitBounds error:', e);
       }
     }
-  }, [routeData]);
+  }, [routeData, originCoords, destCoords]);
 
   // 5. Update Live Vehicle GPS Beacon Marker
   useEffect(() => {
@@ -277,9 +282,21 @@ export default function MapView({
       endpoints: []
     };
 
-    // 1. Hospital / Shelter Markers
+    // 1. Hospital / Shelter Markers (offset overlapping markers so icons never stack)
+    const placedHospitalCoords = [];
     (Array.isArray(hospitals) ? hospitals : []).forEach((h) => {
       if (h.lat == null || h.lon == null) return;
+      let plotLon = Number(h.lon);
+      let plotLat = Number(h.lat);
+      const overlapCount = placedHospitalCoords.filter(
+        ([lx, ly]) => Math.hypot(lx - plotLon, ly - plotLat) < 0.0005
+      ).length;
+      if (overlapCount > 0) {
+        const angle = overlapCount * (Math.PI / 3);
+        plotLon += Math.cos(angle) * 0.00055;
+        plotLat += Math.sin(angle) * 0.00055;
+      }
+      placedHospitalCoords.push([plotLon, plotLat]);
       const el = document.createElement('div');
       el.className =
         'flex items-center justify-center w-8 h-8 rounded-full bg-slate-900 border-2 border-emerald-400 text-emerald-400 font-bold shadow-lg shadow-emerald-950/60 cursor-pointer transform hover:scale-110 transition-transform';
@@ -298,7 +315,7 @@ export default function MapView({
       `);
 
       const marker = new maplibregl.Marker({ element: el })
-        .setLngLat([h.lon, h.lat])
+        .setLngLat([plotLon, plotLat])
         .setPopup(popup)
         .addTo(map.current);
 

@@ -16,7 +16,7 @@ import {
   Globe,
 } from 'lucide-react';
 import { SUPPORTED_LANGUAGES, t } from '../api/i18n';
-import { formatDisplayName } from '../api/reportUtils';
+import { deriveConnectivityStatus, formatDisplayName } from '../api/reportUtils';
 
 export default function Header({
   lang = 'en',
@@ -39,13 +39,15 @@ export default function Header({
 
   const formattedUserName = formatDisplayName(currentUser?.display_name || currentRole, currentUser?.role || 'citizen');
   const roleLabel = (currentUser?.role || 'citizen').replace('_', ' ').toUpperCase();
+  const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+  const connStatus = deriveConnectivityStatus({ isOnline, wsStatus, operatingMode });
 
   const primaryTabs = [
-    { id: 'home', label: t(lang, 'nav_home'), shortLabel: 'Home', icon: Home },
-    { id: 'route', label: t(lang, 'nav_route'), shortLabel: 'Route', icon: Route },
-    { id: 'reports', label: t(lang, 'nav_reports'), shortLabel: 'Reports', icon: FileWarning },
-    { id: 'alerts', label: t(lang, 'nav_alerts'), shortLabel: 'Alerts', icon: Bell, badge: incidentsCount > 0 ? incidentsCount : null },
-    { id: 'profile', label: t(lang, 'nav_profile'), shortLabel: 'Profile', icon: User },
+    { id: 'home', label: 'Home', shortLabel: 'Home', icon: Home },
+    { id: 'route', label: 'Route', shortLabel: 'Route', icon: Route },
+    { id: 'reports', label: 'Reports', shortLabel: 'Reports', icon: FileWarning },
+    { id: 'alerts', label: 'Alerts', shortLabel: 'Alerts', icon: Bell, badge: incidentsCount > 0 ? incidentsCount : null },
+    { id: 'profile', label: 'Profile', shortLabel: 'Profile', icon: User },
   ];
 
   const isOpsViewActive = allowedOpsTabs.some((tItem) => tItem.id === activeView);
@@ -69,11 +71,11 @@ export default function Header({
                   RakshaPath
                 </span>
                 <span
-                  className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border bg-amber-50 text-amber-800 border-amber-200"
-                  title="Demo / Seed data mode until live HMIS and telemetry feeds are integrated"
+                  className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-sm font-bold border whitespace-nowrap ${connStatus.tone}`}
+                  title="Single connectivity & data source indicator"
                 >
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                  Demo
+                  <span className={`w-2 h-2 rounded-full ${connStatus.dot}`} />
+                  {connStatus.label}
                 </span>
                 {allowedOpsTabs.length > 0 && (
                   <span className="hidden lg:inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[#FCE9DD] text-[#E87532]">
@@ -102,7 +104,7 @@ export default function Header({
                     setOpsOpen(false);
                     onSelectView(tab.id);
                   }}
-                  className={`relative px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+                  className={`relative px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition ${
                     isActive
                       ? 'bg-gradient-to-r from-[#F28C45] to-[#E87532] text-white shadow-sm'
                       : 'text-[#737373] hover:text-[#202124] hover:bg-white'

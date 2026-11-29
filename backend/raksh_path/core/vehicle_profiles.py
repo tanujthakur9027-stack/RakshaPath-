@@ -75,7 +75,8 @@ class VehicleProfileManager:
         if profile.get("can_deploy_boat", False) and incident_type in ["water_rescue", "trapped_citizens", "flood_evacuation"]:
             # If carrier truck can drive or boat can deploy
             if water_depth_m <= safe_depth:
-                p_pass = 1.0 / (1.0 + math.exp(k * (water_depth_m - safe_depth)))
+                exponent = max(-20.0, min(20.0, k * (water_depth_m - safe_depth) - math.log(19.0)))
+                p_pass = 1.0 / (1.0 + math.exp(exponent))
             elif water_depth_m <= critical_depth:
                 p_pass = 0.85  # Deploying motorized boat
             else:
@@ -85,11 +86,10 @@ class VehicleProfileManager:
         if water_depth_m <= 0.01:
             return 0.999, None
 
-        # Logistic sigmoid curve: P(pass) = 1 / (1 + exp(k * (depth - safe_depth)))
-        # When depth = safe_depth, P = 0.50
-        # When depth < safe_depth, P -> 1.0
-        # When depth > critical_depth, P -> 0.0
-        exponent = k * (water_depth_m - safe_depth)
+        # Shifted logistic sigmoid curve: P(pass) = 1 / (1 + exp(k * (depth - safe_depth) - ln(19)))
+        # Calibrated so that at depth = safe_depth, P ≈ 0.95 (instead of 0.50).
+        # Note: Route reliability R = ∏ p_e assumes independent road segments.
+        exponent = k * (water_depth_m - safe_depth) - math.log(19.0)
         # Numerical stability clamp
         exponent = max(-20.0, min(20.0, exponent))
         p_pass = 1.0 / (1.0 + math.exp(exponent))
