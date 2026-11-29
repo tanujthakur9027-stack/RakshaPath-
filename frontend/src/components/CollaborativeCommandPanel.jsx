@@ -108,6 +108,9 @@ export default function CollaborativeCommandPanel({
   };
 
   const handleResolve = async (incId) => {
+    if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
+      if (!window.confirm(`Confirm resolving incident ${incId}?`)) return;
+    }
     setBusyId(incId);
     try {
       await ensureAuth();
@@ -294,9 +297,10 @@ export default function CollaborativeCommandPanel({
 
                   {inc.status !== 'resolved' && (
                     <button
-                      disabled={busyId === inc.id}
+                      disabled={busyId === inc.id || !inc.claimed_by}
+                      title={!inc.claimed_by ? 'Claim lock on this incident before resolving' : 'Resolve incident'}
                       onClick={() => handleResolve(inc.id)}
-                      className="ml-auto px-2 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-700 border border-emerald-200/60 text-[11px] font-semibold"
+                      className="ml-auto px-2 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-800 border border-emerald-200/60 text-[11px] font-semibold disabled:opacity-45 disabled:cursor-not-allowed"
                     >
                       Resolve
                     </button>
