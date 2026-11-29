@@ -142,8 +142,11 @@ export default function App() {
   const [destNodeId, setDestNodeId] = useState(null);
   const [customRouteEndpoints, setCustomRouteEndpoints] = useState(null);
 
-  // Vehicle Profile, Priority & Hazard Physics
-  const [vehicleType, setVehicleType] = useState('car');
+  // Vehicle Profile, Priority & Hazard Physics (role-appropriate default)
+  const [vehicleType, setVehicleType] = useState(() => {
+    const r = api.getSession()?.user?.role || 'citizen';
+    return ['field_crew', 'dispatcher', 'commander', 'admin'].includes(r) ? 'ambulance' : 'car';
+  });
   const [priority, setPriority] = useState('normal');
   const [prioritySeverity, setPrioritySeverity] = useState(2);
   const [waterDepth, setWaterDepth] = useState(40);
@@ -534,6 +537,8 @@ export default function App() {
           onAuthComplete={(session) => {
             setCurrentUser(session.user || null);
             setCurrentRole(session.user?.display_name || 'Citizen');
+            const r = session.user?.role || 'citizen';
+            setVehicleType(['field_crew', 'dispatcher', 'commander', 'admin'].includes(r) ? 'ambulance' : 'car');
             handleSelectView('home');
           }}
           onReplaySplash={() => setShowSplash(true)}

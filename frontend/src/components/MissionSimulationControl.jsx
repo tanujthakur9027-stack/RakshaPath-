@@ -14,6 +14,9 @@ import {
   X,
   Radio
 } from 'lucide-react';
+import { computeConsistentEta } from '../api/reportUtils';
+
+const DEMO_SIMULATION_ENABLED = import.meta.env.VITE_DEMO_SIMULATION !== 'false';
 
 export default function MissionSimulationControl({
   routeData,
@@ -109,9 +112,10 @@ export default function MissionSimulationControl({
     }
   };
 
-  // Calculated remaining telemetry
+  // Calculated remaining telemetry (consistent ETA formula)
   const distanceRemaining = Math.max(0, Math.round(totalDistance * (1 - progress) * 10) / 10);
-  const timeRemainingSec = Math.max(0, Math.round(totalTimeMin * 60 * (1 - progress)));
+  const effectiveEtaMin = computeConsistentEta(distanceRemaining, 'ambulance', currentSpeed / Math.max(1, vehicleProfile?.base_speed_kmh || 45));
+  const timeRemainingSec = Math.max(0, Math.round(effectiveEtaMin * 60));
   const minsRemaining = Math.floor(timeRemainingSec / 60);
   const secsRemaining = timeRemainingSec % 60;
 
@@ -122,17 +126,27 @@ export default function MissionSimulationControl({
   );
   const currentSegment = segments[currentSegIdx] || { road_name: 'Elevated Arterial Corridor' };
 
+  if (!DEMO_SIMULATION_ENABLED) {
+    return (
+      <div className="bg-slate-900/95 border border-slate-700/80 rounded-2xl p-3 text-xs text-slate-300">
+        Simulated dispatch telemetry is disabled (VITE_DEMO_SIMULATION=false).
+      </div>
+    );
+  }
+
   if (!routeData || !routeData.safe_corridor) return null;
 
   return (
     <div className="bg-slate-900/95 backdrop-blur-md border border-slate-700/80 rounded-2xl p-3 shadow-2xl text-white select-none">
-      {/* Header with Title & Live Pulse */}
+      {/* Header with Title & SIMULATION Badge */}
       <div className="flex items-center justify-between mb-2 pb-2 border-b border-slate-800">
         <div className="flex items-center gap-2">
-          <div className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
+          <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-300 text-[10px] font-extrabold uppercase">
+            SIMULATION
+          </span>
           <span className="text-xs font-bold uppercase tracking-wider text-white flex items-center gap-1.5">
             <Radio className="w-3.5 h-3.5 text-cyan-400" />
-            Live Dispatch Mission Telemetry
+            Simulated Dispatch Telemetry
           </span>
         </div>
 
@@ -151,7 +165,7 @@ export default function MissionSimulationControl({
               ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40 animate-pulse'
               : 'bg-slate-800 text-slate-400 border-slate-700'
           }`}>
-            {missionCompleted ? 'MISSION ACCOMPLISHED' : isPlaying ? 'VEHICLE EN ROUTE' : 'DISPATCH READY'}
+            {missionCompleted ? 'SIMULATION COMPLETE' : isPlaying ? 'SIMULATED RUN' : 'SIMULATION READY'}
           </span>
         </div>
       </div>

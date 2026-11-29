@@ -103,6 +103,71 @@ export function formatDisplayName(rawName, role = 'citizen') {
     .join(' ');
 }
 
+/**
+ * Single ETA calculator used across headline, route card, dock, and telemetry.
+ * Uses backend/config/vehicle_profiles.yaml base speeds and flood speed penalty.
+ */
+export function computeConsistentEta(distanceKm, vehicleType = 'car', floodSpeedFactor = 1.0) {
+  const dist = Number(distanceKm || 0);
+  if (!Number.isFinite(dist) || dist <= 0) return 0;
+  const profile = VEHICLE_PROFILES[vehicleType] || VEHICLE_PROFILES.car;
+  const maxSpeed = Number(profile?.base_speed_kmh || 40);
+  const safeFactor = Math.max(0.2, Math.min(1.0, Number(floodSpeedFactor || 1.0)));
+  const effectiveSpeed = maxSpeed * safeFactor;
+  return Math.round((dist / effectiveSpeed) * 60 * 10) / 10;
+}
+
+/**
+ * Single alerts selector so Header badge, Alerts page, Route page, and Dock agree.
+ */
+export function deriveUnifiedAlerts({ routeAlerts = null, incidents = [], district = '' } = {}) {
+  const pred = Array.isArray(routeAlerts?.alerts) ? routeAlerts.alerts : [];
+  const normDist = String(district || '').trim().toLowerCase();
+  const regionIncidents = (Array.isArray(incidents) ? incidents : []).filter(
+    (inc) =>
+      inc.status !== 'resolved' &&
+      (!normDist || !inc.district || String(inc.district).toLowerCase() === normDist)
+  );
+  return {
+    predictive: pred,
+    incidents: regionIncidents,
+    totalCount: pred.length + regionIncidents.length,
+  };
+}
+
+/**
+ * Single time formatter: displays IST with full date/time + relative age, keeping UTC original for tooltip.
+ */
+export function formatTimestampIST(value) {
+  if (!value) return { display: 'Never', utcTooltip: 'Never' };
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return { display: String(value), utcTooltip: String(value) };
+  const diffSec = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+  const rel =
+    diffSec < 60
+      ? `${diffSec}s ago`
+      : diffSec < 3600
+      ? `${Math.floor(diffSec / 60)}m ago`
+      : diffSec < 86400
+      ? `${Math.floor(diffSec / 3600)}h ago`
+      : `${Math.floor(diffSec / 86400)}d ago`;
+  const ist = d.toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+  return {
+    display: `${ist} IST (${rel})`,
+    short: `${ist} IST`,
+    relative: rel,
+    utcTooltip: `UTC: ${d.toISOString()}`,
+  };
+}
+
 export function haversineKm(lat1, lon1, lat2, lon2) {
   const R = 6371;
   const toRad = (d) => (d * Math.PI) / 180;

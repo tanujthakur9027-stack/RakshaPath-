@@ -113,11 +113,11 @@ export default function RouteMetricsHUD({
                   Est. Transit Time
                 </div>
                 <div className="text-lg font-bold text-[#202124] flex items-baseline gap-1.5">
-                  {safe_corridor.estimated_transit_time_min}{' '}
+                  {routeStatus.showEta ? safe_corridor.estimated_transit_time_min : '—'}{' '}
                   <span className="text-xs text-[#737373] font-normal">mins</span>
                 </div>
                 <div className="text-[10px] text-[#737373] font-medium truncate">
-                  @ {vehicleProfile?.base_speed_kmh || 50} km/h safe limit
+                  @ {vehicleProfile?.base_speed_kmh || 40} km/h safe limit
                 </div>
               </div>
             </div>
@@ -150,8 +150,8 @@ export default function RouteMetricsHUD({
                   </span>
                 </div>
                 {shortest_naive && (
-                  <div className="text-[10px] text-red-600 font-medium truncate">
-                    vs x{shortest_naive.average_risk_multiplier} naive direct
+                  <div className="text-[10px] text-red-700 font-medium truncate">
+                    vs x{shortest_naive.average_risk_multiplier ?? '1.0'} naive direct
                   </div>
                 )}
               </div>
@@ -173,14 +173,19 @@ export default function RouteMetricsHUD({
                   Safety Grade
                 </div>
                 <div
-                  className={`text-sm font-bold truncate ${
-                    isOptimal ? 'text-emerald-700' : 'text-amber-700'
+                  title={displayGrade}
+                  className={`text-xs font-bold break-words leading-tight ${
+                    isOptimal ? 'text-emerald-700' : 'text-amber-800'
                   }`}
                 >
                   {displayGrade}
                 </div>
-                <div className="text-[10px] text-[#737373] font-medium truncate">
-                  {safe_corridor.is_fully_passable ? '100% Fully Passable' : 'Caution Advised'}
+                <div className="text-[10px] text-[#737373] font-medium break-words">
+                  {routeStatus.isEstimated
+                    ? 'Hazards Unverified (Estimated)'
+                    : safe_corridor.is_fully_passable
+                    ? 'Verified Passable'
+                    : 'Caution Advised'}
                 </div>
               </div>
             </div>
@@ -191,30 +196,43 @@ export default function RouteMetricsHUD({
             <div className="flex items-center gap-1.5 min-w-0">
               <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
               <span className="truncate">
-                <strong className="text-[#202124]">AI Safe Corridor Active:</strong> Bypassed{' '}
-                {comparison?.hazards_avoided_count || 1} submerged road segments & structural
-                chokepoints.
+                <strong className="text-[#202124]">
+                  {routeData?.is_road_verified ? 'Flood-Adjusted Graph:' : 'Estimated Corridor:'}
+                </strong>{' '}
+                {comparison?.hazards_avoided_count > 0
+                  ? `Bypassed ${comparison.hazards_avoided_count} submerged road ${
+                      comparison.hazards_avoided_count === 1 ? 'segment' : 'segments'
+                    }.`
+                  : 'No verified segment closures avoided.'}
               </span>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              {comparison?.risk_reduction_pct && (
+              {comparison?.risk_reduction_pct > 0 && (
                 <span className="bg-emerald-500/20 border border-emerald-500/40 text-emerald-700 text-[11px] font-bold px-2 py-0.5 rounded-full hidden sm:inline-block">
                   {comparison.risk_reduction_pct}% Net Risk Reduction
                 </span>
               )}
 
-              {/* Live Mission Dispatch Trigger Button */}
+              {/* Simulated Mission Dispatch Trigger Button */}
               <button
                 onClick={() => setIsSimActive(!isSimActive)}
-                className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition shadow ${
+                disabled={!routeStatus.allowNavigation || originName === destName}
+                title={
+                  originName === destName
+                    ? 'Origin and destination cannot be identical'
+                    : !routeStatus.allowNavigation
+                    ? 'Dispatch simulation disabled for invalid or out-of-coverage route'
+                    : 'Toggle simulated dispatch preview'
+                }
+                className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition shadow disabled:opacity-45 ${
                   isSimActive
                     ? 'bg-amber-600 hover:bg-amber-500 text-white'
                     : 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white'
                 }`}
               >
                 <Play className="w-3 h-3 fill-current" />
-                <span>{isSimActive ? 'Hide Live Dispatch' : '🚀 Launch Dispatch'}</span>
+                <span>{isSimActive ? 'Hide Sim Dispatch' : 'Sim Dispatch'}</span>
               </button>
 
               {/* Official Mission Brief Button */}

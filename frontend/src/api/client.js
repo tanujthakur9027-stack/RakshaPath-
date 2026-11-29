@@ -12,11 +12,13 @@ import {
   calculateHazardRisk,
 } from './embeddedEngine';
 import { realtimeClient } from './realtimeClient';
-import { haversineKm } from './reportUtils';
+import { haversineKm, computeConsistentEta } from './reportUtils';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+const OSRM_BASE = import.meta.env.VITE_OSRM_BASE_URL || 'https://router.project-osrm.org';
 const AUTH_STORAGE_KEY = 'rakshapath_auth_session';
 const OFFLINE_REPORTS_KEY = 'rakshapath_offline_field_reports';
+const OSRM_ROUTE_CACHE = new Map();
 
 let isBackendAvailable = null;
 
@@ -294,7 +296,11 @@ export const api = {
       const data = await apiFetch(`/incidents?region_id=${region}&disaster_type=${disasterType}`, {}, 1500);
       return Array.isArray(data) ? data : (data.incidents || []);
     } catch {
-      return dynamicIncidents;
+      const preset = CITY_PRESETS.find((p) => p.id === region);
+      if (!preset) return [];
+      return dynamicIncidents.filter(
+        (inc) => !inc.district || String(inc.district).toLowerCase() === String(preset.district).toLowerCase()
+      );
     }
   },
 
@@ -777,68 +783,110 @@ export const api = {
         // try OSRM real road geometry next
       }
 
-      // 2. OSRM road-snapped fallback when backend graph doesn't cover inter-city or is offline
-      try {
-        const osrmProfile = vehicle === 'walking' ? 'foot' : 'driving';
-        const osrmUrl = `https://router.project-osrm.org/route/v1/${osrmProfile}/${originLon},${originLat};${destLon},${destLat}?overview=full&geometries=geojson&steps=true&alternatives=true`;
-        const r = await fetch(osrmUrl, { signal: AbortSignal.timeout(8000) });
-        if (r.ok) {
-          const osrm = await r.json();
-          const primaryRoute = osrm?.routes?.[0];
-          if (primaryRoute?.geometry?.coordinates?.length > 1) {
-            const steps = (primaryRoute.legs?.[0]?.steps || [])
-              .filter((st) => st.distance > 0 || st.maneuver?.type === 'arrive')
-              .map((st) => {
-                const mType = (st.maneuver?.type || 'continue').replace(/_/g, ' ');
-                const mMod = st.maneuver?.modifier ? ` ${st.maneuver.modifier}` : '';
-                const road = st.name || st.ref || 'road';
-                const label =
-                  st.maneuver?.type === 'arrive'
-                    ? 'Arrive at destination'
-                    : `${mType.charAt(0).toUpperCase() + mType.slice(1)}${mMod} onto ${road}`;
-                return {
-                  road_name: label,
-                  distance_km: Math.round((st.distance / 1000) * 100) / 100,
-                  transit_time_min: Math.round((vehicle === 'walking' ? (st.distance / 1000 / 4.8) * 60 : st.duration / 60) * 10) / 10,
-                  is_passable: true,
-                };
-              });
-            const totalDist = Math.round(steps.reduce((s, x) => s + x.distance_km, 0) * 10) / 10;
-            const totalMin = Math.round(steps.reduce((s, x) => s + x.transit_time_min, 0) * 10) / 10;
-            const altRoute = osrm?.routes?.[1];
+      // 2. OSRM road-snapped routing with retry + backoff + cache
+      const osrmProfile = vehicle === 'walking' ? 'foot' : 'driving';
+      const cacheKey = `${originLat.toFixed(4)},${originLon.toFixed(4)}->${destLat.toFixed(4)},${destLon.toFixed(4)}:${osrmProfile}`;
+      let osrmError = null;
+      let osrmData = null;
+
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const osrmUrl = `${OSRM_BASE}/route/v1/${osrmProfile}/${originLon},${originLat};${destLon},${destLat}?overview=full&geometries=geojson&steps=true&alternatives=true`;
+          const r = await fetch(osrmUrl, { signal: AbortSignal.timeout(5000 + attempt * 3000) });
+          if (r.status === 429) {
+            osrmError = 'rate_limited';
+            await new Promise((res) => setTimeout(res, 400 * (attempt + 1)));
+            continue;
+          }
+          if (!r.ok) {
+            osrmError = `http_${r.status}`;
+            continue;
+          }
+          const parsed = await r.json();
+          if (!parsed?.routes?.[0]?.geometry?.coordinates?.length) {
+            osrmError = 'empty_routes';
+            break;
+          }
+          osrmData = parsed;
+          OSRM_ROUTE_CACHE.set(cacheKey, parsed);
+          break;
+        } catch (err) {
+          osrmError = err?.name === 'TimeoutError' ? 'timeout' : 'network_error';
+          if (attempt === 0) await new Promise((res) => setTimeout(res, 300));
+        }
+      }
+
+      if (!osrmData && OSRM_ROUTE_CACHE.has(cacheKey)) {
+        osrmData = OSRM_ROUTE_CACHE.get(cacheKey);
+      }
+
+      if (osrmData?.routes?.[0]?.geometry?.coordinates?.length > 1) {
+        const primaryRoute = osrmData.routes[0];
+        const steps = (primaryRoute.legs?.[0]?.steps || [])
+          .filter((st) => st.distance > 0 || st.maneuver?.type === 'arrive')
+          .map((st) => {
+            const mType = (st.maneuver?.type || 'continue').replace(/_/g, ' ');
+            const mMod = st.maneuver?.modifier ? ` ${st.maneuver.modifier}` : '';
+            const road = st.name || st.ref || 'road';
+            const label =
+              st.maneuver?.type === 'arrive'
+                ? 'Arrive at destination'
+                : `${mType.charAt(0).toUpperCase() + mType.slice(1)}${mMod} onto ${road}`;
+            const stepKm = Math.round((st.distance / 1000) * 100) / 100;
             return {
-              success: true,
-              source: 'osrm_road_router',
-              data_quality: 'osrm_road_geometry_unverified_hazards',
-              is_road_verified: false,
-              straight_line_km: straightLineKm,
-              is_cross_city: isCrossCity,
-              has_distinct_backup: Boolean(altRoute?.geometry?.coordinates?.length > 1),
-              banner: 'Road geometry from OSRM; live flood hazards estimated.',
-              safe_corridor: {
-                coordinates: primaryRoute.geometry.coordinates,
-                total_distance_km: totalDist || Math.round((primaryRoute.distance / 1000) * 10) / 10,
-                estimated_transit_time_min: totalMin || Math.round((primaryRoute.duration / 60) * 10) / 10,
+              road_name: label,
+              distance_km: stepKm,
+              transit_time_min: computeConsistentEta(stepKm, vehicle, 0.85),
+              is_passable: true,
+            };
+          });
+        const totalDist = Math.round((primaryRoute.distance / 1000) * 10) / 10;
+        const totalMin = computeConsistentEta(totalDist, vehicle, 0.85);
+        const altRoute = osrmData?.routes?.[1];
+        const altDist = altRoute ? Math.round((altRoute.distance / 1000) * 10) / 10 : 0;
+        return {
+          success: true,
+          source: 'osrm',
+          data_quality: 'osrm_road_geometry_unverified_hazards',
+          is_road_verified: false,
+          straight_line_km: straightLineKm,
+          is_cross_city: isCrossCity,
+          has_distinct_backup: Boolean(altRoute?.geometry?.coordinates?.length > 1),
+          banner: 'Road geometry from OSRM; live flood hazards estimated.',
+          safe_corridor: {
+            coordinates: primaryRoute.geometry.coordinates,
+            total_distance_km: totalDist,
+            estimated_transit_time_min: totalMin,
+            average_risk_multiplier: 1.5,
+            is_fully_passable: true,
+            status_reason: 'Road geometry via OSRM; hazard closures not verified',
+            segments: steps,
+          },
+          shortest_naive: altRoute
+            ? {
+                coordinates: altRoute.geometry.coordinates,
+                total_distance_km: altDist,
+                estimated_transit_time_min: computeConsistentEta(altDist, vehicle, 0.85),
                 average_risk_multiplier: 1.5,
                 is_fully_passable: true,
-                status_reason: 'Road geometry via OSRM; hazard closures not verified',
-                segments: steps,
-              },
-              shortest_naive: altRoute
-                ? {
-                    coordinates: altRoute.geometry.coordinates,
-                    total_distance_km: Math.round((altRoute.distance / 1000) * 10) / 10,
-                    estimated_transit_time_min: Math.round((altRoute.duration / 60) * 10) / 10,
-                    is_fully_passable: true,
-                    status_reason: 'OSRM alternative road corridor (hazards unverified)',
-                  }
-                : null,
-            };
-          }
-        }
-      } catch {
-        // fall through to embedded edge fallback
+                status_reason: 'OSRM alternative road corridor (hazards unverified)',
+              }
+            : null,
+        };
       }
+
+      // Straight-line degraded fallback when both backend & OSRM fail
+      const fallback = computeUnifiedRoute(source, target, vehicle, waterDepth, damage, debris, incidents || dynamicIncidents);
+      return {
+        ...fallback,
+        straight_line_km: straightLineKm || fallback.straight_line_km || 0,
+        is_cross_city: isCrossCity || Boolean(fallback.is_cross_city),
+        source: 'estimated',
+        data_quality: 'estimated_fallback',
+        is_road_verified: false,
+        osrm_error: osrmError || 'osrm_unavailable',
+        banner: 'Road routing unavailable. Straight-line reference only',
+      };
     }
 
     const fallback = computeUnifiedRoute(source, target, vehicle, waterDepth, damage, debris, incidents || dynamicIncidents);
@@ -846,10 +894,10 @@ export const api = {
       ...fallback,
       straight_line_km: straightLineKm || fallback.straight_line_km || 0,
       is_cross_city: isCrossCity || Boolean(fallback.is_cross_city),
-      source: 'embedded_edge_fallback',
+      source: 'estimated',
       data_quality: 'estimated_fallback',
       is_road_verified: false,
-      banner: 'Estimated route, not road-verified',
+      banner: 'Road routing unavailable. Straight-line reference only',
     };
   },
 

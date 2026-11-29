@@ -26,7 +26,8 @@ export default function TacticalDrawer({
   currentUser = null,
   onReportIncident,
   selectedState = 'Uttar Pradesh',
-  selectedDistrict = 'Lucknow'
+  selectedDistrict = 'Lucknow',
+  mapCenter = [80.9462, 26.8467],
 }) {
   const [activeTab, setActiveTab] = useState('command'); // 'command' | 'corridor' | 'comparison' | 'fleet' | 'incident'
   const [isExpanded, setIsExpanded] = useState(true);
@@ -52,8 +53,8 @@ export default function TacticalDrawer({
         district: selectedDistrict,
         incident_type: incidentType,
         severity,
-        lat: 26.8520, // default center
-        lon: 80.9750,
+        lat: Array.isArray(mapCenter) ? mapCenter[1] : 26.8467,
+        lon: Array.isArray(mapCenter) ? mapCenter[0] : 80.9462,
         water_depth_cm: waterDepth,
         damage_level: damageLevel,
         debris_level: debrisLevel,
