@@ -213,6 +213,17 @@ export default function RouteOutputView({
           </div>
         )}
 
+        {/* Cross-city warning banner */}
+        {(routeStatus.isCrossCity || routeData?.is_cross_city) && (
+          <div className="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs font-semibold flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <span>
+              Cross-city route detected ({originName} → {destName}
+              {routeData?.straight_line_km ? `, ~${routeData.straight_line_km} km straight-line` : ''}). Verify inter-city highway conditions before travel.
+            </span>
+          </div>
+        )}
+
         {/* Fallback / Data Quality Honesty Banner (Issue 2) */}
         {routeStatus.isEstimated && (
           <div className="p-3 rounded-2xl bg-yellow-50 border border-yellow-300 text-yellow-950 text-xs font-semibold flex items-start gap-2">
@@ -253,7 +264,7 @@ export default function RouteOutputView({
         </div>
 
         {/* Key Stats Row */}
-        {safe && !routeStatus.isBlocked ? (
+        {safe && !routeStatus.isBlocked && routeStatus.showEta !== false ? (
           <div className="grid grid-cols-3 gap-2.5">
             <div className="p-3 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD]">
               <div className="flex items-center gap-1 text-[11px] font-semibold text-[#737373]">
@@ -287,7 +298,11 @@ export default function RouteOutputView({
           </div>
         ) : (
           <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-900 space-y-1">
-            <div className="font-bold">No safe ETA available because this route is blocked.</div>
+            <div className="font-bold">
+              {routeStatus.isBlocked
+                ? 'No safe ETA available because this route is blocked.'
+                : 'ETA hidden — unverified cross-city or >50 km distance mismatch.'}
+            </div>
             <div>{routeStatus.reason}</div>
           </div>
         )}

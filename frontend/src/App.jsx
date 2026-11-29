@@ -27,7 +27,7 @@ import { api } from './api/client';
 import { realtimeClient } from './api/realtimeClient';
 import { getDevicePosition } from './api/geolocation';
 import { CITY_PRESETS, NETWORK_NODES, VEHICLE_PROFILES } from './api/embeddedEngine';
-import { deriveUnitVehicleProfile, formatDisplayName } from './api/reportUtils';
+import { deriveUnitVehicleProfile, detectCityPreset, formatDisplayName } from './api/reportUtils';
 
 const ALL_VIEWS = [
   'splash',
@@ -225,11 +225,42 @@ export default function App() {
     }
   };
 
+  const syncRegionFromStart = useCallback(
+    ({ lat, lon, district, state }) => {
+      const preset = detectCityPreset({ lat, lon, district, state, cityPresets: CITY_PRESETS });
+      if (preset) {
+        if (preset.id !== currentCityId) {
+          setCurrentCityId(preset.id);
+        }
+        setSelectedState(preset.state);
+        setSelectedDistrict(preset.district);
+        const currentDest = NETWORK_NODES[destNodeId];
+        if (!currentDest || currentDest.district !== preset.district) {
+          setDestNodeId(preset.defaultDest);
+        }
+      } else {
+        if (state) setSelectedState(state);
+        if (district) setSelectedDistrict(district);
+      }
+    },
+    [currentCityId, destNodeId]
+  );
+
+  const handleSelectOriginNode = useCallback(
+    (nodeId) => {
+      setOriginNodeId(nodeId);
+      setCustomRouteEndpoints((prev) => (prev ? { ...prev, originCoords: null, usingLiveGps: false } : null));
+      const n = NETWORK_NODES[nodeId];
+      if (n) {
+        setMapCenter([n.lon, n.lat]);
+        syncRegionFromStart({ lat: n.lat, lon: n.lon, district: n.district, state: n.state });
+      }
+    },
+    [syncRegionFromStart]
+  );
+
   const handleSearchSelect = (nodeId, nodeData) => {
-    setSelectedState(nodeData.state);
-    setSelectedDistrict(nodeData.district);
-    setOriginNodeId(nodeId);
-    setMapCenter([nodeData.lon, nodeData.lat]);
+    handleSelectOriginNode(nodeId);
   };
 
   const handleGeolocate = async () => {
@@ -250,9 +281,15 @@ export default function App() {
         }
       });
       if (nearest) {
-        setSelectedState(nearest.state);
-        setSelectedDistrict(nearest.district);
         setOriginNodeId(nearest.id);
+        syncRegionFromStart({
+          lat: latitude,
+          lon: longitude,
+          district: nearest.district,
+          state: nearest.state,
+        });
+      } else {
+        syncRegionFromStart({ lat: latitude, lon: longitude });
       }
       setGpsBanner({
         ok: true,
@@ -466,9 +503,10 @@ export default function App() {
     return n ? [n.lon, n.lat] : null;
   }, [destNodeId, customRouteEndpoints]);
 
-  const originName = customRouteEndpoints?.usingLiveGps
-    ? 'My Live GPS'
-    : NETWORK_NODES[originNodeId]?.name || 'Origin';
+  const originName =
+    customRouteEndpoints?.usingLiveGps && customRouteEndpoints?.originCoords
+      ? 'My Live GPS'
+      : NETWORK_NODES[originNodeId]?.name || 'Origin';
   const destName = customRouteEndpoints?.destLabel || NETWORK_NODES[destNodeId]?.name || 'Destination';
 
   // Enforce RBAC for operational views in UI (backend continues strict server-side enforcement)
@@ -589,7 +627,7 @@ export default function App() {
           onSelectCity={handleSelectCity}
           selectedDistrict={selectedDistrict}
           originNodeId={originNodeId}
-          onSelectOrigin={setOriginNodeId}
+          onSelectOrigin={handleSelectOriginNode}
           destNodeId={destNodeId}
           onSelectDest={setDestNodeId}
           userGpsCoords={userGpsCoords}

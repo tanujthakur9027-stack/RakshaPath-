@@ -12,6 +12,7 @@ import {
   calculateHazardRisk,
 } from './embeddedEngine';
 import { realtimeClient } from './realtimeClient';
+import { haversineKm } from './reportUtils';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 const AUTH_STORAGE_KEY = 'rakshapath_auth_session';
@@ -200,9 +201,9 @@ export const api = {
       const data = await apiFetch(`/nodes?region_id=${region}`, {}, 1200);
       return Array.isArray(data) ? data : (data.features || data.nodes || []);
     } catch {
-      const preset = CITY_PRESETS.find((p) => p.id === region) || CITY_PRESETS[1];
+      const preset = CITY_PRESETS.find((p) => p.id === region) || CITY_PRESETS[2];
       return Object.entries(NETWORK_NODES)
-        .filter(([_, d]) => d.state === preset.state || d.district === preset.district)
+        .filter(([_, d]) => d.district === preset.district)
         .map(([id, d]) => ({ id, ...d }));
     }
   },
@@ -218,12 +219,14 @@ export const api = {
         beds_general_avail: h.general_beds_available ?? h.beds_general_avail ?? 60,
       }));
     } catch {
-      const preset = CITY_PRESETS.find((p) => p.id === region) || CITY_PRESETS[1];
+      const preset = CITY_PRESETS.find((p) => p.id === region) || CITY_PRESETS[2];
       return Object.entries(NETWORK_NODES)
-        .filter(([_, d]) => d.category === 'Hospital' && (d.state === preset.state || d.district === preset.district))
+        .filter(([_, d]) => d.category === 'Hospital' && d.district === preset.district)
         .map(([id, d]) => ({
           id,
           name: d.name,
+          district: d.district,
+          state: d.state,
           lat: d.lat,
           lon: d.lon,
           beds_trauma_avail: 16,
@@ -242,7 +245,22 @@ export const api = {
       const data = await apiFetch(`/shelters${q}`, {}, 1500);
       return data.shelters || [];
     } catch {
-      return [];
+      const preset = CITY_PRESETS.find((p) => p.id === regionId) || null;
+      if (!preset) return [];
+      return Object.entries(NETWORK_NODES)
+        .filter(([_, d]) => d.category === 'Relief Shelter' && d.district === preset.district)
+        .map(([id, d]) => ({
+          id,
+          name: d.name,
+          district: d.district,
+          state: d.state,
+          lat: d.lat,
+          lon: d.lon,
+          capacity_available: 120,
+          capacity_total: 200,
+          status: 'OPEN (DEMO)',
+          contact: '1077',
+        }));
     }
   },
 
@@ -419,6 +437,14 @@ export const api = {
   },
 
   submitFieldReport: async (reportPayload, photoFile = null, voiceBlob = null) => {
+    if (
+      reportPayload?.lat == null ||
+      reportPayload?.lon == null ||
+      !Number.isFinite(Number(reportPayload.lat)) ||
+      !Number.isFinite(Number(reportPayload.lon))
+    ) {
+      throw new Error('Report location (GPS or approximate area) is required before submitting.');
+    }
     const clientReportId = reportPayload.client_report_id || `REP-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const form = new FormData();
     Object.entries({ ...reportPayload, client_report_id: clientReportId }).forEach(([k, v]) => {
@@ -434,6 +460,9 @@ export const api = {
       localStorage.setItem(OFFLINE_REPORTS_KEY, JSON.stringify(remaining));
       return res;
     } catch (err) {
+      if ([400, 401, 403, 422].includes(err?.status)) {
+        throw err;
+      }
       const queued = api.queueOfflineFieldReport({
         ...reportPayload,
         client_report_id: clientReportId,
@@ -446,9 +475,19 @@ export const api = {
     }
   },
 
+  removeOfflineFieldReport: (clientReportId) => {
+    const remaining = api.getOfflineFieldReports().filter((x) => x.client_report_id !== clientReportId);
+    localStorage.setItem(OFFLINE_REPORTS_KEY, JSON.stringify(remaining));
+    return remaining;
+  },
+
   syncOfflineFieldReports: async (onProgress = null) => {
     const pending = api.getOfflineFieldReports();
     if (!pending.length) return { synced: 0, remaining: 0, items: [] };
+    const online = await checkBackend();
+    if (!online) {
+      return { synced: 0, remaining: pending.length, items: pending, offline: true };
+    }
     const remaining = [];
     let synced = 0;
     const seen = new Set();
@@ -623,6 +662,15 @@ export const api = {
     };
     const backendVehicle = backendVehicleMap[vehicle] || vehicle || 'ambulance';
 
+    const straightLineKm =
+      originLat != null && originLon != null && destLat != null && destLon != null
+        ? Math.round(haversineKm(originLat, originLon, destLat, destLon) * 10) / 10
+        : 0;
+    const isCrossCity = Boolean(
+      (origNode && destNode && origNode.district !== destNode.district) ||
+      straightLineKm > 50
+    );
+
     if (originLat != null && originLon != null && destLat != null && destLon != null) {
       try {
         const res = await apiFetch('/api/route', {
@@ -651,6 +699,8 @@ export const api = {
             const totalWalkMin = Math.round(scaledSegs.reduce((a, b) => a + b.transit_time_min, 0) * 10) / 10;
             return {
               ...res,
+              straight_line_km: straightLineKm,
+              is_cross_city: isCrossCity,
               safe_corridor: {
                 ...res.safe_corridor,
                 estimated_transit_time_min: totalWalkMin,
@@ -658,7 +708,11 @@ export const api = {
               },
             };
           }
-          return res;
+          return {
+            ...res,
+            straight_line_km: straightLineKm,
+            is_cross_city: isCrossCity,
+          };
         }
       } catch {
         // try OSRM real road geometry next
@@ -666,18 +720,30 @@ export const api = {
 
       // 2. OSRM road-snapped fallback when backend graph doesn't cover inter-city or is offline
       try {
-        const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${originLon},${originLat};${destLon},${destLat}?overview=full&geometries=geojson&steps=true&alternatives=true`;
-        const r = await fetch(osrmUrl, { signal: AbortSignal.timeout(3000) });
+        const osrmProfile = vehicle === 'walking' ? 'foot' : 'driving';
+        const osrmUrl = `https://router.project-osrm.org/route/v1/${osrmProfile}/${originLon},${originLat};${destLon},${destLat}?overview=full&geometries=geojson&steps=true&alternatives=true`;
+        const r = await fetch(osrmUrl, { signal: AbortSignal.timeout(8000) });
         if (r.ok) {
           const osrm = await r.json();
           const primaryRoute = osrm?.routes?.[0];
           if (primaryRoute?.geometry?.coordinates?.length > 1) {
-            const steps = (primaryRoute.legs?.[0]?.steps || []).map((st) => ({
-              road_name: st.name || st.ref || 'Local Road',
-              distance_km: Math.round((st.distance / 1000) * 100) / 100,
-              transit_time_min: Math.round((vehicle === 'walking' ? (st.distance / 1000 / 4.8) * 60 : st.duration / 60) * 10) / 10,
-              is_passable: true,
-            }));
+            const steps = (primaryRoute.legs?.[0]?.steps || [])
+              .filter((st) => st.distance > 0 || st.maneuver?.type === 'arrive')
+              .map((st) => {
+                const mType = (st.maneuver?.type || 'continue').replace(/_/g, ' ');
+                const mMod = st.maneuver?.modifier ? ` ${st.maneuver.modifier}` : '';
+                const road = st.name || st.ref || 'road';
+                const label =
+                  st.maneuver?.type === 'arrive'
+                    ? 'Arrive at destination'
+                    : `${mType.charAt(0).toUpperCase() + mType.slice(1)}${mMod} onto ${road}`;
+                return {
+                  road_name: label,
+                  distance_km: Math.round((st.distance / 1000) * 100) / 100,
+                  transit_time_min: Math.round((vehicle === 'walking' ? (st.distance / 1000 / 4.8) * 60 : st.duration / 60) * 10) / 10,
+                  is_passable: true,
+                };
+              });
             const totalDist = Math.round(steps.reduce((s, x) => s + x.distance_km, 0) * 10) / 10;
             const totalMin = Math.round(steps.reduce((s, x) => s + x.transit_time_min, 0) * 10) / 10;
             const altRoute = osrm?.routes?.[1];
@@ -686,6 +752,8 @@ export const api = {
               source: 'osrm_road_router',
               data_quality: 'osrm_road_geometry_unverified_hazards',
               is_road_verified: false,
+              straight_line_km: straightLineKm,
+              is_cross_city: isCrossCity,
               has_distinct_backup: Boolean(altRoute?.geometry?.coordinates?.length > 1),
               banner: 'Road geometry from OSRM; live flood hazards estimated.',
               safe_corridor: {
@@ -717,6 +785,8 @@ export const api = {
     const fallback = computeUnifiedRoute(source, target, vehicle, waterDepth, damage, debris, incidents || dynamicIncidents);
     return {
       ...fallback,
+      straight_line_km: straightLineKm || fallback.straight_line_km || 0,
+      is_cross_city: isCrossCity || Boolean(fallback.is_cross_city),
       source: 'embedded_edge_fallback',
       data_quality: 'estimated_fallback',
       is_road_verified: false,

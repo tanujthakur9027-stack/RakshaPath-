@@ -130,26 +130,35 @@ export default function MyReportsView({
     }
   };
 
+  const hasValidLocation =
+    locationSource !== 'unset' &&
+    coords &&
+    Number.isFinite(Number(coords.lat)) &&
+    Number.isFinite(Number(coords.lon));
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (locationSource === 'unset' || !coords) {
-      setFeedback({ ok: false, text: 'Please attach your GPS location or confirm approximate area location before submitting.' });
+    if (!hasValidLocation) {
+      setFeedback({ ok: false, text: 'Location required: please tap "Attach My GPS" or "Use Approximate Area" before submitting.' });
       return;
     }
     setSubmitting(true);
     setFeedback(null);
     try {
+      const hazardLabel = (hazardType || 'flooded_road').replace(/_/g, ' ');
       const payloadObj = {
         region_id: currentCityId,
         report_type: 'citizen_observation',
         hazard_type: hazardType,
+        title: `${hazardLabel.charAt(0).toUpperCase() + hazardLabel.slice(1)} (${waterDepthCm} cm, Sev ${severity}/5)`,
+        district: selectedDistrict,
         water_depth_cm: waterDepthCm,
         vehicle_accessibility: severity >= 4 ? 'impassable' : 'passable_with_caution',
         severity,
         lat: coords.lat,
         lon: coords.lon,
         location_source: locationSource,
-        description: notes.trim() || `${hazardType.replace('_', ' ')} reported in ${selectedDistrict}, ${selectedState}`,
+        description: notes.trim() || `${hazardLabel} reported in ${selectedDistrict}, ${selectedState}`,
         reported_at: new Date().toISOString(),
       };
 
@@ -191,10 +200,17 @@ export default function MyReportsView({
     const res = await api.syncOfflineFieldReports();
     setOfflineQueue(api.getOfflineFieldReports());
     setSyncingQueue(false);
-    setFeedback({
-      ok: res.remaining === 0,
-      text: `Synced ${res.synced} report(s). Remaining in queue: ${res.remaining}.`,
-    });
+    if (res.offline) {
+      setFeedback({
+        ok: false,
+        text: `Backend server unreachable — ${res.remaining} report(s) remain safely queued locally and will sync when server is online.`,
+      });
+    } else {
+      setFeedback({
+        ok: res.remaining === 0,
+        text: `Synced ${res.synced} report(s). Remaining in queue: ${res.remaining}.`,
+      });
+    }
     await Promise.all([loadReports(), onRefreshIncidents()]);
   };
 
@@ -305,7 +321,13 @@ export default function MyReportsView({
                 </button>
               </div>
             </div>
-            <div className="px-3.5 py-2.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-xs text-[#737373] flex items-center justify-between gap-2">
+            <div
+              className={`px-3.5 py-2.5 rounded-2xl border text-xs flex items-center justify-between gap-2 ${
+                hasValidLocation
+                  ? 'bg-[#FFF9F5] border-[#F0E5DD] text-[#737373]'
+                  : 'bg-amber-50/70 border-amber-300 text-amber-900'
+              }`}
+            >
               <span className="flex items-center gap-2 min-w-0">
                 <MapPin className="w-4 h-4 text-[#F28C45] shrink-0" />
                 <span className="truncate">
@@ -359,8 +381,9 @@ export default function MyReportsView({
 
           <button
             type="submit"
-            disabled={submitting}
-            className="w-full py-3.5 rounded-2xl raksha-btn-primary font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-60"
+            disabled={submitting || !hasValidLocation}
+            title={!hasValidLocation ? 'Select GPS or Approximate Area location first' : 'Submit Hazard Report'}
+            className="w-full py-3.5 rounded-2xl raksha-btn-primary font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Send className="w-4 h-4" />
             <span>{submitting ? 'Submitting Report...' : t(lang, 'submit_report')}</span>
@@ -385,20 +408,39 @@ export default function MyReportsView({
 
           {offlineQueue.length > 0 && (
             <div className="space-y-2">
-              {offlineQueue.map((q) => (
-                <div key={q.client_report_id} className="raksha-card p-3.5 border-yellow-300 bg-yellow-50/50 space-y-1">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-bold text-[#202124] capitalize">{(q.hazard_type || 'hazard').replace('_', ' ')}</span>
-                    <span className="px-2 py-0.5 rounded-full bg-yellow-100 text-yellow-900 text-[10px] font-bold uppercase">
-                      {q.sync_status || 'queued'}
-                    </span>
+              {offlineQueue.map((q) => {
+                const displayTitle =
+                  q.title ||
+                  `${(q.hazard_type || 'flooded_road').replace(/_/g, ' ')} (${q.water_depth_cm ?? 0} cm)`;
+                return (
+                  <div key={q.client_report_id} className="raksha-card p-3.5 border-yellow-300 bg-yellow-50/50 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-bold text-[#202124] capitalize">{displayTitle}</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="px-2 py-0.5 rounded-full bg-yellow-100 text-yellow-900 text-[10px] font-bold uppercase">
+                          {q.sync_status || 'queued'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setOfflineQueue(api.removeOfflineFieldReport(q.client_report_id))}
+                          className="text-[10px] font-bold text-red-600 hover:underline"
+                        >
+                          Discard
+                        </button>
+                      </div>
+                    </div>
+                    <p className="text-xs text-[#737373]">{q.description}</p>
+                    {q.lat != null && q.lon != null && (
+                      <div className="text-[11px] text-[#737373]">
+                        Location ({q.location_source || 'gps'}): {Number(q.lat).toFixed(4)}, {Number(q.lon).toFixed(4)}
+                      </div>
+                    )}
+                    {q.sync_error && (
+                      <div className="text-[11px] text-red-700 font-semibold">Retry note: {q.sync_error}</div>
+                    )}
                   </div>
-                  <p className="text-xs text-[#737373]">{q.description}</p>
-                  {q.sync_error && (
-                    <div className="text-[11px] text-red-700 font-semibold">Retry note: {q.sync_error}</div>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
 

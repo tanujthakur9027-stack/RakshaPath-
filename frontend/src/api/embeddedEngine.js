@@ -1389,6 +1389,17 @@ function solveShortestPath(sourceNode, targetNode, getEdgeWeight) {
   return path;
 }
 
+function engineHaversineKm(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
 /**
  * Computes comparative routes: Risk-Weighted A* Safe Corridor vs Naive Direct Path
  */
@@ -1396,9 +1407,17 @@ export function computeUnifiedRoute(sourceNode, targetNode, vehicleType, waterDe
   if (!NETWORK_NODES[sourceNode] || !NETWORK_NODES[targetNode]) {
     // Fallback if missing
     const keys = Object.keys(NETWORK_NODES);
-    sourceNode = keys[0];
-    targetNode = keys[1];
+    sourceNode = NETWORK_NODES[sourceNode] ? sourceNode : keys[0];
+    targetNode = NETWORK_NODES[targetNode] ? targetNode : keys[1];
   }
+
+  const origNodeObj = NETWORK_NODES[sourceNode];
+  const destNodeObj = NETWORK_NODES[targetNode];
+  const straightLineKm = origNodeObj && destNodeObj
+    ? Math.round(engineHaversineKm(origNodeObj.lat, origNodeObj.lon, destNodeObj.lat, destNodeObj.lon) * 10) / 10
+    : 0;
+  const isCrossCity = Boolean(origNodeObj && destNodeObj && origNodeObj.district !== destNodeObj.district);
+  let isDirectFallback = false;
 
   // Pre-calculate hazard penalties for edges near incidents
   const incidentPenaltyMap = {};
@@ -1457,7 +1476,15 @@ export function computeUnifiedRoute(sourceNode, targetNode, vehicleType, waterDe
     if (i > 0) {
       const u = safePathNodes[i - 1];
       const v = safePathNodes[i];
-      const edge = NETWORK_EDGES.find(e => (e[0] === u && e[1] === v) || (e[0] === v && e[1] === u)) || [u, v, 'Connecting Highway', 4.5];
+      const foundEdge = NETWORK_EDGES.find(e => (e[0] === u && e[1] === v) || (e[0] === v && e[1] === u));
+      let edge = foundEdge;
+      if (!edge) {
+        isDirectFallback = true;
+        const nU = NETWORK_NODES[u];
+        const nV = NETWORK_NODES[v];
+        const hKm = nU && nV ? Math.max(0.2, Math.round(engineHaversineKm(nU.lat, nU.lon, nV.lat, nV.lon) * 10) / 10) : 4.5;
+        edge = [u, v, 'Direct Corridor (Unverified Straight Line)', hKm];
+      }
       const dist = edge[3];
       safeTotalDist += dist;
       const segEval = calculateHazardRisk(waterDepthCm * 0.3, damageLevel * 0.2, debrisLevel * 0.2, vehicleType);
@@ -1491,7 +1518,14 @@ export function computeUnifiedRoute(sourceNode, targetNode, vehicleType, waterDe
     if (i > 0) {
       const u = naivePathNodes[i - 1];
       const v = naivePathNodes[i];
-      const edge = NETWORK_EDGES.find(e => (e[0] === u && e[1] === v) || (e[0] === v && e[1] === u)) || [u, v, 'Direct Avenue', 3.8];
+      const foundNaiveEdge = NETWORK_EDGES.find(e => (e[0] === u && e[1] === v) || (e[0] === v && e[1] === u));
+      let edge = foundNaiveEdge;
+      if (!edge) {
+        const nU = NETWORK_NODES[u];
+        const nV = NETWORK_NODES[v];
+        const hKm = nU && nV ? Math.max(0.2, Math.round(engineHaversineKm(nU.lat, nU.lon, nV.lat, nV.lon) * 10) / 10) : 3.8;
+        edge = [u, v, 'Direct Avenue (Unverified)', hKm];
+      }
       const dist = edge[3];
       naiveTotalDist += dist;
       // Naive route cuts through full hazard
@@ -1553,6 +1587,9 @@ export function computeUnifiedRoute(sourceNode, targetNode, vehicleType, waterDe
     success: true,
     source: 'embedded_edge_fallback',
     has_distinct_backup: !isSamePath,
+    straight_line_km: straightLineKm,
+    is_cross_city: isCrossCity,
+    is_direct_fallback: isDirectFallback,
     source_node: sourceNode,
     target: targetNode,
     vehicle_type: vehicleType,

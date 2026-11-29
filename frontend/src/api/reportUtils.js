@@ -85,6 +85,42 @@ export function haversineKm(lat1, lon1, lat2, lon2) {
 }
 
 /**
+ * Detect matching city preset from coordinates or district/state.
+ */
+export function detectCityPreset({ lat, lon, district, state, cityPresets = [] }) {
+  if (!Array.isArray(cityPresets) || cityPresets.length === 0) return null;
+  const distNorm = String(district || '').trim().toLowerCase();
+  if (distNorm) {
+    const byDistrict = cityPresets.find(
+      (c) =>
+        String(c.district || '').toLowerCase() === distNorm ||
+        String(c.name || '').toLowerCase() === distNorm ||
+        String(c.id || '').toLowerCase() === distNorm
+    );
+    if (byDistrict) return byDistrict;
+  }
+  if (lat != null && lon != null && Number.isFinite(Number(lat)) && Number.isFinite(Number(lon))) {
+    let best = null;
+    let bestKm = Infinity;
+    for (const c of cityPresets) {
+      if (!Array.isArray(c.coords) || c.coords.length < 2) continue;
+      const d = haversineKm(Number(lat), Number(lon), c.coords[1], c.coords[0]);
+      if (d < bestKm) {
+        bestKm = d;
+        best = c;
+      }
+    }
+    if (best && bestKm <= 120) return best;
+  }
+  const stateNorm = String(state || '').trim().toLowerCase();
+  if (stateNorm) {
+    const byState = cityPresets.find((c) => String(c.state || '').toLowerCase() === stateNorm);
+    if (byState) return byState;
+  }
+  return null;
+}
+
+/**
  * Filter hospitals/shelters so facilities from unrelated distant cities never appear.
  */
 export function filterFacilitiesNearRoute(items = [], routeCoords = [], fallbackCenter = null, maxKm = 35) {
@@ -133,6 +169,17 @@ export function deriveRouteStatus(routeData) {
     routeData?.source === 'embedded_edge_fallback';
   const isOsrmOnly = routeData?.data_quality === 'osrm_road_geometry_unverified_hazards';
 
+  // Haversine safety guard: hide ETA if fallback route has >50 km mismatch, >50 km straight-line, or cross-city
+  const straightKm = Number(routeData?.straight_line_km || 0);
+  const routeDistKm = Number(safe.total_distance_km || 0);
+  const isCrossCity = Boolean(routeData?.is_cross_city);
+  const hasDistanceMismatch =
+    straightKm > 0 &&
+    (Math.abs(routeDistKm - straightKm) > 50 || routeDistKm < straightKm * 0.85);
+  const isUnsafeFallbackEta =
+    (isEstimated || routeData?.is_direct_fallback) &&
+    (hasDistanceMismatch || straightKm > 50 || isCrossCity);
+
   if (safe.is_fully_passable === false) {
     return {
       code: 'blocked',
@@ -140,7 +187,23 @@ export function deriveRouteStatus(routeData) {
       reason: safe.status_reason || 'One or more road segments exceed vehicle safety limits.',
       isBlocked: true,
       showEta: false,
+      hasDistanceMismatch,
+      isCrossCity,
       isEstimated,
+      badgeClass: 'bg-red-50 text-red-700 border-red-200',
+    };
+  }
+
+  if (isUnsafeFallbackEta) {
+    return {
+      code: 'mismatch_warning',
+      label: 'Unverified Fallback (ETA Hidden)',
+      reason: `Cross-city or >50 km distance mismatch detected (straight-line ~${Math.round(straightKm)} km). Live road routing is unavailable — ETA hidden for life-safety.`,
+      isBlocked: false,
+      showEta: false,
+      hasDistanceMismatch: true,
+      isCrossCity,
+      isEstimated: true,
       badgeClass: 'bg-red-50 text-red-700 border-red-200',
     };
   }
@@ -156,6 +219,8 @@ export function deriveRouteStatus(routeData) {
         'Estimated route, not road-verified against live city closures.',
       isBlocked: false,
       showEta: true,
+      hasDistanceMismatch,
+      isCrossCity,
       isEstimated: true,
       badgeClass: 'bg-yellow-50 text-yellow-800 border-yellow-200',
     };

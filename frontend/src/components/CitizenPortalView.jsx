@@ -12,6 +12,7 @@ import MapView from './MapView';
 import CivilianSafetyCard from './CivilianSafetyCard';
 import { VEHICLE_PROFILES } from '../api/embeddedEngine';
 import { api } from '../api/client';
+import { haversineKm } from '../api/reportUtils';
 
 export default function CitizenPortalView({
   currentCityId,
@@ -58,6 +59,25 @@ export default function CitizenPortalView({
     { number: '108', label: 'Free Ambulance Service', desc: 'Immediate emergency medical dispatch', badge: 'AMBULANCE', btn: 'bg-[#F28C45] hover:bg-[#E87532]' },
     { number: '1078', label: 'NDMA Disaster Control', desc: 'Disaster management helpline', badge: 'RESCUE HELPLINE', btn: 'bg-[#202124] hover:bg-black' },
   ];
+
+  // Strictly filter hospitals & shelters to the active city/district (within 60 km of mapCenter)
+  const regionHospitals = React.useMemo(() => {
+    const list = Array.isArray(hospitals) ? hospitals : [];
+    const byDistrict = list.filter(
+      (h) => !h.district || String(h.district).toLowerCase() === String(selectedDistrict || '').toLowerCase()
+    );
+    if (!Array.isArray(mapCenter) || mapCenter.length < 2) return byDistrict;
+    return byDistrict.filter((h) => h.lat == null || h.lon == null || haversineKm(h.lat, h.lon, mapCenter[1], mapCenter[0]) <= 60);
+  }, [hospitals, selectedDistrict, mapCenter]);
+
+  const regionShelters = React.useMemo(() => {
+    const list = Array.isArray(shelters) ? shelters : [];
+    const byDistrict = list.filter(
+      (s) => !s.district || String(s.district).toLowerCase() === String(selectedDistrict || '').toLowerCase()
+    );
+    if (!Array.isArray(mapCenter) || mapCenter.length < 2) return byDistrict;
+    return byDistrict.filter((s) => s.lat == null || s.lon == null || haversineKm(s.lat, s.lon, mapCenter[1], mapCenter[0]) <= 60);
+  }, [shelters, selectedDistrict, mapCenter]);
 
   return (
     <div className="flex-1 overflow-y-auto bg-[#FFF9F5] text-[#202124] font-sans pb-24 md:pb-12">
@@ -150,7 +170,7 @@ export default function CitizenPortalView({
                 <MapView
                   regionCenter={mapCenter}
                   routeData={routeData}
-                  hospitals={hospitals}
+                  hospitals={regionHospitals}
                   fleet={fleet}
                   incidents={incidents}
                   originCoords={originCoords}
@@ -173,10 +193,10 @@ export default function CitizenPortalView({
                         segments: routeData.safe_corridor?.segments || [],
                       },
                       assigned_hospital: {
-                        name: hospitals[0]?.name || destName,
-                        beds_trauma_avail: hospitals[0]?.beds_trauma_avail ?? 'N/A',
-                        beds_icu_avail: hospitals[0]?.beds_icu_avail ?? 'N/A',
-                        beds_general_avail: hospitals[0]?.beds_general_avail ?? 'N/A',
+                        name: regionHospitals[0]?.name || destName,
+                        beds_trauma_avail: regionHospitals[0]?.beds_trauma_avail ?? 'N/A',
+                        beds_icu_avail: regionHospitals[0]?.beds_icu_avail ?? 'N/A',
+                        beds_general_avail: regionHospitals[0]?.beds_general_avail ?? 'N/A',
                       },
                     }
                   : null
@@ -194,14 +214,14 @@ export default function CitizenPortalView({
                   <h3 className="text-sm font-bold text-[#202124]">Nearby Emergency Shelters</h3>
                 </div>
                 <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">
-                  {shelters.length} LISTED
+                  {regionShelters.length} LISTED
                 </span>
               </div>
-              {shelters.length === 0 ? (
+              {regionShelters.length === 0 ? (
                 <div className="text-xs text-[#737373]">No shelter registry records for this region.</div>
               ) : (
                 <div className="space-y-2.5">
-                  {shelters.map((sh) => (
+                  {regionShelters.map((sh) => (
                     <div key={sh.id} className="p-3 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-xs space-y-1">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-[#202124]">{sh.name}</span>
@@ -226,16 +246,16 @@ export default function CitizenPortalView({
                   <h3 className="text-sm font-bold text-[#202124]">Emergency Hospitals</h3>
                 </div>
                 <span className="text-xs px-3 py-1 rounded-lg bg-amber-100 text-amber-950 border border-amber-400 font-extrabold">
-                  {hospitals[0]?.bed_availability_verified ? 'LIVE HMIS' : 'DEMO / SEED DATA'}
+                  {regionHospitals[0]?.bed_availability_verified ? 'LIVE HMIS' : 'DEMO / SEED DATA'}
                 </span>
               </div>
-              {!hospitals[0]?.bed_availability_verified && (
+              {!regionHospitals[0]?.bed_availability_verified && (
                 <div className="text-xs font-semibold text-amber-950 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl">
                   Reference capacity, not live. Live hospital HMIS is not integrated.
                 </div>
               )}
               <div className="space-y-3">
-                {hospitals.slice(0, 4).map((h) => (
+                {regionHospitals.slice(0, 4).map((h) => (
                   <div key={h.id || h.name} className="p-3.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] space-y-2">
                     <div>
                       <div className="text-xs font-bold text-[#202124]">{h.name}</div>

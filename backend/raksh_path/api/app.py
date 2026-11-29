@@ -1398,8 +1398,10 @@ async def create_field_report(
     user: Optional[Dict[str, Any]] = Depends(get_optional_user),
 ):
     enforce_rate_limit(request, scope="field_report", limit=40)
-    if user and user.get("role") not in ("field_crew", "dispatcher", "commander", "admin"):
+    if user and report_type != "citizen_observation" and user.get("role") not in ("field_crew", "dispatcher", "commander", "admin"):
         raise HTTPException(status_code=403, detail="Only field crews or command staff can submit crew reports")
+    if lat is None or lon is None:
+        raise HTTPException(status_code=422, detail="Report location (lat, lon) is required")
 
     photo_path = await validate_and_save_upload(photo, kind="photo") if photo else None
     voice_path = await validate_and_save_upload(voice_note, kind="audio") if voice_note else None

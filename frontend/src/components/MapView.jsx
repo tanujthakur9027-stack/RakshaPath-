@@ -488,10 +488,12 @@ export default function MapView({
             <span className="w-5 h-1.5 bg-[#F28C45] rounded-full inline-block" />
             <span className="text-[11px] font-bold text-[#202124]">Recommended Safe Route</span>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="w-5 h-0.5 border-t-2 border-dashed border-slate-500 inline-block" />
-            <span className="text-[11px] font-medium text-[#737373]">Alternative / Direct Path</span>
-          </div>
+          {routeData?.shortest_naive?.coordinates?.length > 1 && (
+            <div className="flex items-center gap-2">
+              <span className="w-5 h-0.5 border-t-2 border-dashed border-slate-500 inline-block" />
+              <span className="text-[11px] font-medium text-[#737373]">Alternative / Direct Path</span>
+            </div>
+          )}
           <div className="flex items-center gap-2.5 pt-1 border-t border-[#F0E5DD] text-[10px] text-[#737373]">
             <span>🟢 Start</span>
             <span>🏁 Destination</span>
