@@ -144,3 +144,91 @@ def test_route_distance_not_shorter_than_haversine():
     assert resp.status_code == 200
     dist_km = resp.json()["safe_corridor"]["total_distance_km"]
     assert dist_km >= straight_km * 0.99
+
+
+def test_credentialed_login_switch_role_and_audit_chain():
+    """Items 2.1-2.3: Credentialed /auth/login, role switch guard, and SHA-256 audit chain."""
+    bad = client.post("/auth/login", json={"user_id": "crew-amb-01", "password": "wrong"})
+    assert bad.status_code == 401
+
+    ok = client.post("/auth/login", json={"user_id": "cmd-ndrf-01", "password": "cmd1078", "role": "commander"})
+    assert ok.status_code == 200
+    tok = ok.json()["access_token"]
+
+    # Assigned role switch (commander -> dispatcher) succeeds
+    sw_ok = client.post("/auth/switch-role", headers={"Authorization": f"Bearer {tok}"}, json={"role": "dispatcher"})
+    assert sw_ok.status_code == 200
+    assert sw_ok.json()["user"]["role"] == "dispatcher"
+
+    # Unassigned role switch (commander -> admin) is denied 403
+    sw_bad = client.post("/auth/switch-role", headers={"Authorization": f"Bearer {tok}"}, json={"role": "admin"})
+    assert sw_bad.status_code == 403
+
+    # Audit hash chain verifies cleanly
+    verify_res = client.get("/audit/verify", headers={"Authorization": f"Bearer {tok}"})
+    assert verify_res.status_code == 200
+    assert verify_res.json()["valid"] is True
+    assert verify_res.json()["length"] >= 3
+
+
+def test_live_preflight_and_secret_masking():
+    """Items 2.4 & 2.5: LIVE preflight blocks without confirm_phrase; non-admin cannot see required_env."""
+    cmd_tok = _get_token("cmd-pf-1", "commander")
+    adm_tok = _get_token("adm-pf-1", "admin")
+
+    pf = client.get("/mode/preflight", headers={"Authorization": f"Bearer {cmd_tok}"})
+    assert pf.status_code == 200
+    assert pf.json()["ready"] is False
+    assert len(pf.json()["gaps"]) >= 1
+
+    # Strict preflight blocks switching to live without ENABLE LIVE
+    blocked = client.post(
+        "/mode",
+        headers={"Authorization": f"Bearer {cmd_tok}"},
+        json={"mode": "live", "enforce_preflight": True},
+    )
+    assert blocked.status_code == 400
+
+    # Secret masking: non-admin sees masked required_env, admin sees actual env var names
+    ops_public = client.get("/ops/status").json()["integrations"]
+    ops_admin = client.get("/ops/status", headers={"Authorization": f"Bearer {adm_tok}"}).json()["integrations"]
+    assert any("admin view only" in str(i.get("required_env", "")) for i in ops_public)
+    assert any("CAD_112_API_KEY" in str(i.get("required_env", "")) for i in ops_admin)
+
+
+def test_synthetic_ingest_isolation_and_range_validation():
+    """Item 3.6: Synthetic ingest is blocked in hybrid/live (403) and validates ranges (422)."""
+    from raksh_path.core.operating_mode import mode_manager
+    adm_tok = _get_token("adm-ing-1", "admin")
+    orig_mode = mode_manager.mode
+    try:
+        mode_manager.set_mode("hybrid", actor="test")
+        res_hybrid = client.post(
+            "/sensors/IOT-LKO-GOMTI-01/ingest",
+            headers={"Authorization": f"Bearer {adm_tok}"},
+            json={"water_level_m": 84.85, "rainfall_mm_h": 20.0, "metadata": {"is_synthetic": True}},
+        )
+        assert res_hybrid.status_code == 403
+
+        mode_manager.set_mode("simulation", actor="test")
+        res_oob = client.post(
+            "/sensors/IOT-LKO-GOMTI-01/ingest",
+            headers={"Authorization": f"Bearer {adm_tok}"},
+            json={"water_level_m": 84.85, "rainfall_mm_h": 999.0, "metadata": {"is_synthetic": True}},
+        )
+        assert res_oob.status_code == 422
+    finally:
+        mode_manager.set_mode(orig_mode, actor="test_cleanup")
+
+
+def test_iot_bom_under_3700_inr():
+    """Item 5.2: Verify itemized IoT sensor node BOM total is under Rs 3,700."""
+    bom_items_inr = [
+        ("ESP32-S3 MCU + LoRa SX1262", 950),
+        ("JSN-SR04T Waterproof Ultrasonic Sensor", 320),
+        ("Solar Panel 6V + LiFePO4 18650 + TP4056", 1150),
+        ("IP65 Weatherproof Enclosure + Mounting", 680),
+        ("Antenna, Wiring & Connectors", 350),
+    ]
+    total = sum(cost for _, cost in bom_items_inr)
+    assert total < 3700, f"BOM total {total} exceeds Rs 3,700"

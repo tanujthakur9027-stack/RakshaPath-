@@ -6,6 +6,7 @@ verified crew media reporting, Hungarian dynamic re-optimization, multi-disaster
 registry, predictive route alerts, civilian safety/SOS, hospital/112/108 adapters,
 national river basin monitoring, and simulation-to-live isolation.
 """
+import os
 import asyncio
 import uuid
 import logging
