@@ -439,6 +439,19 @@ export default function HomeInputView({
                     setShowOriginDropdown(true);
                   }}
                   onFocus={() => setShowOriginDropdown(true)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      if (allOriginOptions.length > 0) {
+                        const first = allOriginOptions[0];
+                        onSelectOrigin(first.id);
+                        setUsingLiveGps(false);
+                        setFormError('');
+                        setOriginQuery('');
+                        setShowOriginDropdown(false);
+                      }
+                    }
+                  }}
                   className="w-full bg-transparent text-sm text-[#202124] placeholder-[#737373]/75 outline-none"
                 />
               </div>
@@ -452,6 +465,7 @@ export default function HomeInputView({
                       onClick={() => {
                         onSelectOrigin(n.id);
                         setUsingLiveGps(false);
+                        setFormError('');
                         setOriginQuery('');
                         setShowOriginDropdown(false);
                       }}

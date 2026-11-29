@@ -431,7 +431,11 @@ export default function RouteOutputView({
               Road Closure &amp; Hazard Alerts
             </span>
             <span className="text-[10px] font-semibold text-[#737373]">
-              {routeAlerts?.data_sufficiency === 'sufficient' ? 'Live checked' : 'Advisory'}
+              {routeStatus.isEstimated
+                ? 'Estimated / Unverified'
+                : routeAlerts?.data_sufficiency === 'sufficient'
+                ? 'Live checked'
+                : 'Advisory'}
             </span>
           </div>
 

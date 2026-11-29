@@ -41,11 +41,11 @@ export default function Header({
   const roleLabel = (currentUser?.role || 'citizen').replace('_', ' ').toUpperCase();
 
   const primaryTabs = [
-    { id: 'home', label: t(lang, 'nav_home'), icon: Home },
-    { id: 'route', label: t(lang, 'nav_route'), shortLabel: t(lang, 'nav_route'), icon: Route },
-    { id: 'reports', label: t(lang, 'nav_reports'), shortLabel: t(lang, 'nav_reports'), icon: FileWarning },
-    { id: 'alerts', label: t(lang, 'nav_alerts'), shortLabel: t(lang, 'nav_alerts'), icon: Bell, badge: incidentsCount > 0 ? incidentsCount : null },
-    { id: 'profile', label: t(lang, 'nav_profile'), shortLabel: t(lang, 'nav_profile'), icon: User },
+    { id: 'home', label: t(lang, 'nav_home'), shortLabel: 'Home', icon: Home },
+    { id: 'route', label: t(lang, 'nav_route'), shortLabel: 'Route', icon: Route },
+    { id: 'reports', label: t(lang, 'nav_reports'), shortLabel: 'Reports', icon: FileWarning },
+    { id: 'alerts', label: t(lang, 'nav_alerts'), shortLabel: 'Alerts', icon: Bell, badge: incidentsCount > 0 ? incidentsCount : null },
+    { id: 'profile', label: t(lang, 'nav_profile'), shortLabel: 'Profile', icon: User },
   ];
 
   const isOpsViewActive = allowedOpsTabs.some((tItem) => tItem.id === activeView);
@@ -95,7 +95,7 @@ export default function Header({
           </button>
 
           {/* Desktop Navigation */}
-          <nav className="hidden md:flex items-center gap-1 bg-[#FFF9F5] border border-[#F0E5DD] p-1 rounded-2xl">
+          <nav className="hidden lg:flex items-center gap-1 bg-[#FFF9F5] border border-[#F0E5DD] p-1 rounded-2xl">
             {primaryTabs.map((tab) => {
               const Icon = tab.icon;
               const isActive =
@@ -233,7 +233,7 @@ export default function Header({
       </header>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#F0E5DD] px-2 py-1.5 flex items-center justify-around shadow-lg">
+      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#F0E5DD] px-2 py-1.5 flex items-center justify-around shadow-lg">
         {primaryTabs.slice(0, 4).map((tab) => {
           const Icon = tab.icon;
           const isActive =
@@ -272,7 +272,7 @@ export default function Header({
 
       {/* Mobile More Bottom Sheet */}
       {moreOpen && (
-        <div className="md:hidden fixed inset-0 z-30 bg-black/30" onClick={() => setMoreOpen(false)}>
+        <div className="lg:hidden fixed inset-0 z-30 bg-black/30" onClick={() => setMoreOpen(false)}>
           <div
             className="absolute bottom-16 left-3 right-3 bg-white border border-[#F0E5DD] rounded-3xl shadow-2xl p-4 space-y-2 max-h-[70vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
