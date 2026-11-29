@@ -224,7 +224,7 @@ export default function MyReportsView({
               Report flooded roads, blockages or debris in {selectedDistrict}. Verified reports update safe routes.
             </p>
           </div>
-          {offlineQueue.length > 0 && (
+          {offlineQueue.filter((q) => q.sync_status !== 'rejected').length > 0 && (
             <button
               type="button"
               disabled={syncingQueue}
@@ -232,7 +232,11 @@ export default function MyReportsView({
               className="px-3.5 py-2 rounded-xl bg-white border border-[#F6B17A] text-[#E87532] text-xs font-bold flex items-center gap-1.5 shadow-sm"
             >
               {!isOnline ? <CloudOff className="w-4 h-4" /> : <RefreshCw className={`w-4 h-4 ${syncingQueue ? 'animate-spin' : ''}`} />}
-              <span>{syncingQueue ? 'Syncing...' : `Sync now (${offlineQueue.length})`}</span>
+              <span>
+                {syncingQueue
+                  ? 'Syncing...'
+                  : `Sync now (${offlineQueue.filter((q) => q.sync_status !== 'rejected').length})`}
+              </span>
             </button>
           )}
         </div>
@@ -417,15 +421,37 @@ export default function MyReportsView({
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="font-bold text-[#202124] capitalize">{displayTitle}</span>
                       <div className="flex items-center gap-1.5">
-                        <span className="px-2 py-0.5 rounded-full bg-yellow-100 text-yellow-900 text-[10px] font-bold uppercase">
-                          {q.sync_status || 'queued'}
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                            q.sync_status === 'rejected'
+                              ? 'bg-red-100 text-red-800'
+                              : 'bg-yellow-100 text-yellow-900'
+                          }`}
+                        >
+                          {q.sync_status || 'pending'}
                         </span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const r = await api.retryOfflineFieldReport(q.client_report_id);
+                            setOfflineQueue(api.getOfflineFieldReports());
+                            if (r.synced) {
+                              setFeedback({ ok: true, text: 'Queued report synced successfully.' });
+                              await Promise.all([loadReports(), onRefreshIncidents()]);
+                            } else {
+                              setFeedback({ ok: false, text: `Retry failed: ${r.error}` });
+                            }
+                          }}
+                          className="text-[10px] font-bold text-[#E87532] hover:underline"
+                        >
+                          Retry
+                        </button>
                         <button
                           type="button"
                           onClick={() => setOfflineQueue(api.removeOfflineFieldReport(q.client_report_id))}
                           className="text-[10px] font-bold text-red-600 hover:underline"
                         >
-                          Discard
+                          Delete
                         </button>
                       </div>
                     </div>
@@ -466,7 +492,7 @@ export default function MyReportsView({
                       }`}
                     >
                       {r.verification_status === 'pending' || !r.verification_status
-                        ? 'pending verification'
+                        ? 'Unverified'
                         : r.verification_status}
                     </span>
                   </div>

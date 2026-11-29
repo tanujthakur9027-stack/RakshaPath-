@@ -575,6 +575,12 @@ def compute_backend_route(payload: Dict[str, Any]):
         dest_lon = nodes_list[-1][1]["x"]
 
     vehicle = payload.get("vehicle_type", "ambulance")
+    dest_type = str(payload.get("dest_type") or "").lower()
+    if vehicle == "ambulance" and dest_type and dest_type not in ("incident", "hospital", "shelter"):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid destination type '{dest_type}' for ambulance dispatch. Allowed: incident, hospital, shelter.",
+        )
     disaster_type = payload.get("disaster_type", "flood")
     res = router.compute_dual_routes(
         origin_lat=float(origin_lat),
@@ -730,6 +736,8 @@ def confirm_crew_route_change(
     req: RouteChangeConfirmationRequest,
     user: Optional[Dict[str, Any]] = Depends(get_optional_user),
 ):
+    if user and user.get("role") == "citizen":
+        raise HTTPException(status_code=403, detail="Citizens cannot confirm rescue route changes")
     actor = user["sub"] if user else req.unit_id
     try:
         return live_tracker.confirm_route_change(
@@ -1400,7 +1408,10 @@ async def create_field_report(
     enforce_rate_limit(request, scope="field_report", limit=40)
     if user and report_type != "citizen_observation" and user.get("role") not in ("field_crew", "dispatcher", "commander", "admin"):
         raise HTTPException(status_code=403, detail="Only field crews or command staff can submit crew reports")
-    if lat is None or lon is None:
+
+    # Allow idempotent replay by client_report_id even if lat/lon were omitted on retry
+    existing = bool(client_report_id and any(r.get("client_report_id") == client_report_id for r in list_reports()))
+    if not existing and (lat is None or lon is None) and (not u_node or not v_node):
         raise HTTPException(status_code=422, detail="Report location (lat, lon) is required")
 
     photo_path = await validate_and_save_upload(photo, kind="photo") if photo else None

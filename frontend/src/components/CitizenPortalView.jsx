@@ -225,8 +225,8 @@ export default function CitizenPortalView({
                     <div key={sh.id} className="p-3 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-xs space-y-1">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-[#202124]">{sh.name}</span>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase">
-                          {sh.status}
+                        <span className="px-2 py-0.5 rounded-lg text-[10px] font-extrabold bg-amber-100 text-amber-950 border border-amber-400 uppercase">
+                          {sh.is_live_verified ? sh.status : 'DEMO / SEED DATA'}
                         </span>
                       </div>
                       <div className="text-[11px] text-[#737373]">

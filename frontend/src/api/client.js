@@ -499,6 +499,43 @@ export const api = {
     return remaining;
   },
 
+  retryOfflineFieldReport: async (clientReportId) => {
+    const list = api.getOfflineFieldReports();
+    const target = list.find((x) => x.client_report_id === clientReportId);
+    if (!target) return { synced: false, error: 'Report not found in queue' };
+    try {
+      const form = new FormData();
+      Object.entries(target).forEach(([k, v]) => {
+        if (
+          v !== undefined &&
+          v !== null &&
+          !['queued_at', 'sync_status', 'sync_error', 'retry_count', 'last_attempt_at'].includes(k)
+        ) {
+          form.append(k, String(v));
+        }
+      });
+      await apiFetch('/reports/field', { method: 'POST', body: form }, 5000);
+      const remaining = list.filter((x) => x.client_report_id !== clientReportId);
+      localStorage.setItem(OFFLINE_REPORTS_KEY, JSON.stringify(remaining));
+      return { synced: true, remaining: remaining.length };
+    } catch (err) {
+      const isPermanent = [400, 401, 403, 422].includes(err?.status);
+      const updated = list.map((x) =>
+        x.client_report_id === clientReportId
+          ? {
+              ...x,
+              sync_status: isPermanent ? 'rejected' : 'retry_pending',
+              retry_count: (x.retry_count || 0) + 1,
+              last_attempt_at: new Date().toISOString(),
+              sync_error: err.message || 'Retry failed',
+            }
+          : x
+      );
+      localStorage.setItem(OFFLINE_REPORTS_KEY, JSON.stringify(updated));
+      return { synced: false, error: err.message || 'Retry failed' };
+    }
+  },
+
   syncOfflineFieldReports: async (onProgress = null) => {
     const pending = api.getOfflineFieldReports();
     if (!pending.length) return { synced: 0, remaining: 0, items: [] };

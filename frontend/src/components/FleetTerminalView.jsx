@@ -23,7 +23,7 @@ import {
 import MapView from './MapView';
 import { api } from '../api/client';
 import { getDevicePosition, watchDevicePosition, getGeolocationPermissionState } from '../api/geolocation';
-import { deriveUnitVehicleProfile, suggestVehicleAccessibility } from '../api/reportUtils';
+import { deriveUnitVehicleProfile, deriveRouteStatus, suggestVehicleAccessibility } from '../api/reportUtils';
 
 export default function FleetTerminalView({
   currentCityId = 'lucknow',
@@ -55,12 +55,21 @@ export default function FleetTerminalView({
     [selectedUnit, vehicleType]
   );
 
-  const [crewStatus, setCrewStatus] = useState('en_route');
+  const [crewStatus, setCrewStatus] = useState('standby');
+  const [manualNoGpsMode, setManualNoGpsMode] = useState(false);
+  const [gpsBlockingPrompt, setGpsBlockingPrompt] = useState(false);
   useEffect(() => {
     if (selectedUnit?.crew_status || selectedUnit?.status) {
-      setCrewStatus(String(selectedUnit.crew_status || selectedUnit.status).toLowerCase());
+      const incoming = String(selectedUnit.crew_status || selectedUnit.status).toLowerCase();
+      if (incoming === 'en_route' && !liveCoords && !manualNoGpsMode) {
+        setCrewStatus('standby');
+      } else {
+        setCrewStatus(incoming);
+      }
     }
-  }, [selectedUnit?.crew_status, selectedUnit?.status]);
+  }, [selectedUnit?.crew_status, selectedUnit?.status, liveCoords, manualNoGpsMode]);
+
+  const routeStatus = useMemo(() => deriveRouteStatus(routeData), [routeData]);
 
   // GPS State Machine (Issues 25 & 27)
   const [gpsEnabled, setGpsEnabled] = useState(false);
@@ -304,6 +313,12 @@ export default function FleetTerminalView({
   };
 
   const handleCrewStatusChange = async (nextStatus) => {
+    if (nextStatus === 'en_route' && !liveCoords && !manualNoGpsMode) {
+      setGpsBlockingPrompt(true);
+      setGpsNotice({ ok: false, text: 'No GPS fix. Enable GPS to start navigation, or explicitly confirm Manual / No GPS mode.' });
+      return;
+    }
+    setGpsBlockingPrompt(false);
     setCrewStatus(nextStatus);
     const lat = liveCoords?.lat ?? selectedUnit?.lat;
     const lon = liveCoords?.lon ?? selectedUnit?.lon;
@@ -370,7 +385,9 @@ export default function FleetTerminalView({
           water_depth_cm: waterDepthCm,
           vehicle_accessibility: vehicleAccess,
           severity: severityRating,
-          description: notes.trim() || suggestedNote,
+          system_note: suggestedNote,
+          observation_notes: notes.trim(),
+          description: notes.trim() || `Water depth ${waterDepthCm} cm reported by ${selectedUnitId}`,
           reported_at: reportedAt,
         },
         photoFile,
@@ -389,8 +406,10 @@ export default function FleetTerminalView({
           hazard_type: hazardType,
           water_depth_cm: waterDepthCm,
           severity: severityRating,
-          notes: notes.trim() || suggestedNote,
-          verification_status: 'pending',
+          system_note: suggestedNote,
+          observation_notes: notes.trim(),
+          notes: notes.trim(),
+          verification_status: 'unverified',
           created_at: reportedAt,
         };
         setCrewReports((prev) => [created, ...prev.filter((x) => x.id !== created.id)]);
@@ -487,58 +506,89 @@ export default function FleetTerminalView({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+          <div className="flex flex-wrap items-center gap-2 text-sm font-mono">
             <button
               type="button"
               onClick={requestSingleGPSFix}
-              className="px-3 py-1.5 rounded-xl border border-[#F6B17A] bg-[#FCE9DD] hover:bg-[#F6B17A]/40 text-[#9A3412] font-bold flex items-center gap-1.5 transition"
+              className="px-3.5 py-2 rounded-xl border border-[#C2410C] bg-[#FCE9DD] hover:bg-[#F6B17A]/40 text-[#7C2D12] font-bold flex items-center gap-1.5 transition"
             >
-              <MapPin className="w-3.5 h-3.5" />
+              <MapPin className="w-4 h-4" />
               <span>{gpsState === 'acquiring' || gpsState === 'requesting' ? 'ACQUIRING...' : 'GET GPS FIX'}</span>
             </button>
             <button
               type="button"
               onClick={toggleLiveGPS}
-              className={`px-3 py-1.5 rounded-xl border font-bold flex items-center gap-1.5 transition ${
+              className={`px-3.5 py-2 rounded-xl border font-bold flex items-center gap-1.5 transition ${
                 gpsEnabled
-                  ? 'bg-emerald-100 border-emerald-400 text-emerald-900'
-                  : 'bg-[#FFF9F5] border-[#F0E5DD] text-[#202124] hover:border-[#F28C45]'
+                  ? 'bg-emerald-100 border-emerald-600 text-emerald-950'
+                  : 'bg-[#FFF9F5] border-[#D6C7BC] text-[#111827] hover:border-[#C2410C]'
               }`}
             >
-              <MapPin className="w-3.5 h-3.5" />
+              <MapPin className="w-4 h-4" />
               <span>{gpsEnabled ? 'LIVE GPS ACTIVE' : 'ENABLE DEVICE GPS'}</span>
             </button>
-            <div className="px-3 py-1.5 rounded-xl bg-[#FFF9F5] border border-[#F0E5DD] flex items-center gap-1.5 text-[#202124]">
-              <MapPin className={`w-3.5 h-3.5 ${gpsState === 'locked' ? 'text-emerald-700' : gpsState === 'denied' || gpsState === 'fix_lost' ? 'text-red-600' : 'text-amber-600'}`} />
+            <div className="px-3.5 py-2 rounded-xl bg-[#FFF9F5] border border-[#D6C7BC] flex items-center gap-1.5 text-[#111827] font-semibold">
+              <MapPin className={`w-4 h-4 ${gpsState === 'locked' ? 'text-emerald-800' : gpsState === 'denied' || gpsState === 'fix_lost' ? 'text-red-700' : 'text-amber-800'}`} />
               <span className="uppercase">GPS: {gpsState} ({gpsPermissionState})</span>
             </div>
-            <div className="px-3 py-1.5 rounded-xl bg-[#FFF9F5] border border-[#F0E5DD] flex items-center gap-1.5 text-[#202124]">
-              <Wifi className={`w-3.5 h-3.5 ${isOnline ? 'text-emerald-700' : 'text-red-600'}`} />
+            <div className="px-3.5 py-2 rounded-xl bg-[#FFF9F5] border border-[#D6C7BC] flex items-center gap-1.5 text-[#111827] font-semibold">
+              <Wifi className={`w-4 h-4 ${isOnline ? 'text-emerald-800' : 'text-red-700'}`} />
               <span>{isOnline ? 'NET: ONLINE' : 'NET: OFFLINE'}</span>
             </div>
-            <div className="px-3 py-1.5 rounded-xl bg-[#FFF9F5] border border-[#F0E5DD] flex items-center gap-1.5 text-[#202124]">
-              <MapPin className={`w-3.5 h-3.5 ${gpsState === 'locked' ? 'text-emerald-700' : gpsState === 'denied' || gpsState === 'fix_lost' ? 'text-red-600' : 'text-amber-600'}`} />
-              <span className="uppercase">GPS: {gpsState} ({gpsPermissionState})</span>
-            </div>
-            <div className="px-3 py-1.5 rounded-xl bg-[#FFF9F5] border border-[#F0E5DD] flex items-center gap-1.5 text-[#202124]">
-              <BatteryCharging className="w-3.5 h-3.5 text-emerald-700" />
+            <div className="px-3.5 py-2 rounded-xl bg-[#FFF9F5] border border-[#D6C7BC] flex items-center gap-1.5 text-[#111827] font-semibold">
+              <BatteryCharging className="w-4 h-4 text-emerald-800" />
               <span>BATT: {batteryPct !== null ? `${batteryPct}%` : 'N/A'}</span>
             </div>
+            {manualNoGpsMode && !liveCoords && (
+              <span className="px-3 py-2 rounded-xl bg-amber-100 border border-amber-500 text-amber-950 font-bold">
+                Manual / no GPS
+              </span>
+            )}
             {/* Issue 34: High-contrast readable Radar/Audio Alert label */}
             <button
               type="button"
               onClick={() => setIsAudioRadarOn(!isAudioRadarOn)}
-              className={`px-3 py-1.5 rounded-xl border font-bold flex items-center gap-1.5 transition ${
+              className={`px-3.5 py-2 rounded-xl border font-bold flex items-center gap-1.5 transition ${
                 isAudioRadarOn
-                  ? 'bg-[#FCE9DD] border-[#F28C45] text-[#9A3412]'
-                  : 'bg-[#FFF9F5] border-[#F0E5DD] text-[#737373]'
+                  ? 'bg-[#FCE9DD] border-[#C2410C] text-[#7C2D12]'
+                  : 'bg-[#FFF9F5] border-[#D6C7BC] text-[#374151]'
               }`}
             >
-              {isAudioRadarOn ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+              {isAudioRadarOn ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
               <span>{isAudioRadarOn ? 'Audio Alert: ON' : 'Audio Alert: OFF'}</span>
             </button>
           </div>
         </div>
+
+        {/* Blocking prompt if EN ROUTE / navigation attempted without GPS */}
+        {gpsBlockingPrompt && !liveCoords && !manualNoGpsMode && (
+          <div className="p-4 rounded-2xl bg-red-50 border-2 border-red-400 text-sm text-red-950 flex flex-wrap items-center justify-between gap-3">
+            <div className="font-bold flex items-center gap-2">
+              <AlertTriangle className="w-5 h-5 text-red-700 shrink-0" />
+              <span>No GPS fix. Enable GPS to start navigation.</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={requestSingleGPSFix}
+                className="px-3.5 py-1.5 rounded-xl bg-red-700 text-white font-bold text-xs"
+              >
+                Enable GPS
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setManualNoGpsMode(true);
+                  setGpsBlockingPrompt(false);
+                  setCrewStatus('en_route');
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-white border border-red-400 text-red-900 font-bold text-xs"
+              >
+                Start without GPS (manual mode)
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* GPS Status Notice Banner with Retry (Issue 25 & 34) */}
         {gpsNotice && (
@@ -620,25 +670,43 @@ export default function FleetTerminalView({
           </div>
 
           <div className="raksha-card p-4 text-center">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[#737373] flex items-center justify-center gap-1">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[#374151] flex items-center justify-center gap-1">
               <Clock className="w-3.5 h-3.5 text-emerald-700" /> Corridor Transit ETA
             </div>
-            <div className="text-2xl font-black font-mono text-emerald-700 mt-1">
-              {routeData?.safe_corridor?.estimated_transit_time_min ? `${Math.round(routeData.safe_corridor.estimated_transit_time_min)}` : '—'}{' '}
-              <span className="text-xs font-normal text-[#737373]">min</span>
+            <div className="text-2xl font-black font-mono text-emerald-800 mt-1">
+              {routeStatus.showEta && routeData?.safe_corridor?.estimated_transit_time_min
+                ? `${Math.round(routeData.safe_corridor.estimated_transit_time_min)}`
+                : '—'}{' '}
+              <span className="text-xs font-normal text-[#374151]">min</span>
             </div>
-            <div className="text-[10px] text-[#737373]">Flood-Adjusted Graph</div>
+            <div className="text-[11px] font-semibold text-[#374151] flex items-center justify-center gap-1 mt-0.5">
+              {!routeData?.is_road_verified && <AlertTriangle className="w-3 h-3 text-amber-700" />}
+              <span>
+                {routeData?.is_road_verified
+                  ? 'Flood-Adjusted Graph'
+                  : routeStatus.isOutOfCoverage
+                  ? 'Out of Coverage'
+                  : 'Estimated (Unverified)'}
+              </span>
+            </div>
           </div>
 
           <div className="raksha-card p-4 text-center">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[#737373] flex items-center justify-center gap-1">
-              <Navigation className="w-3.5 h-3.5 text-[#F28C45]" /> Safe Distance
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[#374151] flex items-center justify-center gap-1">
+              <Navigation className="w-3.5 h-3.5 text-[#C2410C]" /> Safe Distance
             </div>
-            <div className="text-2xl font-black font-mono text-[#202124] mt-1">
-              {routeData?.safe_corridor?.total_distance_km ? `${routeData.safe_corridor.total_distance_km.toFixed(1)}` : '—'}{' '}
-              <span className="text-xs font-normal text-[#737373]">km</span>
+            <div className="text-2xl font-black font-mono text-[#111827] mt-1">
+              {routeStatus.showEta && routeData?.safe_corridor?.total_distance_km
+                ? `${routeData.safe_corridor.total_distance_km.toFixed(1)}`
+                : '—'}{' '}
+              <span className="text-xs font-normal text-[#374151]">km</span>
             </div>
-            <div className="text-[10px] text-[#E87532]">Risk-Weighted Path</div>
+            <div className="text-[11px] font-semibold text-[#9A3412] flex items-center justify-center gap-1 mt-0.5">
+              {!routeData?.is_road_verified && <AlertTriangle className="w-3 h-3 text-amber-700" />}
+              <span>
+                {routeData?.is_road_verified ? 'Risk-Weighted Path' : 'Estimated Path'}
+              </span>
+            </div>
           </div>
 
           <div className="raksha-card p-4 text-center">
@@ -783,21 +851,24 @@ export default function FleetTerminalView({
                   </div>
                 </div>
 
-                {/* Issue 29: Empty by default with optional suggestion */}
-                <div className="space-y-1">
+                {/* Separate System Note vs Crew Observation Notes */}
+                <div className="space-y-1.5">
+                  <div className="p-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-950">
+                    <span className="font-bold">System note:</span> {suggestedNote}
+                  </div>
                   <div className="flex items-center justify-between gap-2">
-                    <label className="text-[#202124] font-semibold">Observation Notes</label>
+                    <label className="text-[#202124] font-semibold">Crew Observation Notes</label>
                     <button
                       type="button"
                       onClick={() => setNotes(suggestedNote)}
-                      className="text-[11px] font-bold text-[#E87532] hover:underline"
+                      className="text-[11px] font-bold text-[#9A3412] hover:underline"
                     >
                       Insert suggested note
                     </button>
                   </div>
                   <textarea
                     rows={2}
-                    placeholder={suggestedNote}
+                    placeholder="Enter what your crew directly observed on site..."
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     className="w-full bg-[#FFF9F5] border border-[#F0E5DD] p-2 rounded-xl text-[#202124]"
@@ -894,10 +965,23 @@ export default function FleetTerminalView({
                               : 'bg-yellow-100 text-yellow-900'
                           }`}
                         >
-                          {r.verification_status || 'pending'}
+                          {r.verification_status === 'verified'
+                            ? 'verified'
+                            : r.verification_status === 'rejected'
+                            ? 'rejected'
+                            : 'unverified'}
                         </span>
                       </div>
-                      <div className="text-[11px] text-[#737373]">{r.description || r.notes}</div>
+                      {r.system_note && (
+                        <div className="text-[11px] text-amber-900 bg-amber-50 px-2 py-1 rounded-lg">
+                          <b>System note:</b> {r.system_note}
+                        </div>
+                      )}
+                      {(r.observation_notes || r.description || r.notes) && (
+                        <div className="text-[11px] text-[#374151]">
+                          <b>Crew observation:</b> {r.observation_notes || r.description || r.notes}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>

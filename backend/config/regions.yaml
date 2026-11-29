@@ -519,3 +519,40 @@ regions:
         name: "Dehradun Gandhi Road Fire HQ"
         lat: 30.3190
         lon: 78.0340
+
+  agra:
+    id: "agra"
+    name: "Agra"
+    state: "Uttar Pradesh"
+    center:
+      lat: 27.1767
+      lon: 78.0081
+    bbox:
+      min_lat: 27.1300
+      max_lat: 27.2250
+      min_lon: 77.9600
+      max_lon: 78.0650
+    rivers:
+      - name: "Yamuna"
+        base_level_m: 149.0
+        warning_level_m: 151.4
+        danger_level_m: 152.4
+    terrain:
+      min_elevation_m: 148.0
+      max_elevation_m: 171.0
+      avg_slope_pct: 1.1
+    hospitals:
+      - id: "H-SNMC-AGRA"
+        name: "SN Medical College & District Emergency Hospital"
+        lat: 27.1820
+        lon: 78.0050
+        total_beds: 180
+        trauma_beds: 24
+        icu_beds: 28
+        general_beds: 128
+        specialties: ["trauma", "icu", "general", "surgery"]
+    fire_stations:
+      - id: "FS-AGRA-HQ"
+        name: "Agra Sanjay Place Fire Station"
+        lat: 27.1990
+        lon: 78.0070
