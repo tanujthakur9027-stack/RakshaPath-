@@ -7,6 +7,8 @@ import re
 import time
 import uuid
 import json
+import hmac
+import hashlib
 import logging
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
@@ -144,22 +146,229 @@ def create_access_token(
     role: str,
     display_name: Optional[str] = None,
     unit_id: Optional[str] = None,
-    ttl_hours: int = TOKEN_TTL_HOURS,
+    roles: Optional[List[str]] = None,
+    is_demo: bool = False,
+    ttl_minutes: int = 15,
 ) -> Tuple[str, Dict[str, Any]]:
     canonical_role = normalize_role(role)
+    assigned_roles = [normalize_role(r) for r in (roles or [canonical_role])]
+    if canonical_role not in assigned_roles:
+        assigned_roles.append(canonical_role)
     now = datetime.now(timezone.utc)
-    exp = now + timedelta(hours=ttl_hours)
+    exp = now + timedelta(minutes=ttl_minutes)
     payload = {
         "sub": user_id,
         "role": canonical_role,
+        "roles": assigned_roles,
         "display_name": display_name or user_id,
         "unit_id": unit_id,
+        "is_demo": is_demo,
         "permissions": get_permissions_for_role(canonical_role),
         "iat": int(now.timestamp()),
         "exp": int(exp.timestamp()),
     }
     token = jwt.encode(payload, _DEFAULT_DEV_SECRET, algorithm=JWT_ALGORITHM)
     return token, payload
+
+
+def create_refresh_token(user_id: str, role: str, ttl_hours: int = 24) -> str:
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": user_id,
+        "role": normalize_role(role),
+        "type": "refresh",
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(hours=ttl_hours)).timestamp()),
+    }
+    return jwt.encode(payload, _DEFAULT_DEV_SECRET, algorithm=JWT_ALGORITHM)
+
+
+def verify_refresh_token(token: str) -> Dict[str, Any]:
+    decoded = verify_access_token(token)
+    if decoded.get("type") != "refresh":
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token")
+    return decoded
+
+
+# ----------------- BACKEND USER STORE, HASHING & LOCKOUT -----------------
+
+def hash_password(password: str, salt: Optional[str] = None) -> str:
+    salt_hex = salt or uuid.uuid4().hex
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt_hex.encode("utf-8"), 100_000)
+    return f"pbkdf2_sha256${salt_hex}${dk.hex()}"
+
+
+def verify_password(password: str, stored: str) -> bool:
+    try:
+        alg, salt_hex, expected_hex = stored.split("$", 2)
+        if alg != "pbkdf2_sha256":
+            return False
+        dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt_hex.encode("utf-8"), 100_000)
+        return hmac.compare_digest(dk.hex(), expected_hex)
+    except Exception:
+        return False
+
+
+MAX_FAILED_LOGINS = 5
+LOCKOUT_SECONDS = 300
+_FAILED_LOGINS: Dict[str, List[float]] = defaultdict(list)
+_LOCKED_UNTIL: Dict[str, float] = {}
+
+USER_STORE: Dict[str, Dict[str, Any]] = {
+    "crew-amb-01": {
+        "user_id": "crew-amb-01",
+        "display_name": "Rescue Crew AMB-01",
+        "roles": ["field_crew"],
+        "unit_id": "AMB-01",
+        "status": "active",
+        "is_demo": True,
+        "password_hash": hash_password("crew108", "demo-salt-crew"),
+    },
+    "disp-ems-01": {
+        "user_id": "disp-ems-01",
+        "display_name": "EMS Dispatcher",
+        "roles": ["dispatcher"],
+        "unit_id": None,
+        "status": "active",
+        "is_demo": True,
+        "password_hash": hash_password("disp112", "demo-salt-disp"),
+    },
+    "cmd-ndrf-01": {
+        "user_id": "cmd-ndrf-01",
+        "display_name": "NDRF Tactical Lead",
+        "roles": ["commander", "dispatcher"],
+        "unit_id": None,
+        "status": "active",
+        "is_demo": True,
+        "password_hash": hash_password("cmd1078", "demo-salt-cmd"),
+    },
+    "admin-sys-01": {
+        "user_id": "admin-sys-01",
+        "display_name": "System Administrator",
+        "roles": ["admin", "commander"],
+        "unit_id": None,
+        "status": "active",
+        "is_demo": True,
+        "password_hash": hash_password("admin123", "demo-salt-adm"),
+    },
+}
+
+
+def authenticate_user(
+    user_id: str,
+    password: str,
+    requested_role: Optional[str] = None,
+    live_mode: bool = False,
+) -> Dict[str, Any]:
+    now_mono = time.monotonic()
+    locked_at = _LOCKED_UNTIL.get(user_id, 0.0)
+    if locked_at > now_mono:
+        wait_s = int(locked_at - now_mono)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Account temporarily locked due to failed logins. Retry in {wait_s}s.",
+        )
+
+    rec = USER_STORE.get(user_id)
+    if not rec or rec.get("status") != "active":
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials or disabled account")
+
+    if live_mode and rec.get("is_demo", False):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Demo accounts are disabled in LIVE mode")
+
+    if not password or not verify_password(password, rec["password_hash"]):
+        attempts = [t for t in _FAILED_LOGINS[user_id] if now_mono - t < LOCKOUT_SECONDS]
+        attempts.append(now_mono)
+        _FAILED_LOGINS[user_id] = attempts
+        if len(attempts) >= MAX_FAILED_LOGINS:
+            _LOCKED_UNTIL[user_id] = now_mono + LOCKOUT_SECONDS
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+
+    _FAILED_LOGINS.pop(user_id, None)
+    _LOCKED_UNTIL.pop(user_id, None)
+
+    allowed_roles = [normalize_role(r) for r in rec.get("roles", ["citizen"])]
+    chosen_role = normalize_role(requested_role) if requested_role else allowed_roles[0]
+    if chosen_role not in allowed_roles:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"User '{user_id}' is not assigned role '{chosen_role}'. Allowed: {allowed_roles}",
+        )
+    return {
+        "user_id": rec["user_id"],
+        "display_name": rec["display_name"],
+        "role": chosen_role,
+        "roles": allowed_roles,
+        "unit_id": rec.get("unit_id"),
+        "is_demo": bool(rec.get("is_demo", False)),
+    }
+
+
+# ----------------- HASH-CHAINED APPEND-ONLY AUDIT LOG -----------------
+
+_AUDIT_CHAIN: List[Dict[str, Any]] = []
+
+
+def append_chained_audit(
+    actor_id: str,
+    actor_role: str,
+    action: str,
+    target_type: str = "",
+    target_id: str = "",
+    result: str = "success",
+    data_mode: str = "hybrid",
+    before_summary: Optional[str] = None,
+    after_summary: Optional[str] = None,
+    ip_address: Optional[str] = None,
+    user_agent: Optional[str] = None,
+    details: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    prev_hash = _AUDIT_CHAIN[-1]["entry_hash"] if _AUDIT_CHAIN else "GENESIS"
+    ts = datetime.now(timezone.utc).isoformat()
+    entry_id = f"AUD-{len(_AUDIT_CHAIN) + 1:06d}"
+    body = {
+        "id": entry_id,
+        "timestamp_utc": ts,
+        "actor_id": actor_id,
+        "actor_role": actor_role,
+        "action": action,
+        "target_type": target_type,
+        "target_id": target_id,
+        "before_summary": before_summary,
+        "after_summary": after_summary,
+        "result": result,
+        "ip_address": ip_address,
+        "user_agent": user_agent,
+        "data_mode": data_mode,
+        "details": details or {},
+        "prev_hash": prev_hash,
+    }
+    canonical = json.dumps(body, sort_keys=True, default=str)
+    body["entry_hash"] = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    _AUDIT_CHAIN.append(body)
+    return body
+
+
+def get_chained_audit_logs(limit: int = 100, actor_id: Optional[str] = None, action: Optional[str] = None) -> List[Dict[str, Any]]:
+    items = list(reversed(_AUDIT_CHAIN))
+    if actor_id:
+        items = [x for x in items if x["actor_id"] == actor_id]
+    if action:
+        items = [x for x in items if action in x["action"]]
+    return items[:limit]
+
+
+def verify_audit_chain() -> Dict[str, Any]:
+    prev = "GENESIS"
+    for idx, item in enumerate(_AUDIT_CHAIN):
+        if item.get("prev_hash") != prev:
+            return {"valid": False, "broken_index": idx, "entry_id": item.get("id")}
+        check_copy = {k: v for k, v in item.items() if k != "entry_hash"}
+        expected = hashlib.sha256(json.dumps(check_copy, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+        if item.get("entry_hash") != expected:
+            return {"valid": False, "broken_index": idx, "entry_id": item.get("id")}
+        prev = item["entry_hash"]
+    return {"valid": True, "length": len(_AUDIT_CHAIN), "head_hash": prev}
 
 
 def verify_access_token(token: str) -> Dict[str, Any]:

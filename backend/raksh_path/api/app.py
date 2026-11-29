@@ -41,14 +41,22 @@ from raksh_path.core.disaster_types import DISASTER_CATALOG, evaluate_multi_haza
 from raksh_path.core.security import (
     ROLES,
     UPLOAD_DIR,
+    USER_STORE,
+    append_chained_audit,
+    authenticate_user,
     create_access_token,
+    create_refresh_token,
+    get_chained_audit_logs,
     get_current_user,
     get_optional_user,
     get_permissions_for_role,
+    hash_password,
     normalize_role,
     require_roles,
     enforce_rate_limit,
     validate_and_save_upload,
+    verify_audit_chain,
+    verify_refresh_token,
 )
 from raksh_path.core.operating_mode import mode_manager
 from raksh_path.core.tracking import live_tracker
@@ -177,15 +185,235 @@ def root():
 
 # ----------------- AUTHENTICATION & SECURITY (MODULE 13) -----------------
 
+def _mask_integrations(items: List[Dict[str, Any]], is_admin: bool) -> List[Dict[str, Any]]:
+    if is_admin:
+        return items
+    masked = []
+    for item in items:
+        copy = dict(item)
+        if "required_env" in copy:
+            copy["required_env"] = "Not configured (admin view only)" if copy.get("status") != "connected_local_db" else None
+        masked.append(copy)
+    return masked
+
+
+def _compute_live_preflight() -> Dict[str, Any]:
+    adapters = adapter_registry.list_health()
+    sensors = iot_registry.list_sensors()
+    integrations = emergency_services.get_integration_adapters_status()
+    feeds_connected = sum(1 for a in adapters if a.get("status") == "connected")
+    sensors_online = sum(1 for s in sensors if s.get("computed_status") in ("online", "delayed"))
+    adapters_live = sum(1 for i in integrations if i.get("authorized_live_cad"))
+    jwt_configured = bool(os.environ.get("RAKSHAPATH_JWT_SECRET"))
+    gaps: List[str] = []
+    if feeds_connected == 0:
+        gaps.append("No official external weather/river feeds connected (0 connected)")
+    if sensors_online == 0:
+        gaps.append("No hardware IoT/gauge sensors online (0 online)")
+    if adapters_live == 0:
+        gaps.append("112/108/HMIS/NDMA adapters are in demonstration_environment")
+    if not jwt_configured:
+        gaps.append("RAKSHAPATH_JWT_SECRET environment variable is not set")
+    return {
+        "ready": len(gaps) == 0,
+        "feeds_connected": feeds_connected,
+        "sensors_online": sensors_online,
+        "adapters_live": adapters_live,
+        "jwt_secret_configured": jwt_configured,
+        "demo_accounts_disabled_in_live": True,
+        "gaps": gaps,
+    }
+
+
+@app.post("/auth/login")
+def login_with_credentials(payload: Dict[str, Any], request: Request):
+    enforce_rate_limit(request, scope="auth", limit=30)
+    user_id = str(payload.get("user_id") or "").strip()
+    password = str(payload.get("password") or "")
+    requested_role = payload.get("role")
+    ip = request.client.host if request.client else None
+    ua = request.headers.get("user-agent")
+    try:
+        auth_user = authenticate_user(
+            user_id=user_id,
+            password=password,
+            requested_role=requested_role,
+            live_mode=mode_manager.requires_live_only(),
+        )
+    except HTTPException as exc:
+        append_chained_audit(
+            actor_id=user_id or "anonymous",
+            actor_role=normalize_role(requested_role),
+            action="auth.login_failed",
+            target_type="session",
+            target_id=user_id,
+            result="denied",
+            data_mode=mode_manager.mode,
+            ip_address=ip,
+            user_agent=ua,
+            details={"reason": exc.detail},
+        )
+        raise
+
+    token, claims = create_access_token(
+        user_id=auth_user["user_id"],
+        role=auth_user["role"],
+        roles=auth_user["roles"],
+        display_name=auth_user["display_name"],
+        unit_id=auth_user.get("unit_id"),
+        is_demo=auth_user.get("is_demo", False),
+    )
+    refresh_tok = create_refresh_token(auth_user["user_id"], auth_user["role"])
+    append_chained_audit(
+        actor_id=auth_user["user_id"],
+        actor_role=auth_user["role"],
+        action="auth.login",
+        target_type="session",
+        target_id=auth_user["user_id"],
+        data_mode=mode_manager.mode,
+        ip_address=ip,
+        user_agent=ua,
+    )
+    return {
+        "success": True,
+        "access_token": token,
+        "refresh_token": refresh_tok,
+        "token_type": "bearer",
+        "user": {
+            "user_id": claims["sub"],
+            "role": claims["role"],
+            "roles": claims["roles"],
+            "display_name": claims["display_name"],
+            "unit_id": claims.get("unit_id"),
+            "is_demo": claims.get("is_demo", False),
+            "permissions": claims["permissions"],
+        },
+    }
+
+
+@app.post("/auth/refresh")
+def refresh_auth_token(payload: Dict[str, Any]):
+    rt = str(payload.get("refresh_token") or "")
+    decoded = verify_refresh_token(rt)
+    rec = USER_STORE.get(decoded["sub"])
+    if not rec or rec.get("status") != "active":
+        raise HTTPException(status_code=401, detail="Account disabled or missing")
+    role = decoded.get("role", rec["roles"][0])
+    token, claims = create_access_token(
+        user_id=rec["user_id"],
+        role=role,
+        roles=rec["roles"],
+        display_name=rec["display_name"],
+        unit_id=rec.get("unit_id"),
+        is_demo=bool(rec.get("is_demo", False)),
+    )
+    return {"success": True, "access_token": token, "token_type": "bearer", "user": claims}
+
+
+@app.post("/auth/switch-role")
+def switch_assigned_role(
+    payload: Dict[str, Any],
+    request: Request,
+    user: Dict[str, Any] = Depends(get_current_user),
+):
+    target_role = normalize_role(payload.get("role"))
+    assigned = [normalize_role(r) for r in (user.get("roles") or [user.get("role", "citizen")])]
+    if target_role not in assigned:
+        append_chained_audit(
+            actor_id=user["sub"],
+            actor_role=user["role"],
+            action="auth.role_switch_denied",
+            target_type="role",
+            target_id=target_role,
+            result="denied",
+            data_mode=mode_manager.mode,
+            ip_address=request.client.host if request.client else None,
+        )
+        raise HTTPException(status_code=403, detail=f"Role '{target_role}' is not assigned to user '{user['sub']}'")
+
+    prev_role = user["role"]
+    token, claims = create_access_token(
+        user_id=user["sub"],
+        role=target_role,
+        roles=assigned,
+        display_name=user.get("display_name"),
+        unit_id=user.get("unit_id"),
+        is_demo=bool(user.get("is_demo", False)),
+    )
+    append_chained_audit(
+        actor_id=user["sub"],
+        actor_role=target_role,
+        action="auth.role_switched",
+        target_type="user",
+        target_id=user["sub"],
+        before_summary=prev_role,
+        after_summary=target_role,
+        data_mode=mode_manager.mode,
+        ip_address=request.client.host if request.client else None,
+    )
+    return {"success": True, "access_token": token, "user": claims}
+
+
+@app.get("/admin/users")
+def list_users_admin(user: Dict[str, Any] = Depends(require_roles("admin"))):
+    return {
+        "success": True,
+        "users": [
+            {k: v for k, v in u.items() if k != "password_hash"}
+            for u in USER_STORE.values()
+        ],
+    }
+
+
+@app.post("/admin/users")
+def create_user_admin(
+    payload: Dict[str, Any],
+    request: Request,
+    user: Dict[str, Any] = Depends(require_roles("admin")),
+):
+    uid = str(payload.get("user_id") or "").strip()
+    pw = str(payload.get("password") or "")
+    roles = [normalize_role(r) for r in (payload.get("roles") or ["citizen"])]
+    if not uid or len(pw) < 6:
+        raise HTTPException(status_code=422, detail="Valid user_id and password (>=6 chars) required")
+    USER_STORE[uid] = {
+        "user_id": uid,
+        "display_name": payload.get("display_name") or uid,
+        "roles": roles,
+        "unit_id": payload.get("unit_id"),
+        "status": "active",
+        "is_demo": bool(payload.get("is_demo", False)),
+        "password_hash": hash_password(pw),
+    }
+    append_chained_audit(
+        actor_id=user["sub"],
+        actor_role=user["role"],
+        action="admin.user_created",
+        target_type="user",
+        target_id=uid,
+        after_summary=f"roles={roles}",
+        data_mode=mode_manager.mode,
+        ip_address=request.client.host if request.client else None,
+    )
+    return {"success": True, "user_id": uid, "roles": roles}
+
+
 @app.post("/auth/token")
 def issue_auth_token(req: AuthLoginRequest, request: Request):
     enforce_rate_limit(request, scope="auth", limit=30)
     canonical_role = normalize_role(req.role)
+    if mode_manager.requires_live_only() and canonical_role != "citizen":
+        raise HTTPException(
+            status_code=403,
+            detail="Uncredentialed /auth/token role selection is disabled in LIVE mode. Use /auth/login.",
+        )
     token, claims = create_access_token(
         user_id=req.user_id,
         role=canonical_role,
+        roles=[canonical_role],
         display_name=req.display_name or req.user_id,
         unit_id=req.unit_id,
+        is_demo=True,
     )
     write_audit_log(
         actor_id=req.user_id,
@@ -195,6 +423,16 @@ def issue_auth_token(req: AuthLoginRequest, request: Request):
         target_id=req.user_id,
         ip_address=request.client.host if request.client else None,
     )
+    append_chained_audit(
+        actor_id=req.user_id,
+        actor_role=canonical_role,
+        action="auth.token_issued",
+        target_type="session",
+        target_id=req.user_id,
+        data_mode=mode_manager.mode,
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent"),
+    )
     return {
         "success": True,
         "access_token": token,
@@ -202,8 +440,10 @@ def issue_auth_token(req: AuthLoginRequest, request: Request):
         "user": {
             "user_id": claims["sub"],
             "role": claims["role"],
+            "roles": claims["roles"],
             "display_name": claims["display_name"],
             "unit_id": claims.get("unit_id"),
+            "is_demo": True,
             "permissions": claims["permissions"],
         },
     }
@@ -220,6 +460,7 @@ def get_auth_me(user: Dict[str, Any] = Depends(get_current_user)):
 
 @app.get("/ops/status")
 def get_operational_status(user: Optional[Dict[str, Any]] = Depends(get_optional_user)):
+    is_admin = bool(user and user.get("role") == "admin")
     sensors = iot_registry.list_sensors()
     adapters = adapter_registry.list_health()
     last_syncs = [a["last_sync_at"] for a in adapters if a.get("last_sync_at")]
@@ -243,7 +484,7 @@ def get_operational_status(user: Optional[Dict[str, Any]] = Depends(get_optional
         },
         "last_successful_sync": max(last_syncs) if last_syncs else None,
         "background_worker": _WORKER_STATUS,
-        "integrations": emergency_services.get_integration_adapters_status(),
+        "integrations": _mask_integrations(emergency_services.get_integration_adapters_status(), is_admin),
         "checked_at": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -251,9 +492,32 @@ def get_operational_status(user: Optional[Dict[str, Any]] = Depends(get_optional
 @app.get("/audit/logs")
 def fetch_audit_logs(
     limit: int = Query(100, ge=1, le=500),
+    actor_id: Optional[str] = Query(None),
+    action: Optional[str] = Query(None),
     user: Dict[str, Any] = Depends(require_roles("dispatcher", "commander", "admin")),
 ):
-    return {"success": True, "logs": get_audit_logs(limit=limit)}
+    chained = get_chained_audit_logs(limit=limit, actor_id=actor_id, action=action)
+    db_logs = get_audit_logs(limit=limit) if not actor_id and not action else []
+    merged = chained if chained else db_logs
+    return {"success": True, "count": len(merged), "logs": merged}
+
+
+@app.get("/audit/verify")
+def verify_audit_integrity(user: Dict[str, Any] = Depends(require_roles("dispatcher", "commander", "admin"))):
+    return {"success": True, **verify_audit_chain()}
+
+
+@app.get("/audit/export")
+def export_audit_csv(user: Dict[str, Any] = Depends(require_roles("admin"))):
+    import io, csv
+    from fastapi.responses import StreamingResponse
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["id", "timestamp_utc", "actor_id", "actor_role", "action", "target_type", "target_id", "result", "data_mode", "entry_hash"])
+    for row in get_chained_audit_logs(limit=500):
+        writer.writerow([row.get("id"), row.get("timestamp_utc"), row.get("actor_id"), row.get("actor_role"), row.get("action"), row.get("target_type"), row.get("target_id"), row.get("result"), row.get("data_mode"), row.get("entry_hash")])
+    buf.seek(0)
+    return StreamingResponse(buf, media_type="text/csv", headers={"Content-Disposition": "attachment; filename=rakshapath_audit.csv"})
 
 
 # ----------------- OPERATING MODE (MODULE 12) -----------------
@@ -263,23 +527,40 @@ def get_operating_mode():
     return {"success": True, **mode_manager.get_state()}
 
 
+@app.get("/mode/preflight")
+def get_live_preflight(user: Dict[str, Any] = Depends(require_roles("commander", "admin"))):
+    return {"success": True, **_compute_live_preflight()}
+
+
 @app.post("/mode")
 async def switch_operating_mode(
-    req: OperatingModeRequest,
+    req: Dict[str, Any],
     region_id: str = Query("prayagraj"),
     user: Optional[Dict[str, Any]] = Depends(get_optional_user),
 ):
     if user and user.get("role") not in ("commander", "admin", "dispatcher"):
         raise HTTPException(status_code=403, detail="Insufficient privileges to switch operating mode")
+    target_mode = str(req.get("mode") or "")
+    reason = str(req.get("reason") or "")
+    enforce_preflight = bool(req.get("enforce_preflight", False))
+    confirm_phrase = str(req.get("confirm_phrase") or "")
+    preflight = _compute_live_preflight()
+
+    if target_mode == "live" and enforce_preflight and not preflight["ready"] and confirm_phrase != "ENABLE LIVE":
+        raise HTTPException(
+            status_code=400,
+            detail={"message": "LIVE mode preflight failed; type 'ENABLE LIVE' to override.", "gaps": preflight["gaps"]},
+        )
+
     actor = user["sub"] if user else "command_operator"
     actor_role = user["role"] if user else "commander"
     try:
-        state = mode_manager.set_mode(req.mode, actor=actor, reason=req.reason or "")
+        state = mode_manager.set_mode(target_mode, actor=actor, reason=reason)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
     synced_sources = None
-    if req.mode in ("live", "hybrid"):
+    if target_mode in ("live", "hybrid"):
         reg = region_manager.get_region(region_id)
         center = reg.get("center", {"lat": 25.4358, "lon": 81.8463})
         try:
@@ -289,9 +570,19 @@ async def switch_operating_mode(
         except Exception:
             synced_sources = None
 
-    write_audit_log(actor_id=actor, actor_role=actor_role, action="mode.changed", details={"mode": req.mode, "reason": req.reason})
+    write_audit_log(actor_id=actor, actor_role=actor_role, action="mode.changed", details={"mode": target_mode, "reason": reason})
+    append_chained_audit(
+        actor_id=actor,
+        actor_role=actor_role,
+        action="mode.changed",
+        target_type="operating_mode",
+        target_id=target_mode,
+        after_summary=f"mode={target_mode}",
+        data_mode=target_mode,
+        details={"reason": reason, "preflight_ready": preflight["ready"]},
+    )
     ws_manager.broadcast_sync(event_type="mode.changed", payload=state)
-    return {"success": True, **state, "live_sync": synced_sources}
+    return {"success": True, **state, "preflight": preflight, "live_sync": synced_sources}
 
 
 @app.get("/mode/comparison")
@@ -414,11 +705,15 @@ def get_fleet(region_id: str = Query("prayagraj")):
 
 
 @app.get("/hospitals")
-def get_hospitals(region_id: str = Query("prayagraj")):
+def get_hospitals(
+    region_id: str = Query("prayagraj"),
+    user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+):
+    is_admin = bool(user and user.get("role") == "admin")
     return {
         "success": True,
         "hospitals": emergency_services.get_hospitals_directory(region_id),
-        "integrations": emergency_services.get_integration_adapters_status(),
+        "integrations": _mask_integrations(emergency_services.get_integration_adapters_status(), is_admin),
     }
 
 
