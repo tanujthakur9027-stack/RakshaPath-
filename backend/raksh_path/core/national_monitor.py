@@ -94,27 +94,37 @@ def build_national_dashboard() -> Dict[str, Any]:
         b_shelters = [sh for sh in shelters if sh.get("region_id") in b_regions]
         b_obs = [o for o in live_obs if o.get("region_id") in b_regions]
 
-        # Determine genuine monitoring status
+        # Determine genuine monitoring status:
+        # Actively Monitored requires at least one live hardware sensor/gauge reporting recently.
+        # Model-only (Open-Meteo/GloFAS) coverage is labeled 'forecast_only'.
         has_connected_adapter = any(
             adapter_health.get(src, {}).get("status") == "connected"
             for src in ("open_meteo_weather", "open_meteo_flood", "cwc_gauge", "imd_radar")
         )
-        actively_monitored = len(online_sensors) > 0 or (len(b_regions) > 0 and has_connected_adapter)
+        actively_monitored = len(online_sensors) > 0
+        monitoring_status = (
+            "actively_monitored"
+            if actively_monitored
+            else ("forecast_only" if (len(b_regions) > 0 and has_connected_adapter) else "unmonitored")
+        )
 
         rain_vals = [o["rainfall_mm_h"] for o in b_obs if o.get("rainfall_mm_h") is not None]
         avg_rain = round(sum(rain_vals) / len(rain_vals), 1) if rain_vals else None
 
-        # Risk classification based strictly on observed incidents, abnormal sensors, or high rain
-        abnormal_count = sum(1 for o in b_obs if o.get("abnormal_change"))
-        high_sev_inc = [i for i in b_incidents if i.get("severity", 0) >= 4]
-        if not actively_monitored and not b_incidents:
-            risk_level = "UNMONITORED"
+        # Risk classification based strictly on observed live inputs; no data -> UNKNOWN (no data)
+        live_incidents = [i for i in b_incidents if not i.get("is_synthetic")]
+        abnormal_count = sum(1 for o in b_obs if o.get("abnormal_change") and not o.get("is_synthetic"))
+        high_sev_inc = [i for i in live_incidents if i.get("severity", 0) >= 4]
+        if not actively_monitored and not live_incidents and avg_rain is None:
+            risk_level = "UNKNOWN (no data)"
         elif abnormal_count > 0 or len(high_sev_inc) > 0 or (avg_rain is not None and avg_rain >= 35.0):
             risk_level = "HIGH"
-        elif len(b_incidents) > 0 or (avg_rain is not None and avg_rain >= 15.0):
+        elif len(live_incidents) > 0 or (avg_rain is not None and avg_rain >= 15.0):
             risk_level = "MODERATE"
-        else:
+        elif actively_monitored or avg_rain is not None:
             risk_level = "LOW"
+        else:
+            risk_level = "UNKNOWN (no data)"
 
         if risk_level == "HIGH":
             severe_locations.append({

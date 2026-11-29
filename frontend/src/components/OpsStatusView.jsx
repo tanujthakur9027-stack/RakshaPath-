@@ -11,6 +11,7 @@ import {
   Layers,
 } from 'lucide-react';
 import { api } from '../api/client';
+import { formatTimestampIST } from '../api/reportUtils';
 
 export default function OpsStatusView({
   regionId = 'lucknow',
@@ -90,8 +91,8 @@ export default function OpsStatusView({
 
   const handleTestIngest = async (e) => {
     e.preventDefault();
-    if (activeMode === 'live') {
-      setStatusMsg('Test telemetry ingestion is blocked in LIVE mode.');
+    if (activeMode !== 'simulation') {
+      setStatusMsg('Synthetic telemetry ingestion is allowed only in SIMULATION mode (disabled in HYBRID/LIVE).');
       return;
     }
     try {
@@ -301,9 +302,11 @@ export default function OpsStatusView({
                         {src.status}
                       </span>
                     </td>
-                    <td className="p-3 font-mono text-[11px] text-[#202124]">{src.source_timestamp || '—'}</td>
-                    <td className="p-3 font-mono text-[11px] text-[#737373]">
-                      {src.last_sync_at ? new Date(src.last_sync_at).toLocaleTimeString() : '—'}
+                    <td className="p-3 font-mono text-[11px] text-[#202124]" title={formatTimestampIST(src.source_timestamp).utcTooltip}>
+                      {src.source_timestamp ? formatTimestampIST(src.source_timestamp).display : 'Never'}
+                    </td>
+                    <td className="p-3 font-mono text-[11px] text-[#737373]" title={formatTimestampIST(src.last_sync_at).utcTooltip}>
+                      {src.status === 'not_configured' ? 'Never' : formatTimestampIST(src.last_sync_at).display}
                     </td>
                     <td className="p-3 text-[11px] text-[#737373] max-w-md whitespace-normal break-words">
                       {src.error || (src.status === 'not_configured' ? 'Feed not configured (API key/endpoint required for live ingestion).' : src.is_live_verified ? 'Live verified' : 'Awaiting poll')}
@@ -318,7 +321,12 @@ export default function OpsStatusView({
         {/* IoT Sensors & Observation Ingestion */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           <div className="lg:col-span-2 raksha-card p-4 space-y-3">
-            <h3 className="text-sm font-bold text-[#202124]">IoT Gauges, Roadside Sensors, CCTV &amp; Drone Nodes ({regionId})</h3>
+            <h3 className="text-sm font-bold text-[#202124] capitalize">IoT Gauges, Roadside Sensors, CCTV &amp; Drone Nodes ({regionId})</h3>
+            {(sensorsData.sensors || []).length === 0 ? (
+              <div className="p-4 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-xs text-[#737373]">
+                No sensors deployed in this region ({regionId}).
+              </div>
+            ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
               {(sensorsData.sensors || []).map((s) => (
                 <div key={s.id} className="p-3 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] space-y-1">
@@ -352,18 +360,19 @@ export default function OpsStatusView({
                 </div>
               ))}
             </div>
+            )}
           </div>
 
           <form onSubmit={handleTestIngest} className="raksha-card p-4 space-y-3 text-xs">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-[#202124]">Ingest Test IoT Telemetry</h3>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                SIM/HYBRID ONLY
+                SIMULATION ONLY
               </span>
             </div>
-            {activeMode === 'live' && (
+            {activeMode !== 'simulation' && (
               <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-[11px] font-semibold">
-                Test telemetry ingestion is disabled in LIVE mode to prevent synthetic data from polluting live operations.
+                Synthetic telemetry ingestion is disabled in {activeMode.toUpperCase()} mode to prevent test data from polluting live/hybrid operations.
               </div>
             )}
             <div>

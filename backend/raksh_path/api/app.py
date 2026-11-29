@@ -789,8 +789,17 @@ def ingest_iot_sensor(
         raise HTTPException(status_code=403, detail="Only commander or admin can ingest sensor telemetry")
     meta = req.metadata or {}
     is_test_packet = meta.get("source") == "ops_test_ingest" or bool(meta.get("is_synthetic", False)) or req.quality_flag == "test"
-    if mode_manager.requires_live_only() and is_test_packet:
-        raise HTTPException(status_code=403, detail="Test telemetry ingestion is blocked in Live Mode")
+    if is_test_packet and mode_manager.mode != "simulation":
+        raise HTTPException(
+            status_code=403,
+            detail="Synthetic telemetry ingestion is allowed only in SIMULATION mode (blocked in HYBRID/LIVE).",
+        )
+    if req.rainfall_mm_h is not None and (req.rainfall_mm_h < 0.0 or req.rainfall_mm_h > 300.0):
+        raise HTTPException(status_code=422, detail="rainfall_mm_h must be between 0 and 300 mm/h")
+    if req.water_level_m is not None and (req.water_level_m < -10.0 or req.water_level_m > 500.0):
+        raise HTTPException(status_code=422, detail="water_level_m out of valid range (-10 to 500 m)")
+    if req.water_depth_cm is not None and (req.water_depth_cm < 0.0 or req.water_depth_cm > 1500.0):
+        raise HTTPException(status_code=422, detail="water_depth_cm out of valid range (0 to 1500 cm)")
     try:
         res = iot_registry.ingest_observation(
             sensor_id=sensor_id,
@@ -803,6 +812,15 @@ def ingest_iot_sensor(
             gateway_id=req.gateway_id,
             metadata=meta,
             is_synthetic=is_test_packet,
+        )
+        append_chained_audit(
+            actor_id=user["sub"] if user else "sensor_api",
+            actor_role=user["role"] if user else "system",
+            action="telemetry.ingested",
+            target_type="sensor",
+            target_id=sensor_id,
+            after_summary=f"level={req.water_level_m}m rain={req.rainfall_mm_h}mm/h synth={is_test_packet}",
+            data_mode=mode_manager.mode,
         )
         return {"success": True, **res}
     except ValueError as exc:
