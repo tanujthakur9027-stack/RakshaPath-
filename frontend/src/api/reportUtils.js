@@ -18,35 +18,65 @@ export function deriveUnitVehicleProfile(unit, fallbackType = 'ambulance') {
 }
 
 /**
- * Auto-suggest Vehicle Accessibility from water depth vs vehicle wading limits.
+ * Auto-suggest Vehicle Accessibility from water depth vs vehicle wading limits,
+ * enforcing a configurable safety margin (default 25%: clearance >= depth * 1.25).
  */
-export function suggestVehicleAccessibility(waterDepthCm) {
+export function suggestVehicleAccessibility(waterDepthCm, safetyMargin = 0.25) {
   const depth = Number(waterDepthCm || 0);
+  const requiredClearance = depth * (1 + safetyMargin);
   const passable = [];
   const blocked = [];
 
-  if (depth <= 20) passable.push('Walking (20cm)');
-  else blocked.push('Walking');
+  const checks = [
+    { label: 'Walking (20cm)', clearance: 20 },
+    { label: 'Car (22cm)', clearance: 22 },
+    { label: 'Ambulance (30cm)', clearance: 30 },
+    { label: 'Fire Tender (50cm)', clearance: 50 },
+    { label: 'High-Clearance Rescue Truck (60cm)', clearance: 60 },
+  ];
 
-  if (depth <= 22) passable.push('Car (22cm)');
-  else blocked.push('Car');
+  for (const c of checks) {
+    if (c.clearance >= requiredClearance) {
+      passable.push(c.label);
+    } else {
+      blocked.push(`${c.label} — Not recommended`);
+    }
+  }
 
-  if (depth <= 30) passable.push('Ambulance (30cm)');
-  else blocked.push('Ambulance');
-
-  if (depth <= 45) passable.push('4x4 Rapid Response (45cm)');
-  else blocked.push('4x4');
-
-  if (depth <= 85) passable.push('NDRF Rescue Truck (85cm)');
-  else blocked.push('NDRF Truck');
-
-  if (depth >= 20) passable.push('Flood Boat');
+  if (depth >= 20) passable.push('Flood Boat (70+ cm)');
 
   let suggested = 'passable';
-  if (depth > 85) suggested = 'impassable';
-  else if (depth > 30) suggested = 'high_clearance_only';
+  if (requiredClearance > 60) suggested = 'impassable';
+  else if (requiredClearance > 30) suggested = 'high_clearance_only';
 
-  return { suggested, passable, blocked };
+  return {
+    suggested,
+    passable,
+    blocked,
+    safety_margin_pct: Math.round(safetyMargin * 100),
+    note: 'Crew-reported depth may be inaccurate; 25% safety margin applied.',
+  };
+}
+
+/**
+ * Single connectivity/status store helper.
+ * Allowed header states: 'Live', 'Reconnecting', 'Offline', 'Demo data'.
+ */
+export function deriveConnectivityStatus({
+  isOnline = true,
+  wsStatus = 'disconnected',
+  operatingMode = 'simulation',
+} = {}) {
+  if (!isOnline) {
+    return { label: 'Offline', tone: 'bg-red-50 text-red-800 border-red-300', dot: 'bg-red-600' };
+  }
+  if (operatingMode !== 'live_verified') {
+    return { label: 'Demo data', tone: 'bg-amber-50 text-amber-900 border-amber-300', dot: 'bg-amber-500' };
+  }
+  if (wsStatus === 'connected') {
+    return { label: 'Live', tone: 'bg-emerald-50 text-emerald-800 border-emerald-300', dot: 'bg-emerald-600' };
+  }
+  return { label: 'Reconnecting', tone: 'bg-yellow-50 text-yellow-900 border-yellow-300', dot: 'bg-amber-500' };
 }
 
 /**
@@ -158,6 +188,7 @@ export function deriveRouteStatus(routeData) {
       reason: 'No passable route metrics available for this pair.',
       isBlocked: true,
       showEta: false,
+      allowNavigation: false,
       isEstimated: true,
       badgeClass: 'bg-red-50 text-red-700 border-red-200',
     };
@@ -169,16 +200,20 @@ export function deriveRouteStatus(routeData) {
     routeData?.source === 'embedded_edge_fallback';
   const isOsrmOnly = routeData?.data_quality === 'osrm_road_geometry_unverified_hazards';
 
-  // Haversine safety guard: hide ETA if fallback route has >50 km mismatch, >50 km straight-line, or cross-city
+  // Haversine safety guard:
+  // 1. A road route can never be shorter than straight-line Haversine distance.
+  // 2. If origin & destination are outside supported region radius (>50 km) or cross-city without verified road graph -> Out of coverage.
+  // 3. If fallback straight-line estimate (no road graph / no OSRM) -> hide ETA and block guided navigation.
   const straightKm = Number(routeData?.straight_line_km || 0);
   const routeDistKm = Number(safe.total_distance_km || 0);
   const isCrossCity = Boolean(routeData?.is_cross_city);
+  const isInvalidDistance = straightKm > 0.5 && routeDistKm > 0 && routeDistKm < straightKm * 0.99;
   const hasDistanceMismatch =
     straightKm > 0 &&
-    (Math.abs(routeDistKm - straightKm) > 50 || routeDistKm < straightKm * 0.85);
-  const isUnsafeFallbackEta =
-    (isEstimated || routeData?.is_direct_fallback) &&
-    (hasDistanceMismatch || straightKm > 50 || isCrossCity);
+    (Math.abs(routeDistKm - straightKm) > 50 || isInvalidDistance);
+  const isOutOfCoverage =
+    Boolean(routeData?.out_of_coverage) ||
+    (straightKm > 50 && (isEstimated || !routeData?.is_road_verified));
 
   if (safe.is_fully_passable === false) {
     return {
@@ -187,6 +222,7 @@ export function deriveRouteStatus(routeData) {
       reason: safe.status_reason || 'One or more road segments exceed vehicle safety limits.',
       isBlocked: true,
       showEta: false,
+      allowNavigation: false,
       hasDistanceMismatch,
       isCrossCity,
       isEstimated,
@@ -194,13 +230,15 @@ export function deriveRouteStatus(routeData) {
     };
   }
 
-  if (isUnsafeFallbackEta) {
+  if (isOutOfCoverage) {
     return {
-      code: 'mismatch_warning',
-      label: 'Unverified Fallback (ETA Hidden)',
-      reason: `Cross-city or >50 km distance mismatch detected (straight-line ~${Math.round(straightKm)} km). Live road routing is unavailable — ETA hidden for life-safety.`,
+      code: 'out_of_coverage',
+      label: 'Out of Coverage',
+      reason: `Origin and destination are ~${Math.round(straightKm)} km apart (outside the 50 km supported region radius). Select a nearby hospital or shelter.`,
       isBlocked: false,
+      isOutOfCoverage: true,
       showEta: false,
+      allowNavigation: false,
       hasDistanceMismatch: true,
       isCrossCity,
       isEstimated: true,
@@ -208,17 +246,51 @@ export function deriveRouteStatus(routeData) {
     };
   }
 
+  if (isInvalidDistance) {
+    return {
+      code: 'invalid_route',
+      label: 'Invalid Route Estimate',
+      reason: `Reported distance (${routeDistKm} km) is shorter than straight-line Haversine (${straightKm} km). Route rejected for safety.`,
+      isBlocked: false,
+      isInvalid: true,
+      showEta: false,
+      allowNavigation: false,
+      hasDistanceMismatch: true,
+      isCrossCity,
+      isEstimated: true,
+      badgeClass: 'bg-red-50 text-red-700 border-red-200',
+    };
+  }
+
+  if (isEstimated || routeData?.is_direct_fallback) {
+    return {
+      code: 'straight_line_estimate',
+      label: 'Straight-line estimate, not a road route',
+      reason:
+        routeData?.banner ||
+        'Estimated straight-line corridor without verified road graph. ETA hidden and guided navigation disabled.',
+      isBlocked: false,
+      showEta: false,
+      allowNavigation: false,
+      hasDistanceMismatch,
+      isCrossCity,
+      isEstimated: true,
+      badgeClass: 'bg-yellow-50 text-yellow-800 border-yellow-200',
+    };
+  }
+
   const mult = Number(safe.average_risk_multiplier || 1.0);
-  if (isEstimated || isOsrmOnly) {
+  if (isOsrmOnly) {
     return {
       code: 'estimated',
-      label: isOsrmOnly ? 'Estimated Hazards' : 'Estimated (Unverified)',
+      label: 'Estimated Hazards (OSRM Roads)',
       reason:
         routeData?.banner ||
         safe.status_reason ||
-        'Estimated route, not road-verified against live city closures.',
+        'Road geometry from OSRM; live flood hazards estimated.',
       isBlocked: false,
       showEta: true,
+      allowNavigation: true,
       hasDistanceMismatch,
       isCrossCity,
       isEstimated: true,
@@ -233,6 +305,7 @@ export function deriveRouteStatus(routeData) {
       reason: safe.status_reason || 'All segments clear on verified road graph.',
       isBlocked: false,
       showEta: true,
+      allowNavigation: true,
       isEstimated: false,
       badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
     };
@@ -244,6 +317,7 @@ export function deriveRouteStatus(routeData) {
       reason: safe.status_reason || 'Moderate hazard risk along corridor.',
       isBlocked: false,
       showEta: true,
+      allowNavigation: true,
       isEstimated: false,
       badgeClass: 'bg-yellow-50 text-yellow-800 border-yellow-200',
     };
@@ -254,6 +328,7 @@ export function deriveRouteStatus(routeData) {
     reason: safe.status_reason || 'High hazard severity; proceed only if essential.',
     isBlocked: false,
     showEta: true,
+    allowNavigation: true,
     isEstimated: false,
     badgeClass: 'bg-orange-50 text-orange-700 border-orange-200',
   };

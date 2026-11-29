@@ -101,14 +101,15 @@ export default function RouteOutputView({
   const routeStatus = useMemo(() => deriveRouteStatus(routeData), [routeData]);
   const profile = VEHICLE_PROFILES[vehicleType] || VEHICLE_PROFILES.car;
 
-  // Filter facilities strictly near the route / destination (Issue 8)
+  // Filter facilities strictly near the USER'S current location (<= 35 km), NOT destination
+  const userLocationAnchor = userGpsCoords || originCoords || mapCenter;
   const nearbyShelters = useMemo(
-    () => filterFacilitiesNearRoute(shelters, safe?.coordinates, destCoords || mapCenter, 35).slice(0, 3),
-    [shelters, safe?.coordinates, destCoords, mapCenter]
+    () => filterFacilitiesNearRoute(shelters, null, userLocationAnchor, 35).slice(0, 3),
+    [shelters, userLocationAnchor]
   );
   const nearbyHospitals = useMemo(
-    () => filterFacilitiesNearRoute(hospitals, safe?.coordinates, destCoords || mapCenter, 35).slice(0, 3),
-    [hospitals, safe?.coordinates, destCoords, mapCenter]
+    () => filterFacilitiesNearRoute(hospitals, null, userLocationAnchor, 35).slice(0, 3),
+    [hospitals, userLocationAnchor]
   );
 
   const handleRecalc = async () => {
@@ -167,8 +168,8 @@ export default function RouteOutputView({
           </div>
         </div>
 
-        {/* Live Turn-by-Turn Banner */}
-        {isNavigating && segments.length > 0 && !routeStatus.isBlocked && (
+        {/* Live Turn-by-Turn Banner (only when real road navigation is allowed) */}
+        {isNavigating && segments.length > 0 && routeStatus.allowNavigation && !routeStatus.isBlocked && (
           <div className="absolute bottom-4 left-3 right-3 sm:left-4 sm:right-auto sm:max-w-sm z-20 bg-white/95 backdrop-blur-md border-2 border-[#F28C45] rounded-2xl p-3.5 shadow-xl">
             <div className="flex items-center justify-between gap-2 mb-1">
               <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#E87532]">
@@ -309,7 +310,7 @@ export default function RouteOutputView({
 
         {/* Primary & Secondary Action Buttons */}
         <div className="space-y-2.5">
-          {!routeStatus.isBlocked && (
+          {routeStatus.allowNavigation && !routeStatus.isBlocked && (
             <button
               type="button"
               onClick={() => setIsNavigating(!isNavigating)}
@@ -492,7 +493,7 @@ export default function RouteOutputView({
 
           {nearbyShelters.length === 0 && nearbyHospitals.length === 0 ? (
             <div className="p-3 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-xs text-[#737373]">
-              No registered shelters or hospitals within 35 km of this route.
+              No local data for your area within 35 km of your current location.
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-2">
@@ -506,12 +507,12 @@ export default function RouteOutputView({
                       <div className="font-bold text-[#202124] break-words">{s.name}</div>
                       <div className="text-[11px] text-[#737373]">
                         Shelter • {s.distance_km != null ? `${s.distance_km} km away • ` : ''}
-                        {s.capacity_available ?? s.available_capacity ?? 'Open'} capacity
+                        {s.capacity_available ?? s.available_capacity ?? 'Ref'} beds
                       </div>
                     </div>
                   </div>
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold shrink-0">
-                    OPEN
+                  <span className="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-950 border border-amber-400 text-[10px] font-extrabold shrink-0">
+                    {s.is_live_verified ? 'LIVE' : 'DEMO / SEED DATA'}
                   </span>
                 </div>
               ))}

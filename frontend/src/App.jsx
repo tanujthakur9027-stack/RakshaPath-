@@ -135,11 +135,11 @@ export default function App() {
   const [realtimeTick, setRealtimeTick] = useState(0);
   const [liveCrewDispatch, setLiveCrewDispatch] = useState(null);
 
-  // Selected Territory & Endpoints (Issue 10: originNodeId defaults to null)
+  // Selected Territory & Endpoints (both originNodeId and destNodeId default to null until user selects)
   const [selectedState, setSelectedState] = useState('Uttar Pradesh');
   const [selectedDistrict, setSelectedDistrict] = useState('Lucknow');
   const [originNodeId, setOriginNodeId] = useState(null);
-  const [destNodeId, setDestNodeId] = useState('UP_SGPGI_LKO');
+  const [destNodeId, setDestNodeId] = useState(null);
   const [customRouteEndpoints, setCustomRouteEndpoints] = useState(null);
 
   // Vehicle Profile, Priority & Hazard Physics
@@ -195,7 +195,7 @@ export default function App() {
     setSelectedState(preset.state);
     setSelectedDistrict(preset.district);
     setOriginNodeId(null);
-    setDestNodeId(preset.defaultDest);
+    setDestNodeId(null);
     setDisasterType('auto');
     setCustomRouteEndpoints(null);
     setMapCenter(preset.coords);
@@ -207,9 +207,9 @@ export default function App() {
     setSelectedDistrict(firstDistrict);
     const stateNodes = Object.entries(NETWORK_NODES).filter(([, n]) => n.state === state);
     setOriginNodeId(null);
+    setDestNodeId(null);
     if (stateNodes.length > 0) {
       const hosp = stateNodes.find(([, n]) => n.category === 'Hospital') || stateNodes[0];
-      setDestNodeId(hosp[0]);
       setMapCenter([hosp[1].lon, hosp[1].lat]);
     }
   };
@@ -218,9 +218,9 @@ export default function App() {
     setSelectedDistrict(district);
     const distNodes = Object.entries(NETWORK_NODES).filter(([, n]) => n.district === district);
     setOriginNodeId(null);
+    setDestNodeId(null);
     if (distNodes.length > 0) {
       const hosp = distNodes.find(([, n]) => n.category === 'Hospital') || distNodes[0];
-      setDestNodeId(hosp[0]);
       setMapCenter([hosp[1].lon, hosp[1].lat]);
     }
   };
@@ -234,16 +234,9 @@ export default function App() {
         }
         setSelectedState(preset.state);
         setSelectedDistrict(preset.district);
-        const currentDest = NETWORK_NODES[destNodeId];
-        if (!currentDest || currentDest.district !== preset.district || (selectedOriginId && destNodeId === selectedOriginId)) {
-          let nextDest = preset.defaultDest;
-          if (selectedOriginId && nextDest === selectedOriginId) {
-            const altInDistrict = Object.entries(NETWORK_NODES).find(
-              ([id, node]) => node.district === preset.district && id !== selectedOriginId && (node.category === 'Relief Shelter' || node.category === 'Hospital')
-            );
-            nextDest = altInDistrict ? altInDistrict[0] : (preset.defaultOrigin !== selectedOriginId ? preset.defaultOrigin : nextDest);
-          }
-          setDestNodeId(nextDest);
+        const currentDest = destNodeId ? NETWORK_NODES[destNodeId] : null;
+        if (currentDest && (currentDest.district !== preset.district || (selectedOriginId && destNodeId === selectedOriginId))) {
+          setDestNodeId(null);
         }
       } else {
         if (state) setSelectedState(state);
@@ -355,6 +348,7 @@ export default function App() {
       try {
         const opts = overrideOpts || customRouteEndpoints || {};
         if (!originNodeId && !opts.originCoords) return;
+        if (!destNodeId && !opts.destCoords) return;
         const haz = opts.effectiveHazard || (disasterType === 'auto' ? 'flood' : disasterType);
         const res = await api.computeRoute(
           originNodeId,

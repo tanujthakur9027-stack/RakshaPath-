@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 import { CITY_PRESETS, NETWORK_NODES } from '../api/embeddedEngine';
 import { api } from '../api/client';
-import { formatDisplayName } from '../api/reportUtils';
+import { formatDisplayName, haversineKm } from '../api/reportUtils';
 import { t } from '../api/i18n';
 
 // Config flag (Issue 14): default false hides Ambulance/Rescue Vehicle/Critical from Citizen role
@@ -54,7 +54,7 @@ const TRAVEL_TYPES = [
   { id: 'walking', label: 'Walking', sub: 'On foot (20cm)', icon: Footprints, restricted: false },
   { id: 'car', label: 'Car', sub: 'Regular car (22cm)', icon: Car, restricted: false },
   { id: 'ambulance', label: 'Ambulance', sub: '30cm clearance', icon: Ambulance, restricted: true },
-  { id: 'ndrf_truck', label: 'Rescue Vehicle', sub: '85cm clearance', icon: Truck, restricted: true },
+  { id: 'ndrf_truck', label: 'Rescue Vehicle', sub: '60cm clearance', icon: Truck, restricted: true },
 ];
 
 const PRIORITIES = [
@@ -305,6 +305,15 @@ export default function HomeInputView({
     }
     return null;
   }, [effectiveHazard, currentCityId, selectedDistrict]);
+
+  const hasOriginSelection = Boolean((usingLiveGps && userGpsCoords) || selectedOriginNode);
+  const hasDestSelection = Boolean(customDestCoords || selectedDestNode);
+  const originToDestKm = useMemo(() => {
+    const oCoords = usingLiveGps && userGpsCoords ? userGpsCoords : (selectedOriginNode ? [selectedOriginNode.lon, selectedOriginNode.lat] : null);
+    const dCoords = customDestCoords || (selectedDestNode ? [selectedDestNode.lon, selectedDestNode.lat] : null);
+    if (!oCoords || !dCoords) return null;
+    return Math.round(haversineKm(oCoords[1], oCoords[0], dCoords[1], dCoords[0]) * 10) / 10;
+  }, [usingLiveGps, userGpsCoords, selectedOriginNode, customDestCoords, selectedDestNode]);
 
   const handleFindRouteClick = async (e) => {
     e.preventDefault();
@@ -647,7 +656,8 @@ export default function HomeInputView({
             <div className="p-3 rounded-2xl bg-[#FCE9DD]/70 border border-[#F6B17A] text-xs flex flex-wrap items-center justify-between gap-2">
               <div>
                 <span className="font-bold text-[#202124]">
-                  Suggested: {hazardSuggestion.suggested_hazard.replace('_', ' ')} ({Math.round((hazardSuggestion.confidence || 0.3) * 100)}% confident)
+                  Suggested: {hazardSuggestion.suggested_hazard.replace('_', ' ')} ({Math.round((hazardSuggestion.confidence || 0.3) * 100)}% confident
+                  {(hazardSuggestion.confidence || 0.3) < 0.5 ? ' — Low confidence' : ''})
                 </span>
                 <div className="text-[11px] text-[#737373] mt-0.5">{hazardSuggestion.reason}</div>
               </div>
@@ -852,11 +862,22 @@ export default function HomeInputView({
           </div>
         </div>
 
+        {/* Far-destination / Out-of-coverage warning before routing */}
+        {originToDestKm != null && originToDestKm > 50 && (
+          <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs font-semibold flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <span>
+              Selected destination is ~{originToDestKm} km from your start location (outside the 50 km local city coverage radius). Consider choosing a closer hospital or shelter.
+            </span>
+          </div>
+        )}
+
         {/* Primary CTA */}
         <button
           type="submit"
-          disabled={isRouting}
-          className="w-full py-4 rounded-2xl raksha-btn-primary font-display font-extrabold text-base tracking-wide flex items-center justify-center gap-2.5 disabled:opacity-60"
+          disabled={isRouting || !hasOriginSelection || !hasDestSelection}
+          title={!hasOriginSelection || !hasDestSelection ? 'Select both a starting location and destination first' : 'Find Safe Route'}
+          className="w-full py-4 rounded-2xl raksha-btn-primary font-display font-extrabold text-base tracking-wide flex items-center justify-center gap-2.5 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <span>{isRouting ? t(lang, 'calculating') : t(lang, 'find_safe_route')}</span>
           <ArrowRight className="w-5 h-5" />
