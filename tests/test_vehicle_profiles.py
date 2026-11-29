@@ -13,9 +13,9 @@ def test_wading_depth_sigmoid_passability():
     assert p_dry > 0.95
     assert r_dry is None
 
-    # Exactly at safe wading depth (30cm)
+    # Exactly at safe wading depth (30cm): shifted sigmoid gives P ~= 0.95
     p_safe, _ = vehicle_manager.calculate_passability_probability("ambulance", 0.30, dummy_edge)
-    assert 0.40 <= p_safe <= 0.60
+    assert 0.90 <= p_safe <= 0.98
 
     # Deep flood (48cm)
     p_deep, _ = vehicle_manager.calculate_passability_probability("ambulance", 0.48, dummy_edge)
@@ -25,8 +25,8 @@ def test_wading_depth_sigmoid_passability():
     p_rt_40cm, _ = vehicle_manager.calculate_passability_probability("rescue_truck", 0.40, dummy_edge)
     assert p_rt_40cm > 0.85, "Rescue truck should easily wade through 40cm water"
 
-    p_rt_70cm, _ = vehicle_manager.calculate_passability_probability("rescue_truck", 0.70, dummy_edge)
-    assert p_rt_70cm < 0.30
+    p_rt_90cm, _ = vehicle_manager.calculate_passability_probability("rescue_truck", 0.90, dummy_edge)
+    assert p_rt_90cm < 0.30
 
 def test_hard_constraints():
     # Weight constraint: Fire tender (16 tonnes) on bridge with maxweight 10 tonnes

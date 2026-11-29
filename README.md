@@ -1,7 +1,7 @@
 # 🛡️ RakshaPath 3.0 (रक्षापथ)
 ### Flood-Safe Emergency Routing, Field Crew Telemetry & Disaster Dispatch Platform
 
-[![Hackathon Ready](https://img.shields.io/badge/Hackathon-Submission%20Ready-gold.svg)](HACKATHON_SUBMISSION.md)
+[![RakshaPath CI](https://github.com/tanujthakur9027-stack/RakshaPath-/actions/workflows/ci.yml/badge.svg)](https://github.com/tanujthakur9027-stack/RakshaPath-/actions/workflows/ci.yml)
 [![Vercel Deployment](https://img.shields.io/badge/Vercel-Edge%20Ready-black.svg?logo=vercel)](https://vercel.com)
 [![Python](https://img.shields.io/badge/Python-3.11-blue)](https://python.org)
 [![FastAPI](https://img.shields.io/badge/FastAPI-3.0.0-cyan)](https://fastapi.tiangolo.com)
@@ -21,14 +21,14 @@
 ## 1. Problem Statement
 Commercial navigation engines (Google Maps, Apple Maps) cannot predict whether a road is passable for emergency vehicles during severe floods. In monsoon inundations, ambulances drive blindly into submerged lowlands (suffering engine hydrolocking and fatal delays), and 108/112 dispatchers send critical patients to the nearest hospital without knowing if trauma or ICU beds are already full.
 
-**RakshaPath** is an operational full-stack GIS, ML, and dispatch platform engineered to solve this crisis across India. Built for **Pan-India Nationwide Scale** covering major disaster-vulnerable river basins across the country (*Delhi NCR, Prayagraj, Lucknow, Agra, Varanasi, Dehradun, Mumbai*):
-1. **Predicts Road Passability**: Hour-by-hour water depth and passability probabilities for 5 vehicle classes.
-2. **Generates Dual Safe Corridors**: A safe **Primary route** and a geographically diverse **Backup route**, each scored for reliability ($R = \prod p_e$).
-3. **Understandable Turn-by-Turn Navigation**: Plain-language route explanations showing *why* routes were chosen (e.g., elevated bridge decks vs avoided 45cm submerged underpasses).
-4. **Pan-India Flood Command Center**: Interactive national overview monitoring 7 major flood zones with instant city switching and live basin telemetry.
+**RakshaPath** is an operational full-stack GIS, ML, and dispatch platform engineered to solve this crisis across India. Covering major disaster-vulnerable regions in `backend/config/regions.yaml` (*Prayagraj, Patna, Guwahati, Mumbai, Delhi, Lucknow, Varanasi, Dehradun, Agra*):
+1. **Predicts Road Passability**: Hour-by-hour water depth and passability probabilities for 6 vehicle classes (including pedestrian and passenger car).
+2. **Generates Dual Safe Corridors**: A safe **Primary route** and a geographically diverse **Backup route**, each scored for reliability ($R = \prod p_e$, assuming independent road segments).
+3. **Understandable Turn-by-Turn Navigation**: Plain-language route explanations showing *why* routes were chosen (e.g., elevated bridge decks vs avoided submerged underpasses).
+4. **Pan-India Flood Command Center**: Interactive national overview monitoring all configured regions in `regions.yaml` with instant city switching and live/demo status transparency.
 5. **Hungarian Dispatch Optimizer**: Jointly matches emergency calls to vehicles with safe wading depth and hospitals with verified bed availability.
-6. **Closed-Loop Crew Feedback**: 1-tap roadblock reporting from field crews triggering instant failover to backup corridors.
-7. **SimPy Discrete-Event Simulation**: Proves a **25.9% reduction in P90 tail response time** and **100% elimination of hospital diversion mismatches**.
+6. **Closed-Loop Crew Feedback**: Roadblock reporting from field crews triggering instant failover to backup corridors.
+7. **SimPy Discrete-Event Simulation**: Synthetic 30-seed Monte Carlo benchmark showing **40.5% reduction in P90 tail response time** and **89.8% reduction in hospital capacity diversions**.
 
 ---
 
@@ -56,19 +56,19 @@ graph TD
 ### Core Components
 | Module | Location | Purpose |
 | :--- | :--- | :--- |
-| **National Registry** | `backend/raksh_path/regions.py` | Pan-India registry (`regions.yaml`) with 7 river basin zones: Prayagraj, Patna, Guwahati, Mumbai, Delhi, Chennai, Kolkata. |
-| **National Overview** | `frontend/src/components/NationalOverviewModal.jsx` | Pan-India overview modal displaying live river basin warnings, flood severity, and active rescue alerts. |
+| **National Registry** | `backend/raksh_path/regions.py` | Pan-India registry (`regions.yaml`) with 9 regions: Prayagraj, Patna, Guwahati, Mumbai, Delhi, Lucknow, Varanasi, Dehradun, Agra. |
+| **National Overview** | `frontend/src/components/NationalOverviewModal.jsx` | Pan-India overview modal displaying river basin warnings, flood severity, and active rescue alerts. |
 | **Turn-by-Turn Navigation** | `frontend/src/components/TurnByTurnNavigation.jsx` | Plain-language step-by-step navigation explaining elevated bridge choices and avoided flood hazards. |
 | **Interactive User Guide** | `frontend/src/components/GuideModal.jsx` | 4-step quick guide for 108/112 dispatchers and field crews to operate the platform. |
-| **Road Graph** | `backend/raksh_path/road_graph.py` | GIS road network, bridge elevations (Shastri, Curzon, Yamuna), lowlands, and connectivity. |
-| **Flood Model** | `backend/raksh_path/flood_model.py` | Rational runoff physics + Calibrated LightGBM classifier & regressor. |
-| **Vehicle Profiles** | `backend/raksh_path/vehicle_profiles.py` | Soft-sigmoid passability curves, safe wading limits, weight/height constraints. |
-| **Time Routing** | `backend/raksh_path/routing.py` | Time-dependent Dijkstra at arrival time $t_e$, penalty-diverse backup routes. |
-| **Joint Dispatch** | `backend/raksh_path/dispatch.py` | Hungarian algorithm (`linear_sum_assignment`) with candidate pruning and bed checks. |
-| **Scenario Updater** | `backend/raksh_path/updater.py` | Hourly flood evolution, crew roadblock ingestion, automated backup switch. |
-| **SimPy Simulation** | `backend/raksh_path/simulation.py` | 24h Poisson incident stream comparing Baseline naive vs. Raksh Path. |
-| **FastAPI REST API** | `backend/raksh_path/api/app.py` | 15 high-performance endpoints for GIS layers, national overview, dispatch, and alerts. |
-| **Interactive UI** | `frontend/src/` | React 19 + MapLibre GL map, timeline slider, crew mobile view, SimPy charts. |
+| **Road Graph** | `backend/raksh_path/core/road_graph.py` | GIS road network, bridge elevations, lowlands, and connectivity. |
+| **Flood Model** | `backend/raksh_path/core/flood_model.py` | Rational runoff physics + Calibrated LightGBM classifier & regressor. |
+| **Vehicle Profiles** | `backend/raksh_path/core/vehicle_profiles.py` | Soft-sigmoid passability curves, safe wading limits, weight/height constraints. |
+| **Time Routing** | `backend/raksh_path/core/routing.py` | Time-dependent Dijkstra at arrival time $t_e$, penalty-diverse backup routes. |
+| **Joint Dispatch** | `backend/raksh_path/core/dispatch.py` | Hungarian algorithm (`linear_sum_assignment`) with candidate pruning and bed checks. |
+| **Scenario Updater** | `backend/raksh_path/core/updater.py` | Hourly flood evolution, crew roadblock ingestion, automated backup switch. |
+| **SimPy Simulation** | `backend/raksh_path/simulation/sim_engine.py` | 24h Poisson incident stream comparing Baseline naive vs. RakshaPath. |
+| **FastAPI REST API** | `backend/raksh_path/api/app.py` | REST & WebSocket endpoints for GIS layers, national overview, dispatch, and alerts. |
+| **Interactive UI** | `frontend/src/` | React 19 + MapLibre GL map, timeline slider, crew terminal (`FleetTerminalView.jsx`), SimPy charts. |
 
 ---
 
@@ -113,31 +113,41 @@ docker-compose up --build
 
 ---
 
-## 4. Vehicle Class Profiles
+## 4. Vehicle Class Profiles (`backend/config/vehicle_profiles.yaml`)
 
-| Vehicle Type | Max Safe Wading Depth | Speed (Dry) | Role in Flood Operations |
-| :--- | :--- | :--- | :--- |
-| **Standard Ambulance** | **30 cm** | 50 km/h | Urban corridors, dry highways, rapid medical transfer |
-| **Fire Tender** | **50 cm** | 45 km/h | Structural collapse, heavy pumping, moderate standing water |
-| **High-Clearance Rescue Truck** | **60 cm** | 40 km/h | Inundated lowland approach, trapped victim evacuation |
-| **Inflatable Boat Carrier Truck** | **70+ cm** | 35 km/h | Deep riverbank ghats, Sangam beach, fully submerged streets |
+| Vehicle Type | Safe Wading ($P \approx 0.95$) | Critical Limit | Speed (Dry) | Role in Flood Operations |
+| :--- | :--- | :--- | :--- | :--- |
+| **Pedestrian (Walking)** | **12 cm** | 20 cm | 4.8 km/h | Pedestrian evacuation & walkway access |
+| **Passenger Car** | **15 cm** | 22 cm | 40 km/h | Civilian transport (low air-intake limit) |
+| **Standard Ambulance** | **30 cm** | 45 cm | 45 km/h | Urban corridors, dry highways, rapid medical transfer |
+| **Fire Tender** | **50 cm** | 70 cm | 38 km/h | Structural collapse, heavy pumping, moderate standing water |
+| **High-Clearance Rescue Truck** | **60 cm** | 85 cm | 35 km/h | Inundated lowland approach, trapped victim evacuation |
+| **Inflatable Boat Carrier Truck** | **60 cm (70+ cm boat)** | 120 cm | 32 km/h | Deep riverbank ghats, fully submerged streets |
 
-Passability is evaluated using a calibrated soft-sigmoid curve:
-$$P(\text{pass}) = \frac{1}{1 + e^{k(d - d_{\text{safe}})}}$$
-Where $d$ is water depth, $d_{\text{safe}}$ is safe wading clearance, and $k = 15.0$ provides a steep dropoff once water exceeds clearance.
+Passability is evaluated using a shifted soft-sigmoid curve calibrated so $P \approx 0.95$ at $d = d_{\text{safe}}$:
+$$P(\text{pass}) = \frac{1}{1 + e^{k(d - d_{\text{safe}}) - \ln 19}}$$
+Where $d$ is water depth (meters), $d_{\text{safe}}$ is safe wading clearance (meters), and $k$ controls steepness. Route reliability $R = \prod p_e$ assumes independent road segments.
 
 ---
 
-## 5. Discrete-Event Simulation Results (SimPy)
+## 5. Discrete-Event Simulation Results (SimPy — Synthetic 30-Seed Benchmark)
 
-Simulating a 24-hour monsoon surge event with 25 Poisson-distributed life-threatening incidents across Prayagraj:
+Simulating a 24-hour synthetic monsoon surge event (`heavy_monsoon`, 25 Poisson-distributed incidents per seed across 30 random seeds in Prayagraj, mean ± 95% confidence interval):
 
-| Metric | Baseline (Naive Dispatch) | Raksh Path (Predictive) | Impact |
+| Metric | Baseline (Naive Dispatch) | RakshaPath (Predictive) | Impact |
 | :--- | :--- | :--- | :--- |
-| **P90 Response Time (Tail 10%)** | 24.3 minutes | **18.0 minutes** | **25.9% Faster Response** |
-| **Mean Response Time** | 9.9 minutes (ignores water risk) | 11.4 minutes (safely detours) | Reliable, non-hydrolocking routes |
-| **Hospital Capacity Mismatches** | 4 patients diverted | **0 diversions** | **100% Elimination of Hospital Diversion** |
-| **Stuck in Flood Underpasses** | High risk | **0 blocked incidents** | Zero vehicle loss |
+| **P90 Response Time (Tail 10%)** | 26.18 ± 1.62 min | **15.57 ± 0.76 min** | **40.5% Faster Tail Response** |
+| **Mean Response Time** | 11.41 ± 0.77 min | **9.89 ± 0.40 min** | Note: on individual low-flood seeds, safety detours can slightly increase mean response time (safety vs distance trade-off) |
+| **Hospital Capacity Diversions** | 5.90 ± 0.75 diversions | **0.60 ± 0.29 diversions** | **89.8% Reduction in Diversions** |
+
+*Note: All simulation inputs and hydrological profiles are synthetic.*
+
+---
+
+## 6. Deployed Demo vs. Full Stack
+
+- **Vercel Edge Demo**: Runs the React frontend with the **Embedded Standalone Engine** (and OSRM public road geometry when reachable). Routes are labeled as estimated/unverified when the FastAPI backend is absent, and all hospital/shelter capacities are marked `DEMO / SEED DATA`.
+- **Full Stack (Docker / FastAPI)**: Runs the Python FastAPI backend (`backend/raksh_path/api/app.py`) with regional road graphs (`backend/data/*_road_graph.json`), LightGBM flood depth predictions, Hungarian dispatch, and role-authenticated telemetry endpoints.
 
 ---
 
