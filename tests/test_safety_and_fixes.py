@@ -232,3 +232,20 @@ def test_iot_bom_under_3700_inr():
     ]
     total = sum(cost for _, cost in bom_items_inr)
     assert total < 3700, f"BOM total {total} exceeds Rs 3,700"
+
+
+def test_vehicles_endpoint_matches_yaml_and_role_guards():
+    """Items A5 & E1: /vehicles serves vehicle_profiles.yaml; dispatcher cannot call commander/admin endpoints."""
+    v_res = client.get("/vehicles")
+    assert v_res.status_code == 200
+    profiles = {p["class_id"]: p for p in v_res.json()["profiles"]}
+    assert profiles["ambulance"]["safe_wading_depth_m"] == 0.30
+    assert profiles["rescue_truck"]["safe_wading_depth_m"] == 0.60
+    assert profiles["car"]["critical_wading_depth_m"] == 0.22
+    assert profiles["walking"]["critical_wading_depth_m"] == 0.20
+
+    disp_tok = _get_token("disp-guard-1", "dispatcher")
+    # Dispatcher cannot call commander-only /mode/preflight or admin-only /admin/users
+    assert client.get("/mode/preflight", headers={"Authorization": f"Bearer {disp_tok}"}).status_code == 403
+    assert client.get("/admin/users", headers={"Authorization": f"Bearer {disp_tok}"}).status_code == 403
+    assert client.get("/audit/export", headers={"Authorization": f"Bearer {disp_tok}"}).status_code == 403
