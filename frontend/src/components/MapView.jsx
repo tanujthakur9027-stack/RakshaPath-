@@ -37,6 +37,7 @@ export default function MapView({
   userGpsCoords = null,
   vehicleProfile,
   highlightAlternative = false,
+  fitToRegionOnly = false,
 }) {
   const mapContainer = useRef(null);
   const map = useRef(null);

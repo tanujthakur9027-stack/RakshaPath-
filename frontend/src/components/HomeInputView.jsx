@@ -779,14 +779,17 @@ export default function HomeInputView({
             {t(lang, 'emergency_priority')}
           </h2>
 
-          <div className={`grid ${visiblePriorities.length === 3 ? 'grid-cols-3' : 'grid-cols-2'} gap-2.5`}>
+          <div className={`grid ${visiblePriorities.length >= 4 ? 'grid-cols-2 sm:grid-cols-4' : visiblePriorities.length === 3 ? 'grid-cols-3' : 'grid-cols-2'} gap-2.5`}>
             {visiblePriorities.map((p) => {
               const active = priority === p.id;
+              const detected = p.id === 'auto'
+                ? autoDetectPriority({ hazardType: disasterType, waterDepthCm: waterDepth, severity: 2 })
+                : null;
               return (
                 <button
                   key={p.id}
                   type="button"
-                  onClick={() => onSelectPriority(p.id, p.severity)}
+                  onClick={() => onSelectPriority(p.id, detected ? detected.severity : p.severity)}
                   className={`p-3 rounded-2xl border text-center transition ${
                     active
                       ? 'bg-[#FCE9DD] border-[#F28C45] text-[#202124] shadow-sm'
@@ -796,7 +799,9 @@ export default function HomeInputView({
                   <div className={`text-xs sm:text-sm font-bold ${active ? 'text-[#E87532]' : 'text-[#202124]'}`}>
                     {p.label}
                   </div>
-                  <div className="text-[10px] text-[#737373] mt-0.5 hidden sm:block">{p.desc}</div>
+                  <div className="text-[10px] text-[#737373] mt-0.5 hidden sm:block">
+                    {detected ? `Detected: ${detected.priority.toUpperCase()} (${detected.reason})` : p.desc}
+                  </div>
                 </button>
               );
             })}

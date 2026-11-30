@@ -142,11 +142,16 @@ export const api = {
     }
   },
 
-  setOperatingMode: async (mode, reason = '', regionId = 'prayagraj') => {
+  setOperatingMode: async (mode, reason = '', regionId = 'prayagraj', options = {}) => {
+    const payload = { mode, reason };
+    if (options && typeof options === 'object') {
+      if (options.enforce_preflight !== undefined) payload.enforce_preflight = Boolean(options.enforce_preflight);
+      if (options.confirm_phrase !== undefined) payload.confirm_phrase = options.confirm_phrase;
+    }
     return await apiFetch(`/mode?region_id=${encodeURIComponent(regionId)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mode, reason }),
+      body: JSON.stringify(payload),
     }, 8000);
   },
 
