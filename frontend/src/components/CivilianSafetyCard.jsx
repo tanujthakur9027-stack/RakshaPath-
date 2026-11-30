@@ -70,7 +70,7 @@ export default function CivilianSafetyCard({
             </span>
           </div>
           <h3 className="font-display font-extrabold text-base text-[#202124] mt-1">
-            {activeRouteType === 'primary' ? 'Recommended Primary Corridor' : 'Alternate Diversion Route'}
+            {activeRouteType === 'primary' ? 'Primary Corridor' : 'Alternate Diversion Route'}
           </h3>
           <p className="text-xs text-[#737373] mt-0.5">
             Evaluated for {disasterType.replace('_', ' ')} conditions.

@@ -468,10 +468,18 @@ export default function RouteOutputView({
                     </div>
                     <span
                       className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
-                        seg.is_passable !== false ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
+                        !routeData?.is_road_verified
+                          ? 'bg-amber-50 text-amber-800'
+                          : seg.is_passable !== false
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : 'bg-red-50 text-red-700'
                       }`}
                     >
-                      {seg.is_passable !== false ? 'Clear' : 'Blocked'}
+                      {!routeData?.is_road_verified
+                        ? 'Unverified'
+                        : seg.is_passable !== false
+                        ? 'Clear'
+                        : 'Blocked'}
                     </span>
                   </div>
                 ))}

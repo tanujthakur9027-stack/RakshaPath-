@@ -111,7 +111,7 @@ export default function TacticalDrawer({
             }`}
           >
             <Navigation className="w-3.5 h-3.5" />
-            Turn-by-Turn Safe Corridor
+            Turn-by-Turn Route
           </button>
 
           <button
@@ -179,7 +179,7 @@ export default function TacticalDrawer({
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs text-[#737373] pb-1">
                 <span>
-                  Safe Corridor Waypoints ({safeCorridor?.segments?.length || 0}{' '}
+                  Route waypoints ({safeCorridor?.segments?.length || 0}{' '}
                   {(safeCorridor?.segments?.length || 0) === 1 ? 'segment' : 'segments'})
                 </span>
                 <span className="font-mono text-[#E87532]">

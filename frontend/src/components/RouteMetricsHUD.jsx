@@ -22,7 +22,8 @@ export default function RouteMetricsHUD({
   onOpenReport,
   originName = 'Origin Checkpoint',
   destName = 'Destination Hospital',
-  onVehiclePositionUpdate
+  onVehiclePositionUpdate,
+  operatingMode = 'hybrid',
 }) {
   const [isVisible, setIsVisible] = useState(true);
   const [isSimActive, setIsSimActive] = useState(false);
@@ -91,7 +92,7 @@ export default function RouteMetricsHUD({
               </div>
               <div className="min-w-0">
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-[#737373]">
-                  Safe Corridor
+                  Route Distance
                 </div>
                 <div className="text-lg font-bold text-[#202124] flex items-baseline gap-1.5">
                   {safe_corridor.total_distance_km}{' '}
@@ -118,7 +119,7 @@ export default function RouteMetricsHUD({
                   {displayEta != null ? `${displayEta} min` : 'ETA unavailable'}
                 </div>
                 <div className="text-[10px] text-[#737373] font-medium truncate">
-                  @ {vehicleProfile?.base_speed_kmh || 40} km/h safe limit
+                  dry speed {vehicleProfile?.base_speed_kmh || 40} km/h
                 </div>
               </div>
             </div>
@@ -215,26 +216,28 @@ export default function RouteMetricsHUD({
                 </span>
               )}
 
-              {/* Simulated Mission Dispatch Trigger Button */}
-              <button
-                onClick={() => setIsSimActive(!isSimActive)}
-                disabled={!routeStatus.allowNavigation || originName === destName}
-                title={
-                  originName === destName
-                    ? 'Origin and destination cannot be identical'
-                    : !routeStatus.allowNavigation
-                    ? 'Dispatch simulation disabled for invalid or out-of-coverage route'
-                    : 'Toggle simulated dispatch preview'
-                }
-                className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition shadow disabled:opacity-45 ${
-                  isSimActive
-                    ? 'bg-amber-600 hover:bg-amber-500 text-white'
-                    : 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white'
-                }`}
-              >
-                <Play className="w-3 h-3 fill-current" />
-                <span>{isSimActive ? 'Hide Sim Dispatch' : 'Sim Dispatch'}</span>
-              </button>
+              {/* Simulated Mission Dispatch Trigger Button (hidden in LIVE mode) */}
+              {operatingMode !== 'live' && (
+                <button
+                  onClick={() => setIsSimActive(!isSimActive)}
+                  disabled={!routeStatus.allowNavigation || originName === destName}
+                  title={
+                    originName === destName
+                      ? 'Origin and destination cannot be identical'
+                      : !routeStatus.allowNavigation
+                      ? 'Dispatch simulation disabled for invalid or out-of-coverage route'
+                      : 'Toggle simulated dispatch preview'
+                  }
+                  className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition shadow disabled:opacity-45 ${
+                    isSimActive
+                      ? 'bg-amber-600 hover:bg-amber-500 text-white'
+                      : 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white'
+                  }`}
+                >
+                  <Play className="w-3 h-3 fill-current" />
+                  <span>{isSimActive ? 'Hide Sim Dispatch' : 'Sim Dispatch'}</span>
+                </button>
+              )}
 
               {/* Official Mission Brief Button */}
               <button
@@ -258,14 +261,15 @@ export default function RouteMetricsHUD({
             </div>
           </div>
 
-          {/* Embedded Live Mission Simulation Tray */}
-          {isSimActive && (
+          {/* Embedded Simulated Mission Tray (hidden in LIVE mode) */}
+          {isSimActive && operatingMode !== 'live' && (
             <div className="pt-2 border-t border-[#F0E5DD] animate-in fade-in duration-200">
               <MissionSimulationControl
                 routeData={routeData}
                 vehicleProfile={vehicleProfile}
                 originName={originName}
                 destName={destName}
+                operatingMode={operatingMode}
                 onVehiclePositionUpdate={onVehiclePositionUpdate}
                 onOpenReport={onOpenReport}
               />

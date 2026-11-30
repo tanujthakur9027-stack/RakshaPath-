@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 import { CITY_PRESETS, NETWORK_NODES } from '../api/embeddedEngine';
 import { api } from '../api/client';
-import { formatDisplayName, haversineKm } from '../api/reportUtils';
+import { formatDisplayName, haversineKm, autoDetectPriority } from '../api/reportUtils';
 import { t } from '../api/i18n';
 
 // Config flag (Issue 14): default false hides Ambulance/Rescue Vehicle/Critical from Citizen role
@@ -58,7 +58,8 @@ const TRAVEL_TYPES = [
 ];
 
 const PRIORITIES = [
-  { id: 'normal', label: 'Normal', severity: 2, desc: 'Standard safe travel', restricted: false },
+  { id: 'auto', label: 'Auto-detect', severity: 2, desc: 'Based on hazard & depth', restricted: false },
+  { id: 'normal', label: 'Normal', severity: 2, desc: 'Standard travel', restricted: false },
   { id: 'urgent', label: 'Urgent', severity: 3, desc: 'Priority bypass', restricted: false },
   { id: 'critical', label: 'Critical', severity: 5, desc: 'Life-safety dispatch', restricted: true },
 ];

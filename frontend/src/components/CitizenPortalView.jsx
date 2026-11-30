@@ -163,7 +163,7 @@ export default function CitizenPortalView({
 
             <div className="raksha-card overflow-hidden">
               <div className="px-4 py-3 bg-[#FFF9F5] border-b border-[#F0E5DD] flex items-center justify-between text-xs">
-                <span className="font-bold text-[#202124]">Safe Area Map ({selectedDistrict})</span>
+                <span className="font-bold text-[#202124]">Area map ({selectedDistrict})</span>
                 <span className="text-[11px] text-[#E87532] font-semibold">Route: {originName}</span>
               </div>
               <div className="h-80 sm:h-96 relative">

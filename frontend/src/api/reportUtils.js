@@ -234,6 +234,34 @@ export function getRouteState(routeData, vehicleId = 'car') {
   };
 }
 
+export function getRouteLegend(routeState) {
+  const isOut = Boolean(routeState?.isOutOfCoverage || routeState?.isInvalid || routeState?.code === 'straight_line_estimate');
+  const isVerified = Boolean(routeState?.code === 'safe' || routeState?.code === 'caution' || routeState?.code === 'high_risk');
+  return {
+    primaryLabel: isOut
+      ? 'Reference route (dashed)'
+      : isVerified
+      ? 'Recommended route'
+      : 'Suggested route (unverified)',
+    primaryColor: isOut ? '#64748b' : '#F28C45',
+    isDashed: isOut,
+    alternativeLabel: 'Alternative',
+    hazardLabel: 'Hazard',
+  };
+}
+
+export function autoDetectPriority({ hazardType = 'flood', waterDepthCm = 0, severity = 2 } = {}) {
+  const depth = Number(waterDepthCm || 0);
+  const sev = Number(severity || 2);
+  if (depth >= 45 || sev >= 4 || hazardType === 'earthquake' || hazardType === 'landslide') {
+    return { id: 'critical', severity: 5, label: 'Critical (Auto-detected)', reason: 'High depth/severity or structural hazard' };
+  }
+  if (depth >= 20 || sev >= 3 || hazardType === 'cyclone') {
+    return { id: 'urgent', severity: 3, label: 'Urgent (Auto-detected)', reason: 'Moderate water/hazard level' };
+  }
+  return { id: 'normal', severity: 2, label: 'Normal (Auto-detected)', reason: 'Low/baseline hazard level' };
+}
+
 export function selectAlerts({ routeAlerts = null, incidents = [], district = '', operatingMode = 'hybrid' } = {}) {
   return deriveUnifiedAlerts({ routeAlerts, incidents, district, operatingMode });
 }

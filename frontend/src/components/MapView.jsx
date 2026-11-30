@@ -15,6 +15,7 @@ import {
   Satellite,
   Map as MapIcon
 } from 'lucide-react';
+import { getRouteLegend, getRouteState } from '../api/reportUtils';
 
 if (maplibregl.setWorkerUrl) {
   maplibregl.setWorkerUrl(maplibreWorkerUrl);
@@ -229,8 +230,10 @@ export default function MapView({
       naiveSrc.setData({ type: 'FeatureCollection', features: [] });
     }
 
-    // Auto-fit bounds covering origin, destination, and route coordinates
-    if (
+    // Auto-fit bounds: when fitToRegionOnly is true (e.g. Alerts/Crew map with out-of-region dest), fit to regionCenter
+    if (fitToRegionOnly && Array.isArray(regionCenter) && regionCenter.length === 2) {
+      map.current.flyTo({ center: regionCenter, zoom: 11.5, duration: 900 });
+    } else if (
       routeData?.safe_corridor?.coordinates?.length > 1 ||
       (originCoords && destCoords)
     ) {
@@ -506,26 +509,37 @@ export default function MapView({
         </button>
       </div>
 
-      {/* Compact Clean Map Legend */}
-      <div className="hidden sm:block absolute bottom-4 left-4 z-10 bg-white/95 backdrop-blur-md border border-[#F0E5DD] rounded-2xl p-3 shadow-md text-[#202124] text-xs select-none">
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-2">
-            <span className="w-5 h-1.5 bg-[#F28C45] rounded-full inline-block" />
-            <span className="text-[11px] font-bold text-[#202124]">Recommended Safe Route</span>
-          </div>
-          {routeData?.shortest_naive?.coordinates?.length > 1 && (
-            <div className="flex items-center gap-2">
-              <span className="w-5 h-0.5 border-t-2 border-dashed border-slate-500 inline-block" />
-              <span className="text-[11px] font-medium text-[#737373]">Alternative / Direct Path</span>
+      {/* Compact Clean Map Legend (single source: getRouteLegend) */}
+      {(() => {
+        const legend = getRouteLegend(getRouteState(routeData));
+        return (
+          <div className="hidden sm:block absolute bottom-4 left-4 z-10 bg-white/95 backdrop-blur-md border border-[#F0E5DD] rounded-2xl p-3 shadow-md text-[#202124] text-xs select-none">
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2">
+                <span
+                  className={`w-5 inline-block ${
+                    legend.isDashed
+                      ? 'h-0 border-t-2 border-dashed border-slate-500'
+                      : 'h-1.5 bg-[#F28C45] rounded-full'
+                  }`}
+                />
+                <span className="text-[11px] font-bold text-[#202124]">{legend.primaryLabel}</span>
+              </div>
+              {routeData?.shortest_naive?.coordinates?.length > 1 && (
+                <div className="flex items-center gap-2">
+                  <span className="w-5 h-0.5 border-t-2 border-dashed border-slate-500 inline-block" />
+                  <span className="text-[11px] font-medium text-[#737373]">{legend.alternativeLabel}</span>
+                </div>
+              )}
+              <div className="flex items-center gap-2.5 pt-1 border-t border-[#F0E5DD] text-[10px] text-[#737373]">
+                <span>🟢 Start</span>
+                <span>🏁 Destination</span>
+                <span>⚠️ {legend.hazardLabel}</span>
+              </div>
             </div>
-          )}
-          <div className="flex items-center gap-2.5 pt-1 border-t border-[#F0E5DD] text-[10px] text-[#737373]">
-            <span>🟢 Start</span>
-            <span>🏁 Destination</span>
-            <span>⚠️ Hazard</span>
           </div>
-        </div>
-      </div>
+        );
+      })()}
     </div>
   );
 }

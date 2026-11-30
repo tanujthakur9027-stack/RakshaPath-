@@ -14,7 +14,7 @@ import {
   X,
   Radio
 } from 'lucide-react';
-import { computeConsistentEta } from '../api/reportUtils';
+import { computeConsistentEta, getDisplayEta } from '../api/reportUtils';
 
 const DEMO_SIMULATION_ENABLED = import.meta.env.VITE_DEMO_SIMULATION !== 'false';
 
@@ -24,11 +24,13 @@ export default function MissionSimulationControl({
   originName = 'Origin',
   destName = 'Destination Hospital',
   onVehiclePositionUpdate,
-  onOpenReport
+  onOpenReport,
+  operatingMode = 'hybrid',
 }) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [progress, setProgress] = useState(0); // 0.0 to 1.0
-  const [currentSpeed, setCurrentSpeed] = useState(48);
+  const maxProfileSpeed = Number(vehicleProfile?.base_speed_kmh || 45);
+  const [currentSpeed, setCurrentSpeed] = useState(Math.round(maxProfileSpeed * 0.85));
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [missionCompleted, setMissionCompleted] = useState(false);
 
@@ -71,9 +73,9 @@ export default function MissionSimulationControl({
           return 1.0;
         }
 
-        // Random speed fluctuation around base speed
-        const baseSpeed = vehicleProfile?.base_speed_kmh || 50;
-        setCurrentSpeed(Math.round(baseSpeed + (Math.random() * 8 - 4)));
+        // Simulated speed never exceeds vehicle profile's dry speed
+        const baseSpeed = Number(vehicleProfile?.base_speed_kmh || 45);
+        setCurrentSpeed(Math.max(10, Math.min(baseSpeed, Math.round(baseSpeed - 2 - Math.random() * 6))));
 
         // Interpolate vehicle GPS position
         const index = Math.floor(next * (coords.length - 1));
@@ -112,24 +114,30 @@ export default function MissionSimulationControl({
     }
   };
 
-  // Calculated remaining telemetry (consistent ETA formula)
+  // Calculated remaining telemetry (global ETA gate + consistent ETA formula)
+  const gatedEta = getDisplayEta(routeData, vehicleProfile?.id || 'ambulance');
   const distanceRemaining = Math.max(0, Math.round(totalDistance * (1 - progress) * 10) / 10);
-  const effectiveEtaMin = computeConsistentEta(distanceRemaining, 'ambulance', currentSpeed / Math.max(1, vehicleProfile?.base_speed_kmh || 45));
-  const timeRemainingSec = Math.max(0, Math.round(effectiveEtaMin * 60));
-  const minsRemaining = Math.floor(timeRemainingSec / 60);
-  const secsRemaining = timeRemainingSec % 60;
+  const effectiveEtaMin =
+    gatedEta != null
+      ? computeConsistentEta(distanceRemaining, vehicleProfile?.id || 'ambulance', currentSpeed / Math.max(1, vehicleProfile?.base_speed_kmh || 45))
+      : null;
+  const timeRemainingSec = effectiveEtaMin != null ? Math.max(0, Math.round(effectiveEtaMin * 60)) : null;
+  const minsRemaining = timeRemainingSec != null ? Math.floor(timeRemainingSec / 60) : null;
+  const secsRemaining = timeRemainingSec != null ? timeRemainingSec % 60 : null;
 
   // Active segment name
   const currentSegIdx = Math.min(
     Math.floor(progress * segments.length),
     segments.length - 1
   );
-  const currentSegment = segments[currentSegIdx] || { road_name: 'Elevated Arterial Corridor' };
+  const currentSegment = segments[currentSegIdx] || { road_name: 'Route Corridor' };
 
-  if (!DEMO_SIMULATION_ENABLED) {
+  if (!DEMO_SIMULATION_ENABLED || operatingMode === 'live') {
     return (
       <div className="bg-slate-900/95 border border-slate-700/80 rounded-2xl p-3 text-xs text-slate-300">
-        Simulated dispatch telemetry is disabled (VITE_DEMO_SIMULATION=false).
+        {operatingMode === 'live'
+          ? 'Simulated dispatch telemetry is hidden in LIVE mode (synthetic data disabled).'
+          : 'Simulated dispatch telemetry is disabled (VITE_DEMO_SIMULATION=false).'}
       </div>
     );
   }
@@ -189,9 +197,9 @@ export default function MissionSimulationControl({
       {/* Telemetry Dashboard Stats */}
       <div className="grid grid-cols-3 gap-2 mb-3 text-center">
         <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-2">
-          <div className="text-[10px] text-slate-400 uppercase font-semibold">Live Speed</div>
+          <div className="text-[10px] text-slate-400 uppercase font-semibold">Sim Speed</div>
           <div className="text-base font-bold font-mono text-cyan-400">
-            {isPlaying ? currentSpeed : vehicleProfile?.base_speed_kmh || 50} <span className="text-[10px] text-slate-400 font-normal">km/h</span>
+            {isPlaying ? currentSpeed : Number(vehicleProfile?.base_speed_kmh || 45)} <span className="text-[10px] text-slate-400 font-normal">km/h</span>
           </div>
         </div>
 
@@ -204,8 +212,8 @@ export default function MissionSimulationControl({
 
         <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-2">
           <div className="text-[10px] text-slate-400 uppercase font-semibold">Remaining ETA</div>
-          <div className="text-base font-bold font-mono text-emerald-400">
-            {minsRemaining}m {secsRemaining}s
+          <div className="text-sm sm:text-base font-bold font-mono text-emerald-400">
+            {minsRemaining != null ? `${minsRemaining}m ${secsRemaining}s` : 'ETA unavailable'}
           </div>
         </div>
       </div>
