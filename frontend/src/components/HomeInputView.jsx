@@ -800,7 +800,7 @@ export default function HomeInputView({
                     {p.label}
                   </div>
                   <div className="text-[10px] text-[#737373] mt-0.5 hidden sm:block">
-                    {detected ? `Detected: ${detected.priority.toUpperCase()} (${detected.reason})` : p.desc}
+                    {detected ? `Detected: ${(detected.id || 'normal').toUpperCase()} (${detected.reason})` : p.desc}
                   </div>
                 </button>
               );

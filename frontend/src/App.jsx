@@ -533,8 +533,8 @@ export default function App() {
     );
   }
 
-  // 2. Full-screen Login / Sign Up Page
-  if (activeView === 'login') {
+  // 2. Full-screen Login / Sign Up Page (also guard direct hash routes when unauthenticated)
+  if (activeView === 'login' || !currentUser) {
     return (
       <>
         <AuthPage
