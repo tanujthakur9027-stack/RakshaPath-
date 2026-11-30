@@ -261,9 +261,11 @@ export default function TacticalSidebar({
             <div className="grid grid-cols-2 gap-2 text-xs pt-1 border-t border-[#F0E5DD]/60 font-mono">
               <div>
                 <span className="text-[10px] text-[#737373] block">Speed Cap</span>
-                <span className="font-bold text-[#202124]">{vehicleEval?.effective_speed_kmh || 50} km/h</span>
+                <span className="font-bold text-[#202124]">
+                  {vehicleEval?.is_passable ? `${vehicleEval?.effective_speed_kmh || 40} km/h` : 'Blocked'}
+                </span>
               </div>
-              <div>
+              <div title="Formula: water_mult × damage_mult × debris_mult (what-if simulation only)">
                 <span className="text-[10px] text-[#737373] block">Hazard Penalty</span>
                 <span className="font-bold text-[#E87532]">x{vehicleEval?.risk_multiplier || 1.0}</span>
               </div>

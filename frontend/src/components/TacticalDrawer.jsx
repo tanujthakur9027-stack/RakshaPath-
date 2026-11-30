@@ -35,8 +35,8 @@ export default function TacticalDrawer({
 
   // Form State for Ground Incident Transmission (D5: start empty, require explicit input)
   const [incidentTitle, setIncidentTitle] = useState('');
-  const [incidentType, setIncidentType] = useState('flood');
-  const [severity, setSeverity] = useState('High');
+  const [incidentType, setIncidentType] = useState('');
+  const [severity, setSeverity] = useState('');
   const [waterDepth, setWaterDepth] = useState('');
   const [damageLevel, setDamageLevel] = useState('');
   const [debrisLevel, setDebrisLevel] = useState('');
@@ -44,9 +44,11 @@ export default function TacticalDrawer({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
 
+  const canCreateIncident = Boolean(incidentTitle.trim() && incidentType && severity && description.trim());
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!incidentTitle.trim() || !description.trim()) return;
+    if (!canCreateIncident) return;
     if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
       if (!window.confirm(`Create incident "${incidentTitle.trim()}" in ${selectedDistrict}?`)) return;
     }
@@ -320,29 +322,46 @@ export default function TacticalDrawer({
           {/* TAB 3: Regional Fleet & ETAs */}
           {activeTab === 'fleet' && (
             <div className="space-y-2">
-              <div className="text-xs text-[#737373]">
-                Staged Emergency Mobility Units in {selectedDistrict}, {selectedState}
+              <div className="flex items-center justify-between text-xs text-[#737373]">
+                <span>Staged Emergency Mobility Units in {selectedDistrict}, {selectedState}</span>
+                <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold border border-amber-300">
+                  DEMO / SEED FLEET (108 CAD demonstration)
+                </span>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
-                {fleet.map((unit) => (
-                  <div key={unit.unit_id || unit.id} className="bg-[#FFF9F5] border border-[#F0E5DD] rounded-lg p-3 text-xs space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-[#202124] truncate">{unit.display_name || unit.name}</span>
-                      <span className="text-[10px] bg-emerald-500/20 text-emerald-700 font-semibold px-1.5 py-0.5 rounded">
-                        {unit.crew_status || unit.status}
-                      </span>
+                {fleet.map((unit) => {
+                  const unitDist = safeCorridor?.total_distance_km ?? null;
+                  const unitEta = displayEta != null ? getDisplayEta(routeData, unit.class_id || unit.unit_type || 'ambulance') : null;
+                  return (
+                    <div key={unit.unit_id || unit.id} className="bg-[#FFF9F5] border border-[#F0E5DD] rounded-lg p-3 text-xs space-y-1.5">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-bold text-[#202124] truncate">{unit.display_name || unit.name}</span>
+                        <span className="text-[10px] bg-amber-100 text-amber-900 font-semibold px-1.5 py-0.5 rounded">
+                          {unit.crew_status || unit.status} • DEMO
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-[#737373]">
+                        Type: <strong className="text-[#202124]">{unit.class_id || unit.unit_type}</strong> • Clearance: <strong className="text-[#E87532]">{unit.safe_wading_depth_m ? `${Math.round(unit.safe_wading_depth_m * 100)}cm` : `${unit.clearance_cm || 30}cm`}</strong>
+                      </div>
+                      <div className="text-[11px] text-[#737373] flex items-center justify-between">
+                        <span>Dist: <b>{unitDist != null ? `${unitDist} km` : '—'}</b> • <b>{unitEta != null ? `${unitEta} min` : 'ETA unavailable'}</b></span>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('command')}
+                          className="px-2 py-0.5 rounded bg-[#FCE9DD] text-[#9A3412] font-bold text-[10px] border border-[#F6B17A]"
+                        >
+                          Assign
+                        </button>
+                      </div>
+                      <div className="text-[11px] text-[#737373] font-mono pt-1 border-t border-[#F0E5DD]/40 flex justify-between">
+                        <span>Callsign: {unit.callsign || unit.unit_id || unit.id}</span>
+                        <span className={unit.live_gps_available ? 'text-emerald-700' : 'text-[#737373]'}>
+                          {unit.live_gps_available ? 'LIVE GPS' : 'STATION BASE'}
+                        </span>
+                      </div>
                     </div>
-                    <div className="text-[11px] text-[#737373]">
-                      Type: <strong className="text-[#202124]">{unit.class_id || unit.unit_type}</strong> • Clearance: <strong className="text-[#E87532]">{unit.safe_wading_depth_m ? `${Math.round(unit.safe_wading_depth_m * 100)}cm` : `${unit.clearance_cm || 45}cm`}</strong>
-                    </div>
-                    <div className="text-[11px] text-[#737373] font-mono pt-1 border-t border-[#F0E5DD]/40 flex justify-between">
-                      <span>Callsign: {unit.callsign || unit.unit_id || unit.id}</span>
-                      <span className={unit.live_gps_available ? 'text-emerald-700' : 'text-[#737373]'}>
-                        {unit.live_gps_available ? 'LIVE GPS' : 'STATION BASE'}
-                      </span>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -377,7 +396,9 @@ export default function TacticalDrawer({
                     value={incidentType}
                     onChange={(e) => setIncidentType(e.target.value)}
                     className="w-full bg-[#FFF9F5] border border-[#F0E5DD] rounded-lg px-2.5 py-1.5 text-xs text-[#202124] focus:outline-none focus:border-cyan-500"
+                    required
                   >
+                    <option value="">Select...</option>
                     <option value="flood">Flood Inundation</option>
                     <option value="earthquake">Earthquake Rubble</option>
                     <option value="cyclone">Cyclone / Fallen Grid</option>
@@ -386,12 +407,14 @@ export default function TacticalDrawer({
                 </div>
 
                 <div>
-                  <label className="text-[11px] text-[#737373] block mb-1">Severity Priority</label>
+                  <label className="text-[11px] text-[#737373] block mb-1">Severity Priority *</label>
                   <select
                     value={severity}
                     onChange={(e) => setSeverity(e.target.value)}
                     className="w-full bg-[#FFF9F5] border border-[#F0E5DD] rounded-lg px-2.5 py-1.5 text-xs text-[#202124] focus:outline-none focus:border-cyan-500"
+                    required
                   >
+                    <option value="">Select...</option>
                     <option value="Low">Low - Monitored</option>
                     <option value="Medium">Medium - Elevated</option>
                     <option value="High">High - Impassable for Light Vehicles</option>
@@ -451,7 +474,8 @@ export default function TacticalDrawer({
 
               <button
                 type="submit"
-                disabled={isSubmitting || !incidentTitle.trim() || !description.trim()}
+                disabled={isSubmitting || !canCreateIncident}
+                title={!canCreateIncident ? 'Fill title, category, severity, and description first' : 'Create incident'}
                 className="px-4 py-2 bg-[#E87532] hover:bg-[#C2410C] text-white font-bold text-xs rounded-lg shadow transition disabled:opacity-50"
               >
                 {isSubmitting ? 'Creating incident...' : 'Create incident'}

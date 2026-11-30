@@ -430,7 +430,8 @@ export default function CollaborativeCommandPanel({
                   </span>
                 </div>
                 <p className="text-[11px] text-[#4A4A4A]">
-                  {rep.description || 'Field observation'} {rep.water_depth_cm != null ? `• Water Depth: ${rep.water_depth_cm} cm` : ''}
+                  {String(rep.description || 'Field observation').replace(/^\[[^\]]+\]\s*/, '')}{' '}
+                  {rep.water_depth_cm != null ? `• Water Depth: ${rep.water_depth_cm} cm` : ''}
                 </p>
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   {rep.linked_incident_id && (
