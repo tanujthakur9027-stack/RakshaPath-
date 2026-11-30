@@ -120,12 +120,16 @@ export function computeConsistentEta(distanceKm, vehicleType = 'car', floodSpeed
 /**
  * Single alerts selector so Header badge, Alerts page, Route page, and Dock agree.
  */
-export function deriveUnifiedAlerts({ routeAlerts = null, incidents = [], district = '' } = {}) {
-  const pred = Array.isArray(routeAlerts?.alerts) ? routeAlerts.alerts : [];
+export function deriveUnifiedAlerts({ routeAlerts = null, incidents = [], district = '', operatingMode = 'hybrid' } = {}) {
+  const rawPred = Array.isArray(routeAlerts?.alerts) ? routeAlerts.alerts : [];
+  const pred = operatingMode === 'live'
+    ? rawPred.filter((a) => !a.is_synthetic && !a.is_demo)
+    : rawPred;
   const normDist = String(district || '').trim().toLowerCase();
   const regionIncidents = (Array.isArray(incidents) ? incidents : []).filter(
     (inc) =>
       inc.status !== 'resolved' &&
+      (operatingMode !== 'live' || (!inc.is_synthetic && inc.data_origin !== 'simulation')) &&
       (!normDist || !inc.district || String(inc.district).toLowerCase() === normDist)
   );
   return {
@@ -136,12 +140,30 @@ export function deriveUnifiedAlerts({ routeAlerts = null, incidents = [], distri
 }
 
 /**
- * Single time formatter: displays IST with full date/time + relative age, keeping UTC original for tooltip.
+ * Single time formatter:
+ * - Naive ISO strings without timezone (e.g. "2026-11-30T08:30") are parsed as UTC.
+ * - Handles date-only / dailyOnly (e.g. GloFAS) -> "Daily value for 30 Nov".
+ * - Never returns "Invalid Date".
  */
-export function formatTimestampIST(value) {
-  if (!value) return { display: 'Never', utcTooltip: 'Never' };
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return { display: String(value), utcTooltip: String(value) };
+export function formatTimestamp(value, { dailyOnly = false } = {}) {
+  if (!value) return { display: 'Never', short: 'Never', relative: 'Never', utcTooltip: 'Never' };
+  const raw = String(value).trim();
+  const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(raw);
+  const hasTz = /([zZ]|[+-]\d{2}:?\d{2})$/.test(raw);
+  const normalized = !isDateOnly && !hasTz && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(raw) ? `${raw}Z` : raw;
+  const d = new Date(normalized);
+  if (Number.isNaN(d.getTime())) {
+    return { display: 'Unknown', short: 'Unknown', relative: 'Unknown', utcTooltip: raw };
+  }
+  if (dailyOnly || isDateOnly) {
+    const dayStr = d.toLocaleDateString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short' });
+    return {
+      display: `Daily value for ${dayStr}`,
+      short: `Daily (${dayStr})`,
+      relative: dayStr,
+      utcTooltip: `UTC: ${d.toISOString()}`,
+    };
+  }
   const diffSec = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
   const rel =
     diffSec < 60
@@ -166,6 +188,54 @@ export function formatTimestampIST(value) {
     relative: rel,
     utcTooltip: `UTC: ${d.toISOString()}`,
   };
+}
+
+export const formatTimestampIST = formatTimestamp;
+
+/**
+ * Single ETA display gate:
+ * Returns null when route is out of coverage, cross-city, estimated/straight-line,
+ * blocked, or fails Haversine sanity check. Otherwise returns consistent ETA in minutes.
+ */
+export function getDisplayEta(routeData, vehicleId = 'car') {
+  if (!routeData?.safe_corridor) return null;
+  const status = deriveRouteStatus(routeData);
+  if (!status.showEta || status.isBlocked || status.isOutOfCoverage || status.isInvalid) {
+    return null;
+  }
+  const distKm = Number(routeData.safe_corridor.total_distance_km || 0);
+  if (!Number.isFinite(distKm) || distKm <= 0) return null;
+  if (routeData.safe_corridor.estimated_transit_time_min != null && routeData.is_road_verified) {
+    return Math.round(Number(routeData.safe_corridor.estimated_transit_time_min) * 10) / 10;
+  }
+  const profile = VEHICLE_PROFILES[vehicleId] || VEHICLE_PROFILES.car;
+  const floodFactor = Number(profile?.flood_speed_penalty_factor || 0.65);
+  return computeConsistentEta(distKm, vehicleId, routeData.source === 'osrm' ? 0.85 : floodFactor);
+}
+
+export function getRouteState(routeData, vehicleId = 'car') {
+  const status = deriveRouteStatus(routeData);
+  const etaMin = getDisplayEta(routeData, vehicleId);
+  let title = 'Reference Road Route (not safety-checked)';
+  if (status.isBlocked) title = 'Route Blocked — Do Not Proceed';
+  else if (status.isOutOfCoverage || status.isInvalid || status.code === 'straight_line_estimate') {
+    title = 'Reference Road Route (not safety-checked)';
+  } else if (routeData?.is_road_verified && !status.isEstimated) {
+    title = 'Recommended Safe Route';
+  } else if (status.isEstimated) {
+    title = 'Suggested Route (hazards unverified)';
+  }
+  return {
+    ...status,
+    title,
+    etaMin,
+    etaLabel: etaMin != null ? `${etaMin} min` : 'ETA unavailable',
+    distanceKind: status.code === 'straight_line_estimate' ? 'straight-line' : 'by road',
+  };
+}
+
+export function selectAlerts({ routeAlerts = null, incidents = [], district = '', operatingMode = 'hybrid' } = {}) {
+  return deriveUnifiedAlerts({ routeAlerts, incidents, district, operatingMode });
 }
 
 export function haversineKm(lat1, lon1, lat2, lon2) {
@@ -278,7 +348,8 @@ export function deriveRouteStatus(routeData) {
     (Math.abs(routeDistKm - straightKm) > 50 || isInvalidDistance);
   const isOutOfCoverage =
     Boolean(routeData?.out_of_coverage) ||
-    (straightKm > 50 && (isEstimated || !routeData?.is_road_verified));
+    straightKm > 50 ||
+    (isCrossCity && !routeData?.is_road_verified);
 
   if (safe.is_fully_passable === false) {
     return {

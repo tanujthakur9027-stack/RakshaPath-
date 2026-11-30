@@ -700,6 +700,12 @@ def get_national_basin_detail(basin_id: str):
     return {"success": True, "basin": basin}
 
 
+@app.get("/vehicles")
+def list_vehicle_profiles():
+    """Single source of truth for vehicle profiles from backend/config/vehicle_profiles.yaml."""
+    return {"success": True, "profiles": vehicle_manager.list_profiles()}
+
+
 @app.get("/fleet")
 def get_fleet(region_id: str = Query("prayagraj")):
     return {"success": True, "fleet": live_tracker.get_enriched_fleet(region_id)}
