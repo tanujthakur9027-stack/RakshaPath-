@@ -27,7 +27,7 @@ import { api } from './api/client';
 import { realtimeClient } from './api/realtimeClient';
 import { getDevicePosition } from './api/geolocation';
 import { CITY_PRESETS, NETWORK_NODES, VEHICLE_PROFILES } from './api/embeddedEngine';
-import { deriveUnitVehicleProfile, detectCityPreset, formatDisplayName } from './api/reportUtils';
+import { deriveUnitVehicleProfile, detectCityPreset, formatDisplayName, selectAlerts } from './api/reportUtils';
 
 const ALL_VIEWS = [
   'splash',
@@ -492,6 +492,10 @@ export default function App() {
     api.logout();
     setCurrentUser(null);
     setCurrentRole('Citizen');
+    setVehicleType('car');
+    setDestNodeId(null);
+    setCustomRouteEndpoints(null);
+    setRouteData(null);
     handleSelectView('login');
   };
 
@@ -572,7 +576,7 @@ export default function App() {
         onGeolocate={handleGeolocate}
         wsStatus={wsStatus}
         operatingMode={operatingMode}
-        incidentsCount={incidents.length}
+        incidentsCount={selectAlerts({ incidents, district: selectedDistrict, operatingMode }).totalCount}
       />
 
       {gpsBanner && activeView !== 'home' && (

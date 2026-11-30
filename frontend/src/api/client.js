@@ -222,22 +222,31 @@ export const api = {
       }));
     } catch {
       const preset = CITY_PRESETS.find((p) => p.id === region) || CITY_PRESETS[2];
+      const SEED_CAPACITIES = {
+        UP_AGRA_HOSP: { trauma: 24, icu: 28, general: 128 },
+        UP_SGPGI_LKO: { trauma: 26, icu: 39, general: 150 },
+        UP_KGMU_LKO: { trauma: 36, icu: 44, general: 175 },
+      };
       return Object.entries(NETWORK_NODES)
         .filter(([_, d]) => d.category === 'Hospital' && d.district === preset.district)
-        .map(([id, d]) => ({
-          id,
-          name: d.name,
-          district: d.district,
-          state: d.state,
-          lat: d.lat,
-          lon: d.lon,
-          beds_trauma_avail: 16,
-          beds_icu_avail: 18,
-          beds_general_avail: 72,
-          bed_availability_verified: false,
-          bed_availability_source: 'demonstration_seed',
-          bed_availability_notice: 'Reference capacity (Live HMIS not integrated)',
-        }));
+        .map(([id, d]) => {
+          const cap = SEED_CAPACITIES[id] || { trauma: 18, icu: 20, general: 80 };
+          return {
+            id,
+            name: d.name,
+            district: d.district,
+            state: d.state,
+            lat: d.lat,
+            lon: d.lon,
+            beds_trauma_avail: cap.trauma,
+            beds_icu_avail: cap.icu,
+            beds_general_avail: cap.general,
+            capacity_as_of: '2026-11-29',
+            bed_availability_verified: false,
+            bed_availability_source: 'demonstration_seed',
+            bed_availability_notice: 'Reference capacity (as of 2026-11-29, not live)',
+          };
+        });
     }
   },
 

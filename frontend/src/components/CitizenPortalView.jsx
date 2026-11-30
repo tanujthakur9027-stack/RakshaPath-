@@ -141,7 +141,7 @@ export default function CitizenPortalView({
                   Active Alerts &amp; Warnings ({safetySummary?.nearby_warnings?.length || 0})
                 </span>
                 <span className="text-[11px] text-[#737373]">
-                  Risk level: <b className="text-[#202124] uppercase">{safetySummary?.local_risk_level || 'Advisory'}</b>
+                  Risk level: <b className="text-[#202124] uppercase">{safetySummary?.nearby_warnings?.length > 0 ? safetySummary.local_risk_level : 'Unknown (no trigger)'}</b>
                 </span>
               </div>
               {safetySummary?.nearby_warnings?.length > 0 ? (
@@ -177,7 +177,8 @@ export default function CitizenPortalView({
                   destCoords={destCoords}
                   originName={originName}
                   destName={destName}
-                  vehicleProfile={VEHICLE_PROFILES.ambulance}
+                  vehicleProfile={VEHICLE_PROFILES.car}
+                  fitToRegionOnly={true}
                 />
               </div>
             </div>

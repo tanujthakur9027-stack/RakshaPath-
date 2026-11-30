@@ -111,16 +111,18 @@ export default function RouteOutputView({
   );
   const profile = VEHICLE_PROFILES[vehicleType] || VEHICLE_PROFILES.car;
 
-  // Filter facilities strictly near the USER'S current location (<= 35 km), NOT destination
+  // Filter facilities strictly near the USER'S current location (<= 50 km region radius; fallback to nearest in-region)
   const userLocationAnchor = userGpsCoords || originCoords || mapCenter;
-  const nearbyShelters = useMemo(
-    () => filterFacilitiesNearRoute(shelters, null, userLocationAnchor, 35).slice(0, 3),
-    [shelters, userLocationAnchor]
-  );
-  const nearbyHospitals = useMemo(
-    () => filterFacilitiesNearRoute(hospitals, null, userLocationAnchor, 35).slice(0, 3),
-    [hospitals, userLocationAnchor]
-  );
+  const nearbyShelters = useMemo(() => {
+    const within50 = filterFacilitiesNearRoute(shelters, null, userLocationAnchor, 50);
+    const list = within50.length > 0 ? within50 : filterFacilitiesNearRoute(shelters, null, userLocationAnchor, 250);
+    return list.slice(0, 3);
+  }, [shelters, userLocationAnchor]);
+  const nearbyHospitals = useMemo(() => {
+    const within50 = filterFacilitiesNearRoute(hospitals, null, userLocationAnchor, 50);
+    const list = within50.length > 0 ? within50 : filterFacilitiesNearRoute(hospitals, null, userLocationAnchor, 250);
+    return list.slice(0, 3);
+  }, [hospitals, userLocationAnchor]);
 
   const handleRecalc = async () => {
     setIsRefreshing(true);
@@ -526,7 +528,7 @@ export default function RouteOutputView({
                 <div key={inc.id} className="p-2 rounded-xl bg-white border border-[#F0E5DD] text-xs">
                   <div className="font-semibold text-[#202124]">{inc.title}</div>
                   <div className="text-[11px] text-[#737373]">
-                    {inc.severity} • {inc.verification_status || 'reported'}
+                    Severity {inc.severity} • {inc.verification_status || 'Unverified'}
                   </div>
                 </div>
               ))}
