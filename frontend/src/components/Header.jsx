@@ -217,7 +217,7 @@ export default function Header({
             <button
               type="button"
               onClick={onOpenAuth}
-              className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FCE9DD]/70 hover:bg-[#FCE9DD] text-[#E87532] border border-[#F6B17A]/50 text-xs font-bold transition whitespace-nowrap"
+              className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FCE9DD] hover:bg-[#F6B17A]/40 text-[#7C2D12] border border-[#C2410C] text-xs font-extrabold transition whitespace-nowrap"
               title={`${formattedUserName} (${roleLabel}) — Click to switch role`}
             >
               <span>{formattedUserName}</span>
@@ -226,7 +226,7 @@ export default function Header({
             <button
               type="button"
               onClick={onOpenSOS}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-sm transition"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-red-700 hover:bg-red-800 text-white border border-red-900 text-xs font-extrabold shadow-sm transition whitespace-nowrap"
             >
               <PhoneCall className="w-3.5 h-3.5" />
               <span>{t(lang, 'sos')}</span>

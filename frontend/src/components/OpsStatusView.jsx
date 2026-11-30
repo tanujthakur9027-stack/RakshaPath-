@@ -59,7 +59,21 @@ export default function OpsStatusView({
 
   const handleModeSwitch = async (mode) => {
     try {
-      const res = await api.setOperatingMode(mode, `Switched from Ops Console`, regionId);
+      let confirmPhrase = '';
+      if (mode === 'live' && typeof window !== 'undefined' && typeof window.prompt === 'function') {
+        const typed = window.prompt(
+          'LIVE mode preflight: official feeds/sensors/adapters may not be configured. Type "ENABLE LIVE" to confirm switching to LIVE mode:'
+        );
+        if (typed !== 'ENABLE LIVE') {
+          setStatusMsg('LIVE mode switch cancelled (confirmation "ENABLE LIVE" required).');
+          return;
+        }
+        confirmPhrase = typed;
+      }
+      const res = await api.setOperatingMode(mode, `Switched from Ops Console`, regionId, {
+        enforce_preflight: mode === 'live',
+        confirm_phrase: confirmPhrase,
+      });
       onModeChanged(mode);
       setOps((prev) => (prev ? { ...prev, operating_mode: { ...(prev.operating_mode || {}), mode } } : prev));
       setStatusMsg(
@@ -178,7 +192,9 @@ export default function OpsStatusView({
               <div className="p-3 rounded-xl bg-[#FFF9F5] border border-[#F0E5DD]">
                 <span className="text-[#737373] text-[10px] block">SimPy P90 Latency</span>
                 <span className="font-bold text-[#E87532]">
-                  {comparison.simulated_benchmark?.raksh_path?.p90_response_min ?? 'N/A'} min
+                  {comparison.simulated_benchmark?.raksh_path?.p90_response_time_minutes != null
+                    ? `${comparison.simulated_benchmark.raksh_path.p90_response_time_minutes} min`
+                    : 'No run this session'}
                 </span>
               </div>
               <div className="p-3 rounded-xl bg-[#FFF9F5] border border-[#F0E5DD]">
@@ -190,7 +206,9 @@ export default function OpsStatusView({
               <div className="p-3 rounded-xl bg-[#FFF9F5] border border-[#F0E5DD]">
                 <span className="text-[#737373] text-[10px] block">Sim Incidents</span>
                 <span className="font-bold text-[#202124]">
-                  {comparison.live_vs_simulation_counts?.simulation_incidents_total ?? 0}
+                  {activeMode === 'live'
+                    ? 'Hidden (LIVE mode)'
+                    : comparison.live_vs_simulation_counts?.simulation_incidents_total ?? 0}
                 </span>
               </div>
               <div className="p-3 rounded-xl bg-[#FFF9F5] border border-[#F0E5DD]">
@@ -198,7 +216,7 @@ export default function OpsStatusView({
                 <span className="font-bold text-[#202124]">
                   {comparison.live_vs_simulation_counts?.observed_avg_mission_eta_min != null
                     ? `${comparison.live_vs_simulation_counts.observed_avg_mission_eta_min} min`
-                    : 'No live missions'}
+                    : 'No data'}
                 </span>
               </div>
             </div>

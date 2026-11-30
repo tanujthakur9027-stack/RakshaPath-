@@ -44,10 +44,10 @@ export default function EngineeringLabView({ onSwitchToOfficer }) {
   const simpyIncidents = simData?.sample_incidents_preview || [];
 
   const bomList = [
-    { item: 'ESP32-S3 Dual-Core Xtensa Microcontroller + Custom PCB', role: 'Edge data logging, Kalman wave filter, LoRaWAN stack', qty: 1, inr: '₹ 650', usd: '$ 7.80', vendor: 'Mouser / Robu.in' },
-    { item: 'JSN-SR04T Waterproof Ultrasonic Transducer', role: 'Measures water surface distance (20-600cm, ±1mm)', qty: 1, inr: '₹ 480', usd: '$ 5.75', vendor: 'Amazon India / Robu.in' },
-    { item: 'SX1262 LoRaWAN IN865 (865–867 MHz) Transceiver Module', role: 'India-band long-range telemetry (up to 12km LoS)', qty: 1, inr: '₹ 750', usd: '$ 9.00', vendor: 'Waveshare / Semtech' },
-    { item: '10W Monocrystalline Solar Panel + CN3791 LiFePO4 MPPT', role: '3.6V LiFePO4 solar MPPT charging & energy harvesting', qty: 1, inr: '₹ 850', usd: '$ 10.20', vendor: 'Local Solar Suppliers' },
+    { item: 'ESP32-S3 Dual-Core Xtensa Microcontroller + Custom PCB', role: 'Edge logging, Kalman filter, sensor power-gating, IN865 stack', qty: 1, inr: '₹ 650', usd: '$ 7.80', vendor: 'Mouser / Robu.in' },
+    { item: 'JSN-SR04T Waterproof Ultrasonic Transducer', role: 'Water surface distance (20–600 cm, ±1 cm datasheet accuracy)', qty: 1, inr: '₹ 480', usd: '$ 5.75', vendor: 'Amazon India / Robu.in' },
+    { item: 'SX1262 LoRaWAN IN865 (865–867 MHz) Transceiver Module', role: 'India-band telemetry (IN865 fair-use duty cycle <=1%)', qty: 1, inr: '₹ 750', usd: '$ 9.00', vendor: 'Waveshare / Semtech' },
+    { item: '10W Monocrystalline Solar Panel + CN3791 LiFePO4 MPPT', role: '3.65V float divider for LiFePO4 solar MPPT charging', qty: 1, inr: '₹ 850', usd: '$ 10.20', vendor: 'Local Solar Suppliers' },
     { item: '6000mAh LiFePO4 Battery Pack + IP67 Weatherproof Box', role: '16–30 day zero-sunlight autonomy (duty-cycle dependent)', qty: 1, inr: '₹ 950', usd: '$ 11.40', vendor: 'Local Enclosure Mfrs' },
   ];
 
@@ -412,17 +412,17 @@ export default function EngineeringLabView({ onSwitchToOfficer }) {
                   ESP32-S3 dual-core processor runs an active cycle of 3 seconds every 30 seconds (~150 mA active), spending 27 seconds in ultra-low power deep sleep (~15 µA).
                 </p>
                 <p className="text-[#4A4A4A]">
-                  The JSN-SR04T waterproof transducer measures water height with ±1 mm resolution from bridge piers, filtering river wave noise.
+                  The JSN-SR04T waterproof transducer (power-gated via MOSFET during sleep) measures water height with ±1 cm datasheet accuracy from bridge piers.
                 </p>
               </div>
 
               <div className="p-4 rounded-xl bg-[#FFF9F5] border border-[#F0E5DD] space-y-2 text-xs">
                 <span className="font-bold text-emerald-700 block uppercase">2. Power Budget &amp; Long-Range Radio</span>
                 <p className="text-[#4A4A4A]">
-                  6000 mAh LiFePO4 (~19.2 Wh) charged via CN3791 MPPT: 19.2 Wh / 0.050 W ≈ 384 hours (~16 days) at 3s/30s duty cycle, or ~30 days at 26.5 mW low-duty cycle.
+                  6000 mAh LiFePO4 (~19.2 Wh) charged via CN3791 MPPT (3.65V float divider): incl. ESP32-S3 (~150 mA), JSN-SR04T (~30 mA), SX1262 TX (~118 mA burst), and LDO quiescent (~0.1 mA) over 3s/30s duty cycle (~50 mW avg) gives ~16 days autonomy (10W panel recharges in ~3h peak sun).
                 </p>
                 <p className="text-[#4A4A4A]">
-                  Telemetry packets transmit over India IN865 (865–867 MHz) LoRaWAN up to 12 km LoS to city gateways, with optional 4G cellular backup.
+                  Telemetry packets transmit over India IN865 (865–867 MHz, &lt;=1% fair-use duty cycle) LoRaWAN up to 12 km LoS to city gateways, with optional 4G cellular backup.
                 </p>
               </div>
             </div>
