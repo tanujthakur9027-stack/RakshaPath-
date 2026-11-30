@@ -485,7 +485,16 @@ export default function FleetTerminalView({
                   onChange={(e) => setSelectedUnitId(e.target.value)}
                   className="bg-[#FFF9F5] border border-[#F0E5DD] rounded-xl px-2.5 py-1 font-mono font-extrabold text-base text-[#202124]"
                 >
-                  {(fleet?.length ? fleet : [{ unit_id: 'AMB-01', class_id: 'ambulance' }]).map((u) => {
+                  {(fleet?.length
+                    ? fleet
+                    : [
+                        { unit_id: 'AMB-01', class_id: 'ambulance' },
+                        { unit_id: 'FT-01', class_id: 'fire_tender' },
+                        { unit_id: 'NDRF-01', class_id: 'rescue_truck' },
+                        { unit_id: 'BOAT-01', class_id: 'boat_truck' },
+                        { unit_id: 'CAR-01', class_id: 'car' },
+                      ]
+                  ).map((u) => {
                     const id = u.unit_id || u.id;
                     return (
                       <option key={id} value={id}>
@@ -832,25 +841,29 @@ export default function FleetTerminalView({
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="text-[#202124] font-semibold block mb-1">Water Depth: {waterDepthCm} cm</label>
+                    <label className="text-[#202124] font-semibold block mb-1">
+                      Water Depth: {waterDepthCm === '' ? 'Not set' : `${waterDepthCm} cm`}
+                    </label>
                     <input
                       type="range"
                       min="0"
                       max="150"
                       step="5"
-                      value={waterDepthCm}
+                      value={waterDepthCm === '' ? 0 : waterDepthCm}
                       onChange={(e) => setWaterDepthCm(Number(e.target.value))}
                       className="w-full accent-[#F28C45]"
                     />
                   </div>
                   <div>
-                    <label className="text-[#202124] font-semibold block mb-1">Severity Rating: S{severityRating}</label>
+                    <label className="text-[#202124] font-semibold block mb-1">
+                      Severity Rating: {severityRating === '' ? 'Not set' : `S${severityRating}`}
+                    </label>
                     <input
                       type="range"
                       min="1"
                       max="5"
                       step="1"
-                      value={severityRating}
+                      value={severityRating === '' ? 1 : severityRating}
                       onChange={(e) => setSeverityRating(Number(e.target.value))}
                       className="w-full accent-red-600"
                     />
