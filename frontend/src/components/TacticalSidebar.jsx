@@ -181,7 +181,7 @@ export default function TacticalSidebar({
           <div className="flex items-center justify-between text-xs font-semibold text-[#4A4A4A]">
             <span className="flex items-center gap-1.5">
               <Flame className="w-3.5 h-3.5 text-amber-700" />
-              Live Hazard Calibration
+              What-if (simulation only)
             </span>
             <span className="text-[10px] text-amber-700 font-mono">Dynamic Sliders</span>
           </div>

@@ -12,7 +12,7 @@ import MapView from './MapView';
 import CivilianSafetyCard from './CivilianSafetyCard';
 import { VEHICLE_PROFILES } from '../api/embeddedEngine';
 import { api } from '../api/client';
-import { haversineKm } from '../api/reportUtils';
+import { getDisplayEta, getRouteState, haversineKm } from '../api/reportUtils';
 
 export default function CitizenPortalView({
   currentCityId,
@@ -187,16 +187,16 @@ export default function CitizenPortalView({
                 routeData
                   ? {
                       primary_route: {
-                        travel_time_min: routeData.safe_corridor?.estimated_transit_time_min || 15,
-                        total_length_km: routeData.safe_corridor?.total_distance_km || 10,
-                        status_reason: routeData.safe_corridor?.status_reason || null,
+                        travel_time_min: getDisplayEta(routeData, 'car'),
+                        total_length_km: routeData.safe_corridor?.total_distance_km ?? null,
+                        status_reason: getRouteState(routeData, 'car').reason,
                         segments: routeData.safe_corridor?.segments || [],
                       },
                       assigned_hospital: {
                         name: regionHospitals[0]?.name || destName,
-                        beds_trauma_avail: regionHospitals[0]?.beds_trauma_avail ?? 'N/A',
-                        beds_icu_avail: regionHospitals[0]?.beds_icu_avail ?? 'N/A',
-                        beds_general_avail: regionHospitals[0]?.beds_general_avail ?? 'N/A',
+                        beds_trauma_avail: regionHospitals[0]?.beds_trauma_avail ?? 'Unknown',
+                        beds_icu_avail: regionHospitals[0]?.beds_icu_avail ?? 'Unknown',
+                        beds_general_avail: regionHospitals[0]?.beds_general_avail ?? 'Unknown',
                       },
                     }
                   : null

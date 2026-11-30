@@ -23,7 +23,7 @@ import {
 import MapView from './MapView';
 import { api } from '../api/client';
 import { getDevicePosition, watchDevicePosition, getGeolocationPermissionState } from '../api/geolocation';
-import { deriveUnitVehicleProfile, deriveRouteStatus, suggestVehicleAccessibility } from '../api/reportUtils';
+import { deriveUnitVehicleProfile, deriveRouteStatus, getDisplayEta, getRouteState, suggestVehicleAccessibility } from '../api/reportUtils';
 
 export default function FleetTerminalView({
   currentCityId = 'lucknow',
@@ -72,6 +72,8 @@ export default function FleetTerminalView({
   }, [selectedUnit?.crew_status, selectedUnit?.status, liveCoords, manualNoGpsMode]);
 
   const routeStatus = useMemo(() => deriveRouteStatus(routeData), [routeData]);
+  const routeState = useMemo(() => getRouteState(routeData, vehicleProfile?.id || 'ambulance'), [routeData, vehicleProfile]);
+  const displayEta = routeState.etaMin;
 
   // GPS State Machine (Issues 25 & 27)
   const [gpsEnabled, setGpsEnabled] = useState(false);
@@ -86,11 +88,11 @@ export default function FleetTerminalView({
   const stopWatchRef = useRef(null);
   const lastPostMsRef = useRef(0);
 
-  // Crew Hazard Report State (Issues 26, 28, 29, 30, 31, 32)
+  // Crew Hazard Report State (start empty, require depth & severity)
   const [hazardType, setHazardType] = useState('flooded_road');
-  const [waterDepthCm, setWaterDepthCm] = useState(45);
+  const [waterDepthCm, setWaterDepthCm] = useState('');
   const [manualAccessOverride, setManualAccessOverride] = useState(null);
-  const [severityRating, setSeverityRating] = useState(4);
+  const [severityRating, setSeverityRating] = useState('');
   const [notes, setNotes] = useState(''); // Empty by default (Issue 29)
   const [useApproximateLocation, setUseApproximateLocation] = useState(false);
   const [photoFile, setPhotoFile] = useState(null);
@@ -103,12 +105,16 @@ export default function FleetTerminalView({
   const [offlineQueue, setOfflineQueue] = useState(() => api.getOfflineFieldReports());
   const [syncingQueue, setSyncingQueue] = useState(false);
 
-  const accessibilityInfo = useMemo(() => suggestVehicleAccessibility(waterDepthCm), [waterDepthCm]);
+  const parsedDepth = waterDepthCm === '' ? null : Number(waterDepthCm);
+  const accessibilityInfo = useMemo(() => suggestVehicleAccessibility(parsedDepth ?? 0), [parsedDepth]);
   const vehicleAccess = manualAccessOverride || accessibilityInfo.suggested;
+  const clearanceLimit = vehicleProfile.max_water_clearance_cm || 30;
   const suggestedNote =
-    waterDepthCm > (vehicleProfile.max_water_clearance_cm || 30)
-      ? `Observed ${waterDepthCm} cm water depth — exceeds ${vehicleProfile.name} (${vehicleProfile.max_water_clearance_cm || 30} cm) clearance.`
-      : `Observed ${waterDepthCm} cm water depth on road corridor.`;
+    parsedDepth == null
+      ? ''
+      : parsedDepth > clearanceLimit
+      ? `At ${parsedDepth} cm depth the ${vehicleProfile.name} (${clearanceLimit} cm clearance) cannot pass.`
+      : `At ${parsedDepth} cm depth the corridor is within nominal ${vehicleProfile.name} (${clearanceLimit} cm) limits (25% margin recommended).`;
 
   useEffect(() => {
     if (fleet?.length > 0 && !fleet.some((u) => (u.unit_id || u.id) === selectedUnitId)) {
@@ -349,8 +355,8 @@ export default function FleetTerminalView({
       setReportFeedback({ ok: false, text: 'Please select a hazard type.' });
       return;
     }
-    if (waterDepthCm < 0 || waterDepthCm > 300 || severityRating < 1 || severityRating > 5) {
-      setReportFeedback({ ok: false, text: 'Water depth (0–300 cm) or severity (1–5) is out of range.' });
+    if (parsedDepth == null || parsedDepth < 0 || parsedDepth > 300 || severityRating === '' || Number(severityRating) < 1 || Number(severityRating) > 5) {
+      setReportFeedback({ ok: false, text: 'Enter water depth (0–300 cm) and select severity (1–5) before submitting.' });
       return;
     }
     if (!liveCoords && !useApproximateLocation) {
@@ -674,18 +680,15 @@ export default function FleetTerminalView({
             <div className="text-[11px] font-bold uppercase tracking-wider text-[#374151] flex items-center justify-center gap-1">
               <Clock className="w-3.5 h-3.5 text-emerald-700" /> Corridor Transit ETA
             </div>
-            <div className="text-2xl font-black font-mono text-emerald-800 mt-1">
-              {routeStatus.showEta && routeData?.safe_corridor?.estimated_transit_time_min
-                ? `${Math.round(routeData.safe_corridor.estimated_transit_time_min)}`
-                : '—'}{' '}
-              <span className="text-xs font-normal text-[#374151]">min</span>
+            <div className="text-lg sm:text-xl font-black font-mono text-emerald-800 mt-1" title={displayEta == null ? routeState.reason : undefined}>
+              {displayEta != null ? `${displayEta} min` : 'ETA unavailable'}
             </div>
             <div className="text-[11px] font-semibold text-[#374151] flex items-center justify-center gap-1 mt-0.5">
               {!routeData?.is_road_verified && <AlertTriangle className="w-3 h-3 text-amber-700" />}
               <span>
                 {routeData?.is_road_verified
                   ? 'Flood-Adjusted Graph'
-                  : routeStatus.isOutOfCoverage
+                  : routeState.isOutOfCoverage
                   ? 'Out of Coverage'
                   : 'Estimated (Unverified)'}
               </span>
@@ -697,15 +700,17 @@ export default function FleetTerminalView({
               <Navigation className="w-3.5 h-3.5 text-[#C2410C]" /> Safe Distance
             </div>
             <div className="text-2xl font-black font-mono text-[#111827] mt-1">
-              {routeStatus.showEta && routeData?.safe_corridor?.total_distance_km
-                ? `${routeData.safe_corridor.total_distance_km.toFixed(1)}`
-                : '—'}{' '}
-              <span className="text-xs font-normal text-[#374151]">km</span>
+              {routeData?.safe_corridor?.total_distance_km ? `${Number(routeData.safe_corridor.total_distance_km).toFixed(1)}` : '—'}{' '}
+              <span className="text-xs font-normal text-[#374151]">km {routeState.distanceKind}</span>
             </div>
             <div className="text-[11px] font-semibold text-[#9A3412] flex items-center justify-center gap-1 mt-0.5">
               {!routeData?.is_road_verified && <AlertTriangle className="w-3 h-3 text-amber-700" />}
               <span>
-                {routeData?.is_road_verified ? 'Risk-Weighted Path' : 'Estimated Path'}
+                {routeData?.is_road_verified
+                  ? 'Risk-Weighted Path'
+                  : routeData?.source === 'osrm'
+                  ? 'OSRM road route'
+                  : 'Estimated Path'}
               </span>
             </div>
           </div>
@@ -852,20 +857,24 @@ export default function FleetTerminalView({
                   </div>
                 </div>
 
-                {/* Separate System Note vs Crew Observation Notes */}
+                {/* Separate System Note (only when crew entered depth) vs Crew Observation Notes */}
                 <div className="space-y-1.5">
-                  <div className="p-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-950">
-                    <span className="font-bold">System note:</span> {suggestedNote}
-                  </div>
+                  {suggestedNote && (
+                    <div className="p-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-950">
+                      <span className="font-bold">System note:</span> {suggestedNote}
+                    </div>
+                  )}
                   <div className="flex items-center justify-between gap-2">
                     <label className="text-[#202124] font-semibold">Crew Observation Notes</label>
-                    <button
-                      type="button"
-                      onClick={() => setNotes(suggestedNote)}
-                      className="text-[11px] font-bold text-[#9A3412] hover:underline"
-                    >
-                      Insert suggested note
-                    </button>
+                    {suggestedNote && (
+                      <button
+                        type="button"
+                        onClick={() => setNotes(suggestedNote)}
+                        className="text-[11px] font-bold text-[#9A3412] hover:underline"
+                      >
+                        Insert suggested note
+                      </button>
+                    )}
                   </div>
                   <textarea
                     rows={2}

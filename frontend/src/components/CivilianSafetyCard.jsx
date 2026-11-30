@@ -78,10 +78,12 @@ export default function CivilianSafetyCard({
         </div>
 
         <div className="text-right bg-[#FCE9DD] px-3 py-2 rounded-xl border border-[#F6B17A]/60 shrink-0">
-          <div className="text-lg font-extrabold font-mono text-[#E87532]">
-            {Math.round(route?.travel_time_min || 12)} min
+          <div className="text-sm sm:text-base font-extrabold font-mono text-[#E87532]">
+            {route?.travel_time_min != null ? `${Math.round(route.travel_time_min)} min` : 'ETA unavailable'}
           </div>
-          <div className="text-[10px] text-[#737373] font-medium">Estimated Time</div>
+          <div className="text-[10px] text-[#737373] font-medium">
+            {route?.travel_time_min != null ? 'Estimated Time' : 'Out of coverage / unverified'}
+          </div>
         </div>
       </div>
 

@@ -46,9 +46,9 @@ export default function EngineeringLabView({ onSwitchToOfficer }) {
   const bomList = [
     { item: 'ESP32-S3 Dual-Core Xtensa Microcontroller + Custom PCB', role: 'Edge data logging, Kalman wave filter, LoRaWAN stack', qty: 1, inr: '₹ 650', usd: '$ 7.80', vendor: 'Mouser / Robu.in' },
     { item: 'JSN-SR04T Waterproof Ultrasonic Transducer', role: 'Measures water surface distance (20-600cm, ±1mm)', qty: 1, inr: '₹ 480', usd: '$ 5.75', vendor: 'Amazon India / Robu.in' },
-    { item: 'SX1262 LoRaWAN 868MHz Transceiver Module', role: 'Long-range telemetry (up to 12km non-line-of-sight)', qty: 1, inr: '₹ 750', usd: '$ 9.00', vendor: 'Waveshare / Semtech' },
-    { item: '10W Monocrystalline Solar Panel + TP5100 MPPT', role: 'Continuous daylight energy harvesting & charging', qty: 1, inr: '₹ 850', usd: '$ 10.20', vendor: 'Local Solar Suppliers' },
-    { item: '6000mAh LiFePO4 Battery Pack + IP67 Weatherproof Box', role: '14-Day zero-sunlight autonomous operation', qty: 1, inr: '₹ 950', usd: '$ 11.40', vendor: 'Local Enclosure Mfrs' },
+    { item: 'SX1262 LoRaWAN IN865 (865–867 MHz) Transceiver Module', role: 'India-band long-range telemetry (up to 12km LoS)', qty: 1, inr: '₹ 750', usd: '$ 9.00', vendor: 'Waveshare / Semtech' },
+    { item: '10W Monocrystalline Solar Panel + CN3791 LiFePO4 MPPT', role: '3.6V LiFePO4 solar MPPT charging & energy harvesting', qty: 1, inr: '₹ 850', usd: '$ 10.20', vendor: 'Local Solar Suppliers' },
+    { item: '6000mAh LiFePO4 Battery Pack + IP67 Weatherproof Box', role: '16–30 day zero-sunlight autonomy (duty-cycle dependent)', qty: 1, inr: '₹ 950', usd: '$ 11.40', vendor: 'Local Enclosure Mfrs' },
   ];
 
   return (
@@ -310,20 +310,20 @@ export default function EngineeringLabView({ onSwitchToOfficer }) {
                 </div>
                 <div className="text-2xl font-black font-mono text-red-600">30 cm max</div>
                 <p className="text-[11px] text-[#737373]">
-                  Water above 30cm reaches the engine air intake filter, causing catastrophic engine hydrolock within seconds.
+                  Water above 30cm reaches the engine air intake filter, which can cause engine hydrolock.
                 </p>
               </div>
 
               <div className="p-4 rounded-xl bg-[#FFF9F5] border border-blue-900/40 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#202124]">NDRF Heavy Rescue Truck</span>
+                  <span className="text-xs font-bold text-[#202124]">SDRF/NDRF High-Clearance Rescue Truck</span>
                   <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-950 text-blue-300 border border-blue-800">
-                    85 cm Limit
+                    60 cm Safe (85 cm Critical)
                   </span>
                 </div>
-                <div className="text-2xl font-black font-mono text-blue-400">85 cm max</div>
+                <div className="text-2xl font-black font-mono text-blue-400">60 cm safe</div>
                 <p className="text-[11px] text-[#737373]">
-                  Elevated snorkel intake and high axle clearance allow all-terrain rescue trucks to wade through up to 85cm water.
+                  From vehicle_profiles.yaml: 60 cm safe wading depth (48 cm practical with 25% safety margin; 85 cm critical limit).
                 </p>
               </div>
 
@@ -334,9 +334,9 @@ export default function EngineeringLabView({ onSwitchToOfficer }) {
                     Amphibious
                   </span>
                 </div>
-                <div className="text-2xl font-black font-mono text-emerald-700">Unlimited Depth</div>
+                <div className="text-2xl font-black font-mono text-emerald-700">Deep-water capable</div>
                 <p className="text-[11px] text-[#737373]">
-                  Designed for deep river channel surges and fully flooded residential colonies.
+                  Deep-water capable (70+ cm; strong current and submerged debris limits still apply).
                 </p>
               </div>
             </div>
@@ -352,7 +352,7 @@ export default function EngineeringLabView({ onSwitchToOfficer }) {
                 <p className="text-xs text-[#737373]">Commercial-Off-The-Shelf (COTS) Components Sourcing</p>
               </div>
               <span className="text-sm font-black text-emerald-700 font-mono">
-                Total Station Cost: ₹ 3,680 ($ 44.15 USD)
+                Total Station Cost: ₹ 3,680 ex-GST (~₹ 4,342 incl. 18% GST | $ 44.15 @ ₹83.33/USD, Nov 2026)
               </span>
             </div>
 
@@ -392,7 +392,7 @@ export default function EngineeringLabView({ onSwitchToOfficer }) {
             </div>
 
             <div className="p-4 bg-[#FFF9F5] border-t border-[#F0E5DD] text-xs text-[#4A4A4A]">
-              💡 <b>City-Scale Viability:</b> An entire district pilot (12 bridge gauge stations + 20 ambulance tablets + 1 central LoRaWAN gateway) costs under <b>₹ 2,14,000 ($ 2,570 USD)</b>—less than 2% of the cost of one single new ambulance.
+              💡 <b>District Pilot Costing (ex-GST):</b> 12 bridge gauge nodes (₹ 44,160) + 1 central IN865 LoRaWAN gateway w/ antenna &amp; 4G backhaul + 20 crew tablets + field mounting/installation (~₹ 1,69,840) = <b>₹ 2,14,000 (~$ 2,570 USD @ ₹83.33/USD)</b>.
             </div>
           </div>
         )}
@@ -402,27 +402,27 @@ export default function EngineeringLabView({ onSwitchToOfficer }) {
           <div className="bg-white border border-[#F0E5DD] rounded-2xl p-6 shadow-xl space-y-4">
             <h3 className="text-lg font-bold text-[#202124]">Autonomous Solar IoT River Gauge Station Blueprint</h3>
             <p className="text-xs text-[#737373] leading-relaxed">
-              Engineered for continuous field deployment on river bridge piers. Operates on solar energy with 14 continuous days of battery autonomy during heavy overcast monsoon rain.
+              Engineered for continuous field deployment on river bridge piers. Operates on 10W solar + CN3791 LiFePO4 MPPT (3.6V) with ~16 days autonomy at 50 mW average draw (3s active @ ~150 mA / 27s deep sleep @ 15 µA), or up to ~30 days in 26.5 mW low-duty mode.
             </p>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
               <div className="p-4 rounded-xl bg-[#FFF9F5] border border-[#F0E5DD] space-y-2 text-xs">
                 <span className="font-bold text-[#E87532] block uppercase">1. Microcontroller &amp; Sensor</span>
                 <p className="text-[#4A4A4A]">
-                  ESP32-S3 dual-core processor runs an active cycle of 3 seconds every 30 seconds, spending the remaining 27 seconds in ultra-low power deep sleep (15 µA).
+                  ESP32-S3 dual-core processor runs an active cycle of 3 seconds every 30 seconds (~150 mA active), spending 27 seconds in ultra-low power deep sleep (~15 µA).
                 </p>
                 <p className="text-[#4A4A4A]">
-                  The JSN-SR04T waterproof transducer measures water height with ±1 mm accuracy from bridge piers, filtering river wave noise.
+                  The JSN-SR04T waterproof transducer measures water height with ±1 mm resolution from bridge piers, filtering river wave noise.
                 </p>
               </div>
 
               <div className="p-4 rounded-xl bg-[#FFF9F5] border border-[#F0E5DD] space-y-2 text-xs">
                 <span className="font-bold text-emerald-700 block uppercase">2. Power Budget &amp; Long-Range Radio</span>
                 <p className="text-[#4A4A4A]">
-                  A 10W monocrystalline solar panel keeps the 6000 mAh LiFePO4 battery pack charged. Average power draw is only 26.5 mW, giving <b>over 30 days of operation without sunlight</b>.
+                  6000 mAh LiFePO4 (~19.2 Wh) charged via CN3791 MPPT: 19.2 Wh / 0.050 W ≈ 384 hours (~16 days) at 3s/30s duty cycle, or ~30 days at 26.5 mW low-duty cycle.
                 </p>
                 <p className="text-[#4A4A4A]">
-                  Telemetry packets transmit over 868 MHz LoRaWAN up to 12 km to city gateways, with 4G cellular backup.
+                  Telemetry packets transmit over India IN865 (865–867 MHz) LoRaWAN up to 12 km LoS to city gateways, with optional 4G cellular backup.
                 </p>
               </div>
             </div>

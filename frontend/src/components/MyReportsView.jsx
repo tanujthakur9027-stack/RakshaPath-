@@ -33,8 +33,8 @@ export default function MyReportsView({
   onRefreshIncidents = () => {},
 }) {
   const [hazardType, setHazardType] = useState('flooded_road');
-  const [waterDepthCm, setWaterDepthCm] = useState(40);
-  const [severity, setSeverity] = useState(3);
+  const [waterDepthCm, setWaterDepthCm] = useState('');
+  const [severity, setSeverity] = useState('');
   const [notes, setNotes] = useState('');
   const [coords, setCoords] = useState(null);
   const [locationSource, setLocationSource] = useState('unset'); // 'unset' | 'gps' | 'approximate'
@@ -130,31 +130,47 @@ export default function MyReportsView({
     }
   };
 
+  const parsedDepth = waterDepthCm === '' ? null : Number(waterDepthCm);
+  const isDepthValid =
+    hazardType !== 'flooded_road'
+      ? (parsedDepth === null || (Number.isFinite(parsedDepth) && parsedDepth >= 0 && parsedDepth <= 300))
+      : (parsedDepth !== null && Number.isFinite(parsedDepth) && parsedDepth >= 0 && parsedDepth <= 300);
+  const isSeverityValid = severity !== '' && Number(severity) >= 1 && Number(severity) <= 5;
   const hasValidLocation =
     locationSource !== 'unset' &&
     coords &&
     Number.isFinite(Number(coords.lat)) &&
     Number.isFinite(Number(coords.lon));
+  const canSubmitReport = hasValidLocation && isDepthValid && isSeverityValid;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!hasValidLocation) {
-      setFeedback({ ok: false, text: 'Location required: please tap "Attach My GPS" or "Use Approximate Area" before submitting.' });
+    if (!canSubmitReport) {
+      setFeedback({
+        ok: false,
+        text: !hasValidLocation
+          ? 'Location required: tap "Attach My GPS" or "Use Approximate Area".'
+          : !isDepthValid
+          ? 'Enter a valid water depth (0–300 cm).'
+          : 'Select a severity rating (1–5) before submitting.',
+      });
       return;
     }
     setSubmitting(true);
     setFeedback(null);
     try {
       const hazardLabel = (hazardType || 'flooded_road').replace(/_/g, ' ');
+      const depthNum = parsedDepth ?? 0;
+      const sevNum = Number(severity);
       const payloadObj = {
         region_id: currentCityId,
         report_type: 'citizen_observation',
         hazard_type: hazardType,
-        title: `${hazardLabel.charAt(0).toUpperCase() + hazardLabel.slice(1)} (${waterDepthCm} cm, Sev ${severity}/5)`,
+        title: `${hazardLabel.charAt(0).toUpperCase() + hazardLabel.slice(1)} (${depthNum} cm, Sev ${sevNum}/5)`,
         district: selectedDistrict,
-        water_depth_cm: waterDepthCm,
-        vehicle_accessibility: severity >= 4 ? 'impassable' : 'passable_with_caution',
-        severity,
+        water_depth_cm: depthNum,
+        vehicle_accessibility: sevNum >= 4 ? 'impassable' : 'passable_with_caution',
+        severity: sevNum,
         lat: coords.lat,
         lon: coords.lon,
         location_source: locationSource,
@@ -185,8 +201,8 @@ export default function MyReportsView({
       setNotes('');
       setPhotoFile(null);
       setVoiceBlob(null);
-      setWaterDepthCm(40);
-      setSeverity(3);
+      setWaterDepthCm('');
+      setSeverity('');
       await onRefreshIncidents();
     } catch (err) {
       setFeedback({ ok: false, text: err.message || 'Could not submit report.' });
@@ -276,24 +292,28 @@ export default function MyReportsView({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-bold text-[#202124] mb-1.5">Water Depth (cm)</label>
+              <label className="block text-xs font-bold text-[#202124] mb-1.5">
+                Water Depth (cm){hazardType === 'flooded_road' ? ' *' : ''}
+              </label>
               <input
                 type="number"
                 min="0"
                 max="300"
+                placeholder="e.g. 30"
                 value={waterDepthCm}
-                onChange={(e) => setWaterDepthCm(Math.max(0, Math.min(300, Number(e.target.value))))}
+                onChange={(e) => setWaterDepthCm(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-sm text-[#202124] outline-none focus:border-[#F28C45]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-[#202124] mb-1.5">Severity (1–5)</label>
+              <label className="block text-xs font-bold text-[#202124] mb-1.5">Severity (1–5) *</label>
               <select
                 value={severity}
-                onChange={(e) => setSeverity(Number(e.target.value))}
+                onChange={(e) => setSeverity(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-sm text-[#202124] outline-none focus:border-[#F28C45]"
               >
+                <option value="">Select severity...</option>
                 <option value={1}>1 - Minor</option>
                 <option value={2}>2 - Caution</option>
                 <option value={3}>3 - Moderate</option>
@@ -385,8 +405,8 @@ export default function MyReportsView({
 
           <button
             type="submit"
-            disabled={submitting || !hasValidLocation}
-            title={!hasValidLocation ? 'Select GPS or Approximate Area location first' : 'Submit Hazard Report'}
+            disabled={submitting || !canSubmitReport}
+            title={!canSubmitReport ? 'Enter water depth, severity, and location first' : 'Submit Hazard Report'}
             className="w-full py-3.5 rounded-2xl raksha-btn-primary font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Send className="w-4 h-4" />

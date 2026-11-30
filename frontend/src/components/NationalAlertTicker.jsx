@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { CloudRain, Radio } from 'lucide-react';
 import { api } from '../api/client';
+import { formatTimestamp } from '../api/reportUtils';
 
 export default function NationalAlertTicker({ currentRegion = 'lucknow', disasterType = 'flood' }) {
   const [liveWeather, setLiveWeather] = useState(null);
@@ -55,9 +56,9 @@ export default function NationalAlertTicker({ currentRegion = 'lucknow', disaste
               <span className="truncate text-[#202124]">
                 Rain: <b>{weatherObs.rainfall_mm_h ?? 0} mm/h</b>
                 {riverObs?.discharge_cumecs != null && (
-                  <> • GloFAS River Discharge: <b>{riverObs.discharge_cumecs} m³/s</b></>
+                  <> • GloFAS River Discharge: <b>{riverObs.discharge_cumecs} m³/s</b> ({formatTimestamp(riverObs.source_timestamp, { dailyOnly: true }).display})</>
                 )}
-                {routeAlerts.length > 0 && (
+                {routeAlerts.length > 0 && Number(weatherObs.rainfall_mm_h || 0) >= 30 && (
                   <> • <span className="text-[#E87532] font-semibold">{routeAlerts[0].summary}</span></>
                 )}
               </span>
@@ -72,9 +73,9 @@ export default function NationalAlertTicker({ currentRegion = 'lucknow', disaste
 
       <div className="items-center gap-2 shrink-0 text-[10px] text-[#737373] font-mono hidden lg:flex pl-3 border-l border-[#F0E5DD]">
         {weatherObs?.source_timestamp && (
-          <span className="flex items-center gap-1 text-[#202124]">
+          <span className="flex items-center gap-1 text-[#202124]" title={formatTimestamp(weatherObs.source_timestamp).utcTooltip}>
             <CloudRain className="w-3 h-3 text-[#F28C45]" />
-            Src: {weatherObs.source_timestamp}
+            Src: {formatTimestamp(weatherObs.source_timestamp).display}
           </span>
         )}
         <span className="text-[#F0E5DD]">|</span>

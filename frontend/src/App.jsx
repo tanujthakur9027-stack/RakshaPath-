@@ -50,7 +50,7 @@ const OPS_MODULES = [
     id: 'crew',
     label: 'Fleet Terminal',
     desc: 'Vehicle GPS, navigation & crew uploads',
-    roles: ['field_crew', 'dispatcher', 'commander', 'admin'],
+    roles: ['field_crew'],
   },
   {
     id: 'officer',
