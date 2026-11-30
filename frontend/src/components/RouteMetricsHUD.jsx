@@ -14,7 +14,7 @@ import {
   FileText
 } from 'lucide-react';
 import MissionSimulationControl from './MissionSimulationControl';
-import { deriveRouteStatus } from '../api/reportUtils';
+import { deriveRouteStatus, getDisplayEta, getRouteState } from '../api/reportUtils';
 
 export default function RouteMetricsHUD({
   routeData,
@@ -31,6 +31,8 @@ export default function RouteMetricsHUD({
 
   const { safe_corridor, shortest_naive, comparison } = routeData;
   const routeStatus = deriveRouteStatus(routeData);
+  const routeState = getRouteState(routeData, vehicleProfile?.id || 'ambulance');
+  const displayEta = getDisplayEta(routeData, vehicleProfile?.id || 'ambulance');
   const isOptimal = routeStatus.code === 'safe';
   const displayGrade = routeStatus.isBlocked
     ? 'ROUTE BLOCKED'
@@ -53,7 +55,7 @@ export default function RouteMetricsHUD({
             <span className={`text-[11px] font-mono px-2 py-0.5 rounded-full border font-semibold ${routeStatus.badgeClass}`}>
               {routeStatus.isBlocked
                 ? 'Blocked'
-                : `${safe_corridor.total_distance_km} km • ${safe_corridor.estimated_transit_time_min} mins • x${safe_corridor.average_risk_multiplier}`}
+                : `${safe_corridor.total_distance_km} km • ${displayEta != null ? `${displayEta} min` : 'ETA unavailable'} • x${safe_corridor.average_risk_multiplier}`}
             </span>
             <ChevronDown className="w-3.5 h-3.5 text-[#E87532] animate-pulse" />
           </button>
@@ -113,8 +115,7 @@ export default function RouteMetricsHUD({
                   Est. Transit Time
                 </div>
                 <div className="text-lg font-bold text-[#202124] flex items-baseline gap-1.5">
-                  {routeStatus.showEta ? safe_corridor.estimated_transit_time_min : '—'}{' '}
-                  <span className="text-xs text-[#737373] font-normal">mins</span>
+                  {displayEta != null ? `${displayEta} min` : 'ETA unavailable'}
                 </div>
                 <div className="text-[10px] text-[#737373] font-medium truncate">
                   @ {vehicleProfile?.base_speed_kmh || 40} km/h safe limit

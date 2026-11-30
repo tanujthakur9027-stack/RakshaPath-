@@ -15,6 +15,7 @@ import {
   Users
 } from 'lucide-react';
 import CollaborativeCommandPanel from './CollaborativeCommandPanel';
+import { getDisplayEta, getRouteState } from '../api/reportUtils';
 
 export default function TacticalDrawer({
   routeData,
@@ -32,35 +33,45 @@ export default function TacticalDrawer({
   const [activeTab, setActiveTab] = useState('command'); // 'command' | 'corridor' | 'comparison' | 'fleet' | 'incident'
   const [isExpanded, setIsExpanded] = useState(true);
 
-  // Form State for Ground Incident Transmission
-  const [incidentTitle, setIncidentTitle] = useState('Submerged Road & Embankment Breach');
+  // Form State for Ground Incident Transmission (D5: start empty, require explicit input)
+  const [incidentTitle, setIncidentTitle] = useState('');
   const [incidentType, setIncidentType] = useState('flood');
   const [severity, setSeverity] = useState('High');
-  const [waterDepth, setWaterDepth] = useState(65.0);
-  const [damageLevel, setDamageLevel] = useState(4.0);
-  const [debrisLevel, setDebrisLevel] = useState(3.0);
-  const [description, setDescription] = useState('Arterial road inundated with rapid flood runoff.');
+  const [waterDepth, setWaterDepth] = useState('');
+  const [damageLevel, setDamageLevel] = useState('');
+  const [debrisLevel, setDebrisLevel] = useState('');
+  const [description, setDescription] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!incidentTitle.trim() || !description.trim()) return;
+    if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
+      if (!window.confirm(`Create incident "${incidentTitle.trim()}" in ${selectedDistrict}?`)) return;
+    }
     setIsSubmitting(true);
     try {
       await onReportIncident({
-        title: incidentTitle,
+        title: incidentTitle.trim(),
         state: selectedState,
         district: selectedDistrict,
         incident_type: incidentType,
         severity,
         lat: Array.isArray(mapCenter) ? mapCenter[1] : 26.8467,
         lon: Array.isArray(mapCenter) ? mapCenter[0] : 80.9462,
-        water_depth_cm: waterDepth,
-        damage_level: damageLevel,
-        debris_level: debrisLevel,
-        description
+        water_depth_cm: waterDepth !== '' ? Number(waterDepth) : null,
+        damage_level: damageLevel !== '' ? Number(damageLevel) : null,
+        debris_level: debrisLevel !== '' ? Number(debrisLevel) : null,
+        description: description.trim(),
+        source: 'Dispatcher',
       });
       setSubmitSuccess(true);
+      setIncidentTitle('');
+      setDescription('');
+      setWaterDepth('');
+      setDamageLevel('');
+      setDebrisLevel('');
       setTimeout(() => setSubmitSuccess(false), 4000);
     } finally {
       setIsSubmitting(false);
@@ -70,6 +81,9 @@ export default function TacticalDrawer({
   const safeCorridor = routeData?.safe_corridor;
   const shortestNaive = routeData?.shortest_naive;
   const comparison = routeData?.comparison;
+  const routeState = getRouteState(routeData, 'ambulance');
+  const displayEta = getDisplayEta(routeData, 'ambulance');
+  const altEta = shortestNaive ? getDisplayEta({ ...routeData, safe_corridor: shortestNaive }, 'ambulance') : null;
 
   return (
     <div className="bg-white border-t border-[#F0E5DD] flex flex-col text-[#202124] transition-all select-none">
@@ -164,8 +178,14 @@ export default function TacticalDrawer({
           {activeTab === 'corridor' && (
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs text-[#737373] pb-1">
-                <span>Safe Corridor Waypoints ({safeCorridor?.segments?.length || 0} segments)</span>
-                <span className="font-mono text-[#E87532]">Total: {safeCorridor?.total_distance_km || 0} km • {safeCorridor?.estimated_transit_time_min || 0} mins</span>
+                <span>
+                  Safe Corridor Waypoints ({safeCorridor?.segments?.length || 0}{' '}
+                  {(safeCorridor?.segments?.length || 0) === 1 ? 'segment' : 'segments'})
+                </span>
+                <span className="font-mono text-[#E87532]">
+                  Total: {safeCorridor?.total_distance_km || 0} km {routeState.distanceKind} •{' '}
+                  {displayEta != null ? `${displayEta} min` : 'ETA unavailable'}
+                </span>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
                 {safeCorridor?.segments?.map((seg, idx) => (
@@ -175,10 +195,30 @@ export default function TacticalDrawer({
                       <span className="text-[#E87532] shrink-0 font-mono">{seg.distance_km} km</span>
                     </div>
                     <div className="grid grid-cols-2 text-[11px] text-[#737373] gap-1 pt-1 border-t border-[#F0E5DD]/40">
-                      <div>Grade: <span className="text-emerald-700 font-semibold">{seg.grade || 'SAFE'}</span></div>
-                      <div>Risk: <span className="text-[#202124] font-mono">x{seg.risk_multiplier}</span></div>
-                      <div>Water: <span className="text-[#202124] font-mono">{seg.water_depth_cm} cm</span></div>
-                      <div>Transit: <span className="text-[#E87532] font-mono">{seg.transit_time_min} min</span></div>
+                      <div>
+                        Grade:{' '}
+                        <span className="text-amber-800 font-semibold">
+                          {routeData?.is_road_verified ? (seg.grade || 'Verified') : 'Unverified'}
+                        </span>
+                      </div>
+                      <div>
+                        Risk:{' '}
+                        <span className="text-[#202124] font-mono">
+                          {seg.risk_multiplier != null ? `x${seg.risk_multiplier}` : '—'}
+                        </span>
+                      </div>
+                      <div>
+                        Water:{' '}
+                        <span className="text-[#202124] font-mono">
+                          {seg.water_depth_cm != null ? `${seg.water_depth_cm} cm` : '—'}
+                        </span>
+                      </div>
+                      <div>
+                        Transit:{' '}
+                        <span className="text-[#E87532] font-mono">
+                          {displayEta != null && seg.transit_time_min != null ? `${seg.transit_time_min} min` : 'ETA unavailable'}
+                        </span>
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -190,67 +230,85 @@ export default function TacticalDrawer({
           {activeTab === 'comparison' && (
             <div className="space-y-3">
               <div className="text-xs font-bold uppercase tracking-wider text-[#737373]">
-                Algorithmic Comparison: Risk-Weighted A* Corridor vs. Naive Direct Path
+                {routeData?.is_road_verified
+                  ? 'Algorithmic Comparison: Risk-Weighted Corridor vs. Baseline Path'
+                  : 'Route Comparison: OSRM Road Geometry (Hazards Unverified)'}
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Safe Corridor */}
+                {/* Primary Corridor */}
                 <div className="bg-emerald-50/30 border border-emerald-500/40 rounded-xl p-3 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-emerald-700 flex items-center gap-1.5">
-                      <CheckCircle2 className="w-4 h-4" /> RakshaPath Safe Corridor (Risk-Weighted A*)
+                      <CheckCircle2 className="w-4 h-4" />{' '}
+                      {routeData?.is_road_verified ? 'RakshaPath Verified Corridor' : 'OSRM Road Route (Primary)'}
                     </span>
-                    <span className="text-[10px] bg-emerald-500/20 text-emerald-700 font-bold px-2 py-0.5 rounded">
-                      RECOMMENDED
+                    <span className="text-[10px] bg-amber-100 text-amber-900 font-bold px-2 py-0.5 rounded">
+                      {routeData?.is_road_verified ? 'VERIFIED' : routeState.isOutOfCoverage ? 'REFERENCE' : 'UNVERIFIED'}
                     </span>
                   </div>
                   <div className="space-y-1 text-xs">
                     <div className="flex justify-between py-0.5 border-b border-emerald-900/40">
                       <span className="text-[#737373]">Total Corridor Distance:</span>
-                      <span className="font-mono font-bold text-[#202124]">{safeCorridor?.total_distance_km} km</span>
+                      <span className="font-mono font-bold text-[#202124]">
+                        {safeCorridor?.total_distance_km ?? '—'} km {routeState.distanceKind}
+                      </span>
                     </div>
                     <div className="flex justify-between py-0.5 border-b border-emerald-900/40">
                       <span className="text-[#737373]">Average Composite Risk:</span>
-                      <span className="font-mono font-bold text-emerald-700">x{safeCorridor?.average_risk_multiplier}</span>
+                      <span className="font-mono font-bold text-emerald-700">
+                        {safeCorridor?.average_risk_multiplier != null ? `x${safeCorridor.average_risk_multiplier}` : '—'}
+                      </span>
                     </div>
                     <div className="flex justify-between py-0.5 border-b border-emerald-900/40">
                       <span className="text-[#737373]">Estimated Transit Time:</span>
-                      <span className="font-mono font-bold text-[#202124]">{safeCorridor?.estimated_transit_time_min} mins</span>
+                      <span className="font-mono font-bold text-[#202124]">
+                        {displayEta != null ? `${displayEta} min` : 'ETA unavailable'}
+                      </span>
                     </div>
                     <div className="flex justify-between py-0.5">
                       <span className="text-[#737373]">Corridor Passability:</span>
-                      <span className="font-bold text-emerald-700">100% Fully Passable</span>
+                      <span className="font-bold text-amber-800">
+                        {routeData?.is_road_verified ? 'Verified' : 'Unverified (hazards not checked)'}
+                      </span>
                     </div>
                   </div>
                 </div>
 
-                {/* Naive Path */}
+                {/* Alternative Path */}
                 <div className="bg-red-50 border border-rose-500/40 rounded-xl p-3 space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-red-600 flex items-center gap-1.5">
-                      <XCircle className="w-4 h-4" /> Naive Direct Route (Unweighted Shortest Path)
+                    <span className="text-xs font-bold text-red-700 flex items-center gap-1.5">
+                      <XCircle className="w-4 h-4" />{' '}
+                      {routeData?.source === 'osrm' ? 'OSRM Alternative' : 'Alternative Direct Route'}
                     </span>
                     <span className="text-[10px] bg-rose-500/20 text-red-700 font-bold px-2 py-0.5 rounded">
-                      DANGEROUS
+                      {shortestNaive ? 'ALTERNATIVE' : 'UNAVAILABLE'}
                     </span>
                   </div>
                   <div className="space-y-1 text-xs">
                     <div className="flex justify-between py-0.5 border-b border-rose-900/40">
                       <span className="text-[#737373]">Total Distance:</span>
-                      <span className="font-mono font-bold text-[#202124]">{shortestNaive?.total_distance_km} km</span>
+                      <span className="font-mono font-bold text-[#202124]">
+                        {shortestNaive?.total_distance_km != null ? `${shortestNaive.total_distance_km} km ${routeState.distanceKind}` : '—'}
+                      </span>
                     </div>
                     <div className="flex justify-between py-0.5 border-b border-rose-900/40">
                       <span className="text-[#737373]">Average Composite Risk:</span>
-                      <span className="font-mono font-bold text-red-600">x{shortestNaive?.average_risk_multiplier}</span>
+                      <span className="font-mono font-bold text-red-600">
+                        {shortestNaive?.average_risk_multiplier != null ? `x${shortestNaive.average_risk_multiplier}` : '—'}
+                      </span>
                     </div>
                     <div className="flex justify-between py-0.5 border-b border-rose-900/40">
                       <span className="text-[#737373]">Estimated Transit Time:</span>
-                      <span className="font-mono font-bold text-red-700">{shortestNaive?.estimated_transit_time_min} mins (stalled)</span>
+                      <span className="font-mono font-bold text-red-700">
+                        {altEta != null ? `${altEta} min` : 'ETA unavailable'}
+                      </span>
                     </div>
                     <div className="flex justify-between py-0.5">
                       <span className="text-[#737373]">Corridor Passability:</span>
                       <span className="font-bold text-red-600">
-                        {shortestNaive?.is_fully_passable ? 'Passable with High Risk' : 'Impassable (Risk of Submersion)'}
+                        {!shortestNaive ? 'No distinct alternative' : routeData?.is_road_verified ? 'Higher Hazard' : 'Unverified'}
                       </span>
                     </div>
                   </div>
@@ -293,10 +351,10 @@ export default function TacticalDrawer({
           {activeTab === 'incident' && (
             <form onSubmit={handleSubmit} className="space-y-3 max-w-3xl">
               <div className="flex items-center justify-between text-xs text-[#737373]">
-                <span>Field Disaster Incident Reporting (Direct Database Transmission)</span>
+                <span>Dispatcher Incident Creation (Source: Dispatcher)</span>
                 {submitSuccess && (
                   <span className="text-emerald-700 font-bold flex items-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Incident registered & map updated!
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Incident created locally &amp; logged in audit!
                   </span>
                 )}
               </div>
@@ -393,10 +451,10 @@ export default function TacticalDrawer({
 
               <button
                 type="submit"
-                disabled={isSubmitting}
-                className="px-4 py-2 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-[#202124] font-bold text-xs rounded-lg shadow transition"
+                disabled={isSubmitting || !incidentTitle.trim() || !description.trim()}
+                className="px-4 py-2 bg-[#E87532] hover:bg-[#C2410C] text-white font-bold text-xs rounded-lg shadow transition disabled:opacity-50"
               >
-                {isSubmitting ? 'Transmitting to National Database...' : 'Transmit Report to National Registry'}
+                {isSubmitting ? 'Creating incident...' : 'Create incident'}
               </button>
             </form>
           )}

@@ -36,6 +36,7 @@ export default function Header({
 }) {
   const [opsOpen, setOpsOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [statusPopoverOpen, setStatusPopoverOpen] = useState(false);
 
   const formattedUserName = formatDisplayName(currentUser?.display_name || currentRole, currentUser?.role || 'citizen');
   const roleLabel = (currentUser?.role || 'citizen').replace('_', ' ').toUpperCase();
@@ -70,18 +71,34 @@ export default function Header({
                 <span className="font-display font-extrabold text-base text-[#202124] tracking-tight">
                   RakshaPath
                 </span>
-                <span
-                  className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-sm font-bold border whitespace-nowrap ${connStatus.tone}`}
-                  title="Single connectivity & data source indicator"
-                >
-                  <span className={`w-2 h-2 rounded-full ${connStatus.dot}`} />
-                  {connStatus.label}
-                </span>
-                {allowedOpsTabs.length > 0 && (
-                  <span className="hidden lg:inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[#FCE9DD] text-[#E87532]">
-                    {operatingMode}
-                  </span>
-                )}
+                <div className="relative hidden sm:inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setStatusPopoverOpen(!statusPopoverOpen)}
+                    aria-expanded={statusPopoverOpen}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold border whitespace-nowrap ${connStatus.tone}`}
+                    title="Inspect connectivity & data source details"
+                  >
+                    <span className={`w-2 h-2 rounded-full ${connStatus.dot}`} />
+                    <span>Mode: {String(operatingMode || 'hybrid').toUpperCase()}</span>
+                    <span className="opacity-50">|</span>
+                    <span>Data: {connStatus.label === 'Demo data' ? 'Demo' : connStatus.label}</span>
+                  </button>
+
+                  {statusPopoverOpen && (
+                    <div className="absolute left-0 top-full mt-2 w-72 bg-white border border-[#F0E5DD] rounded-2xl shadow-xl p-3 z-50 text-xs text-[#202124] space-y-1.5">
+                      <div className="font-extrabold text-[#111827] border-b border-[#F0E5DD] pb-1">
+                        Data &amp; Connectivity Sources
+                      </div>
+                      <div className="flex justify-between"><span>Network:</span><b>{isOnline ? 'Online' : 'Offline'}</b></div>
+                      <div className="flex justify-between"><span>WebSocket:</span><b>{wsStatus === 'connected' ? 'Connected' : 'Polling fallback'}</b></div>
+                      <div className="flex justify-between"><span>OSRM Road Geometry:</span><b>Public / Configured</b></div>
+                      <div className="flex justify-between"><span>Open-Meteo / GloFAS:</span><b>Model forecast</b></div>
+                      <div className="flex justify-between"><span>Hospitals &amp; Shelters:</span><b>DEMO / SEED DATA</b></div>
+                      <div className="flex justify-between"><span>112/108/HMIS/NDMA:</span><b>Demonstration adapter</b></div>
+                    </div>
+                  )}
+                </div>
               </div>
               <span className="block text-[11px] text-[#737373] hidden sm:block">
                 Safe Route Navigation

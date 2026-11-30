@@ -187,6 +187,14 @@ export default function MapView({
     const safeSrc = map.current.getSource('safe-corridor');
     const naiveSrc = map.current.getSource('naive-route');
 
+    const isOutOfCoverage =
+      Number(routeData?.straight_line_km || 0) > 50 ||
+      Boolean(routeData?.out_of_coverage);
+    if (map.current.getLayer('safe-corridor-line')) {
+      map.current.setPaintProperty('safe-corridor-line', 'line-color', isOutOfCoverage ? '#64748b' : '#F28C45');
+      map.current.setPaintProperty('safe-corridor-line', 'line-dasharray', isOutOfCoverage ? [4, 3] : [1, 0]);
+    }
+
     if (safeSrc && routeData?.safe_corridor?.coordinates) {
       safeSrc.setData({
         type: 'FeatureCollection',

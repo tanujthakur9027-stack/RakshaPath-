@@ -22,7 +22,7 @@ import {
 import MapView from './MapView';
 import { api } from '../api/client';
 import { VEHICLE_PROFILES } from '../api/embeddedEngine';
-import { deriveRouteStatus, filterFacilitiesNearRoute } from '../api/reportUtils';
+import { deriveRouteStatus, filterFacilitiesNearRoute, getDisplayEta, getRouteState, selectAlerts } from '../api/reportUtils';
 import { t } from '../api/i18n';
 
 export default function RouteOutputView({
@@ -99,6 +99,16 @@ export default function RouteOutputView({
   const alt = routeData?.shortest_naive;
   const segments = safe?.segments || [];
   const routeStatus = useMemo(() => deriveRouteStatus(routeData), [routeData]);
+  const routeState = useMemo(() => getRouteState(routeData, vehicleType), [routeData, vehicleType]);
+  const displayEtaMin = routeState.etaMin;
+  const altEtaMin = useMemo(
+    () => (alt ? getDisplayEta({ ...routeData, safe_corridor: alt }, vehicleType) : null),
+    [alt, routeData, vehicleType]
+  );
+  const unifiedAlerts = useMemo(
+    () => selectAlerts({ routeAlerts, incidents, district: currentCityId }),
+    [routeAlerts, incidents, currentCityId]
+  );
   const profile = VEHICLE_PROFILES[vehicleType] || VEHICLE_PROFILES.car;
 
   // Filter facilities strictly near the USER'S current location (<= 35 km), NOT destination
@@ -214,28 +224,52 @@ export default function RouteOutputView({
           </div>
         )}
 
-        {/* Cross-city warning banner */}
-        {(routeStatus.isCrossCity || routeData?.is_cross_city) && (
-          <div className="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs font-semibold flex items-start gap-2">
-            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-            <span>
-              Cross-city route detected ({originName} → {destName}
-              {routeData?.straight_line_km ? `, ~${routeData.straight_line_km} km straight-line` : ''}). Verify inter-city highway conditions before travel.
-            </span>
+        {/* Single Consolidated Out-of-Coverage / Reference Warning + Actionable Destination (A4) */}
+        {routeState.isOutOfCoverage ? (
+          <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs space-y-2.5">
+            <div className="flex items-start gap-2 font-semibold">
+              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <span>
+                This destination is {Math.round(Number(routeData?.straight_line_km || 0))} km away (straight-line). RakshaPath safety checks cover 50 km around your region, so ETA and hazard safety are unavailable. The road line shown is for reference only.
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={onBackToHome}
+                className="px-3 py-1.5 rounded-xl bg-white border border-amber-400 text-amber-950 font-bold text-[11px] hover:bg-amber-100"
+              >
+                {t(lang, 'change_destination')}
+              </button>
+              {nearbyHospitals.length > 0 ? (
+                nearbyHospitals.slice(0, 3).map((h, i) => (
+                  <button
+                    key={h.id || i}
+                    type="button"
+                    onClick={() => onBackToHome?.({ suggestedHospital: h })}
+                    className="px-3 py-1.5 rounded-xl bg-[#FCE9DD] border border-[#F28C45] text-[#9A3412] font-bold text-[11px] hover:bg-[#F6B17A]/40"
+                  >
+                    {h.name} ({h.distance_km ?? '?'} km • DEMO)
+                  </button>
+                ))
+              ) : (
+                <span className="text-[11px] text-amber-900">{t(lang, 'no_hospitals_in_region')}</span>
+              )}
+            </div>
+            {routeData?.source === 'osrm' && (
+              <div className="text-[11px] text-amber-900">Source: OSRM road route (hazards unverified).</div>
+            )}
           </div>
-        )}
-
-        {/* Fallback / Data Quality Honesty Banner (Issue 2) */}
-        {routeStatus.isEstimated && (
+        ) : routeStatus.isEstimated ? (
           <div className="p-3 rounded-2xl bg-yellow-50 border border-yellow-300 text-yellow-950 text-xs font-semibold flex items-start gap-2">
             <AlertTriangle className="w-4 h-4 text-yellow-700 shrink-0 mt-0.5" />
             <span>
-              {routeData?.banner || 'Estimated route, not road-verified'} — Verify local road conditions before proceeding.
+              {routeData?.banner || 'Road geometry from OSRM; live flood hazards estimated.'}
             </span>
           </div>
-        )}
+        ) : null}
 
-        {/* Single Source of Truth Status Header (Issues 1 & 6) */}
+        {/* Single Source of Truth Status Header (A3) */}
         <div>
           <div className="flex items-center gap-2 flex-wrap">
             <span
@@ -252,38 +286,43 @@ export default function RouteOutputView({
             </span>
 
             <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#FFF9F5] border border-[#F0E5DD] text-[#737373]">
-              {routeData?.is_road_verified ? 'Verified Road Network' : 'Estimated Source'}
+              {routeData?.is_road_verified
+                ? 'Verified Road Network'
+                : routeData?.source === 'osrm'
+                ? 'OSRM road route'
+                : 'Straight-line estimate'}
             </span>
           </div>
 
           <h1 className="font-display text-lg sm:text-xl font-extrabold text-[#202124] mt-2 leading-snug">
-            {routeStatus.isBlocked ? 'Route Blocked — Do Not Proceed' : 'Recommended Safe Route'}
+            {routeState.title}
           </h1>
           <p className="text-xs text-[#737373] mt-0.5 break-words">
             {profile.name} ({profile.max_water_clearance_cm}cm clearance) • {routeStatus.reason}
           </p>
         </div>
 
-        {/* Key Stats Row */}
-        {safe && !routeStatus.isBlocked && routeStatus.showEta !== false ? (
+        {/* Always 3 Key Stats Cards: Distance, ETA (or Unavailable), Status (A1 & A2) */}
+        {safe ? (
           <div className="grid grid-cols-3 gap-2.5">
-            <div className="p-3 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD]">
-              <div className="flex items-center gap-1 text-[11px] font-semibold text-[#737373]">
-                <Clock className="w-3.5 h-3.5 text-[#F28C45]" />
-                <span>Est. Arrival</span>
-              </div>
-              <div className="text-lg font-extrabold text-[#202124] mt-1">
-                {safe.estimated_transit_time_min} min
-              </div>
-            </div>
-
             <div className="p-3 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD]">
               <div className="flex items-center gap-1 text-[11px] font-semibold text-[#737373]">
                 <Route className="w-3.5 h-3.5 text-[#F28C45]" />
                 <span>Distance</span>
               </div>
-              <div className="text-lg font-extrabold text-[#202124] mt-1">
+              <div className="text-base sm:text-lg font-extrabold text-[#202124] mt-1">
                 {safe.total_distance_km} km
+              </div>
+              <div className="text-[10px] text-[#737373]">{routeState.distanceKind}</div>
+            </div>
+
+            <div className="p-3 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD]" title={displayEtaMin == null ? routeStatus.reason : undefined}>
+              <div className="flex items-center gap-1 text-[11px] font-semibold text-[#737373]">
+                <Clock className="w-3.5 h-3.5 text-[#F28C45]" />
+                <span>Est. Arrival</span>
+              </div>
+              <div className="text-sm sm:text-base font-extrabold text-[#202124] mt-1">
+                {displayEtaMin != null ? `${displayEtaMin} min` : t(lang, 'eta_unavailable')}
               </div>
             </div>
 
@@ -293,17 +332,19 @@ export default function RouteOutputView({
                 <span>Status</span>
               </div>
               <div className="text-sm font-extrabold text-[#202124] mt-1.5">
-                {routeStatus.isEstimated ? 'Estimated' : 'Passable'}
+                {routeState.isOutOfCoverage
+                  ? 'Out of coverage'
+                  : routeState.isBlocked
+                  ? 'Blocked'
+                  : routeStatus.isEstimated
+                  ? 'Estimated'
+                  : 'Verified'}
               </div>
             </div>
           </div>
         ) : (
           <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-900 space-y-1">
-            <div className="font-bold">
-              {routeStatus.isBlocked
-                ? 'No safe ETA available because this route is blocked.'
-                : 'ETA hidden — unverified cross-city or >50 km distance mismatch.'}
-            </div>
+            <div className="font-bold">Route unavailable.</div>
             <div>{routeStatus.reason}</div>
           </div>
         )}
@@ -382,7 +423,7 @@ export default function RouteOutputView({
               </span>
             </div>
             <div className="text-xs text-[#737373] mt-1 break-words leading-relaxed">
-              {alt.total_distance_km} km • ~{alt.estimated_transit_time_min} min
+              {alt.total_distance_km} km {routeState.distanceKind} • {altEtaMin != null ? `~${altEtaMin} min` : t(lang, 'eta_unavailable')}
               {alt.status_reason ? ` • ${alt.status_reason}` : ''}
             </div>
           </div>
@@ -422,7 +463,7 @@ export default function RouteOutputView({
                         {idx + 1}. {seg.road_name || seg.name || 'Road Segment'}
                       </div>
                       <div className="text-[11px] text-[#737373]">
-                        {seg.distance_km} km • {seg.transit_time_min} min
+                        {seg.distance_km} km • {displayEtaMin != null ? `${seg.transit_time_min} min` : t(lang, 'eta_unavailable')}
                       </div>
                     </div>
                     <span
