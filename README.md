@@ -10,9 +10,11 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 > 🏆 **Evaluator Quick Links**:
+> - 🌐 **Live Deployed App (Vercel)**: [https://raksha-path-zeta.vercel.app](https://raksha-path-zeta.vercel.app)
+> - ⚡ **Live Backend API (Railway)**: [https://rakshapath-backend-production.up.railway.app](https://rakshapath-backend-production.up.railway.app)
 > - 📄 [Hackathon Submission Dossier (Pitch & Q&A)](HACKATHON_SUBMISSION.md)
-> - 🎬 [Live Presentation & 3-Minute Demo Script](DEMO_SCRIPT.md)
-> - 🌐 **Web Application**: Run locally on `http://localhost:5173` with FastAPI backend on `http://localhost:8000`
+> - 🎬 [Live Presentation & Demo Script](DEMO_SCRIPT.md)
+> - 💻 **Local Dev**: `http://localhost:5173` (Vite) + `http://localhost:8000` (FastAPI)
 
 **Repository Topics**: `disaster-response` · `emergency-routing` · `flood-prediction` · `hungarian-algorithm` · `fastapi` · `react` · `maplibre-gl` · `simpy` · `lightgbm` · `rakshapath`
 
@@ -67,8 +69,15 @@ graph TD
 | **Joint Dispatch** | `backend/raksh_path/core/dispatch.py` | Hungarian algorithm (`linear_sum_assignment`) with candidate pruning and bed checks. |
 | **Scenario Updater** | `backend/raksh_path/core/updater.py` | Hourly flood evolution, crew roadblock ingestion, automated backup switch. |
 | **SimPy Simulation** | `backend/raksh_path/simulation/sim_engine.py` | 24h Poisson incident stream comparing Baseline naive vs. RakshaPath. |
-| **FastAPI REST API** | `backend/raksh_path/api/app.py` | REST & WebSocket endpoints for GIS layers, national overview, dispatch, and alerts. |
-| **Interactive UI** | `frontend/src/` | React 19 + MapLibre GL map, timeline slider, crew terminal (`FleetTerminalView.jsx`), SimPy charts. |
+| **FastAPI REST API** | `backend/raksh_path/api/app.py` | REST & WebSocket endpoints for GIS layers, national overview, dispatch, mode preflight, and alerts. |
+| **Interactive UI** | `frontend/src/` | React 19 + MapLibre GL map, 5 role views (`HomeInputView`, `FleetTerminalView`, `TacticalDrawer`, `NationalDashboardView`, `OpsStatusView`, `EngineeringLabView`), and single-source-of-truth helpers (`reportUtils.js`). |
+
+### Five Role Views & Safety-First Honesty Guarantees
+- **Citizen Evacuee**: Auto-detected emergency priority (`autoDetectPriority`), empty-by-default destination, 50 km out-of-coverage guard (`Reference route` dashed legend, hidden ETA when unverified), Agra/regional hospitals & shelters, and SOS reporting.
+- **Field Crew**: Multi-vehicle selector (`Ambulance`, `Fire Tender`, `Rescue Truck`, `Boat`, `Car`), live/manual GPS state machine, depth/severity hazard reporting (no empty templates), and closed-loop roadblock alerts.
+- **EMS Dispatcher**: Claim-lock / release / resolve workflow, Hungarian dispatch queue, `What-if (simulation only)` vs live telemetry separation, and per-unit ETA via `getDisplayEta()`.
+- **NDRF Tactical Lead (Commander)**: Pan-India 8-basin National Grid (`Baseline risk (no live feed)` / `No data` honesty), IST timestamps (`Daily value` for GloFAS), and `"ENABLE LIVE"` preflight confirmation for LIVE mode.
+- **System Administrator**: External adapter health (`NOT_CONFIGURED` vs `LIVE`), regional IoT sensor counts, `JSN-SR04T ±1 cm` / `CN3791` / `IN865` Engineering & IoT Lab, and role-authenticated audit trail.
 
 ---
 
@@ -178,20 +187,27 @@ Raksha Path/
 │   └── pyproject.toml                # Backend package metadata & dependencies
 ├── frontend/
 │   ├── src/
-│   │   ├── api/client.js             # REST API wrapper
+│   │   ├── api/
+│   │   │   ├── client.js             # REST API wrapper & embedded fallback
+│   │   │   └── reportUtils.js        # Single sources of truth (ETA, route state, legend, alerts, IST time, auto-priority)
 │   │   ├── components/
-│   │   │   ├── Header.jsx            # Branding, Pan-India region switcher, scenario toggle
-│   │   │   ├── MapView.jsx           # MapLibre GL map with OSM tiles & route overlays
-│   │   │   ├── TimeSlider.jsx        # 0h to 6h projection scrubber with weather curves
-│   │   │   ├── IncidentPanel.jsx     # Incident queue, AI recommendation, manual override
-│   │   │   ├── AlertsBanner.jsx      # Degraded route notifications & auto-reroutes
-│   │   │   ├── CrewView.jsx          # Mobile in-cab terminal with 1-tap roadblock button
+│   │   │   ├── Header.jsx            # Mode | Data header, role pill, language switcher, SOS
+│   │   │   ├── AuthPage.jsx          # 5-role JWT sign-in & registration
+│   │   │   ├── HomeInputView.jsx     # Citizen/operator route planner with Auto-detect priority
+│   │   │   ├── MapView.jsx           # MapLibre GL map with OSRM & hazard overlays
+│   │   │   ├── RouteOutputView.jsx   # Dual corridors, turn-by-turn steps, regional hospitals
+│   │   │   ├── FleetTerminalView.jsx # Mobile in-cab crew terminal & hazard reporting
+│   │   │   ├── TacticalDrawer.jsx    # Dispatcher command, corridor, comparison & fleet tabs
+│   │   │   ├── OpsStatusView.jsx     # LIVE preflight, adapters, IoT sensors & audit trail
+│   │   │   ├── NationalDashboardView.jsx # Pan-India 8-basin drilldown
+│   │   │   ├── EngineeringLabView.jsx # Vehicle wading physics & IoT hardware BOM
 │   │   │   └── SimulationView.jsx    # SimPy comparison dashboard & charts
-│   │   ├── App.jsx                   # Main orchestration
+│   │   ├── App.jsx                   # Main orchestration & unauthenticated route guard
 │   │   └── index.css                 # Tailwind CSS & custom glassmorphism styles
+│   ├── tests/verify_report_utils.mjs # Frontend single-source-of-truth unit tests
 │   ├── nginx.conf                    # Production container web server config
 │   └── package.json                  # Frontend dependencies
-├── tests/                            # 22 comprehensive pytest unit and integration tests
+├── tests/                            # 52 comprehensive pytest unit and integration tests
 ├── Dockerfile.backend                # Backend container
 ├── Dockerfile.frontend               # Frontend multi-stage container
 ├── docker-compose.yml                # Multi-container orchestration
