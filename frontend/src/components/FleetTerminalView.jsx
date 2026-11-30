@@ -58,6 +58,8 @@ export default function FleetTerminalView({
   const [crewStatus, setCrewStatus] = useState('standby');
   const [manualNoGpsMode, setManualNoGpsMode] = useState(false);
   const [gpsBlockingPrompt, setGpsBlockingPrompt] = useState(false);
+  const [liveCoords, setLiveCoords] = useState(null);
+
   useEffect(() => {
     if (selectedUnit?.crew_status || selectedUnit?.status) {
       const incoming = String(selectedUnit.crew_status || selectedUnit.status).toLowerCase();
@@ -76,7 +78,6 @@ export default function FleetTerminalView({
   const [gpsState, setGpsState] = useState('idle'); // 'idle' | 'requesting' | 'acquiring' | 'locked' | 'fix_lost' | 'denied'
   const [gpsPermissionState, setGpsPermissionState] = useState('prompt');
   const [gpsNotice, setGpsNotice] = useState(null);
-  const [liveCoords, setLiveCoords] = useState(null);
   const [liveSpeedKph, setLiveSpeedKph] = useState(null);
   const [lastSentAt, setLastSentAt] = useState(null);
   const [batteryPct, setBatteryPct] = useState(null);
