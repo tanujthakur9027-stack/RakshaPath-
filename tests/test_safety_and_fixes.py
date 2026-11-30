@@ -249,3 +249,40 @@ def test_vehicles_endpoint_matches_yaml_and_role_guards():
     assert client.get("/mode/preflight", headers={"Authorization": f"Bearer {disp_tok}"}).status_code == 403
     assert client.get("/admin/users", headers={"Authorization": f"Bearer {disp_tok}"}).status_code == 403
     assert client.get("/audit/export", headers={"Authorization": f"Bearer {disp_tok}"}).status_code == 403
+
+
+def test_round3_mode_preflight_and_vehicles_and_ops():
+    cmd_tok = _get_token("cmd-round3", "commander")
+
+    # Switching to LIVE with enforce_preflight=True requires confirm_phrase="ENABLE LIVE"
+    r_bad = client.post(
+        "/mode?region_id=agra",
+        json={"mode": "live", "reason": "test", "enforce_preflight": True, "confirm_phrase": "NO"},
+        headers={"Authorization": f"Bearer {cmd_tok}"},
+    )
+    assert r_bad.status_code in (400, 409, 422)
+
+    # /vehicles returns profiles matching vehicle_profiles.yaml
+    rv = client.get("/vehicles")
+    assert rv.status_code == 200
+    v_payload = rv.json()
+    v_list = v_payload.get("profiles", v_payload.get("vehicles", v_payload)) if isinstance(v_payload, dict) else v_payload
+    v_ids = {v.get("id") or v.get("vehicle_id") or v.get("class_id") for v in v_list} if isinstance(v_list, list) else set(v_list.keys())
+    assert {"ambulance", "fire_tender", "rescue_truck", "boat_truck", "car", "walking"}.issubset(v_ids)
+
+    # /ops/status returns external_adapters and sensors_summary
+    ro = client.get("/ops/status")
+    assert ro.status_code == 200
+    ops = ro.json()
+    assert "external_adapters" in ops
+    assert "sensors_summary" in ops
+
+    # /hospitals?region_id=agra returns Agra hospitals, not Lucknow
+    rh = client.get("/hospitals?region_id=agra")
+    assert rh.status_code == 200
+    h_payload = rh.json()
+    h_list = h_payload.get("hospitals", h_payload) if isinstance(h_payload, dict) else h_payload
+    h_names = " ".join(h["name"] for h in h_list)
+    assert "Agra" in h_names or "SN Medical" in h_names
+    assert "SGPGI" not in h_names
+
