@@ -109,10 +109,10 @@ export default function NationalDashboardView({ onDeployRegion = () => {} }) {
           <div className="raksha-card p-4">
             <div className="text-[11px] text-[#737373]">Shelter Beds Free</div>
             <div className="text-2xl font-extrabold font-mono text-[#202124] mt-1">
-              {summary.total_shelter_beds_available}
+              {summary.total_shelter_beds_available > 0 ? summary.total_shelter_beds_available : 'No data'}
             </div>
             <div className="text-[10px] text-[#737373]">
-              Avg ETA: {summary.avg_response_eta_min != null ? `${summary.avg_response_eta_min}m` : 'No active missions'}
+              Avg ETA (active missions): {summary.avg_response_eta_min != null ? `${summary.avg_response_eta_min}m` : 'No active missions'}
             </div>
           </div>
         </div>
@@ -169,12 +169,12 @@ export default function NationalDashboardView({ onDeployRegion = () => {} }) {
                         ? 'bg-red-50 text-red-700 border-red-200'
                         : b.risk_level === 'MODERATE'
                         ? 'bg-yellow-50 text-yellow-800 border-yellow-200'
-                        : b.risk_level === 'UNMONITORED'
+                        : b.risk_level === 'UNMONITORED' || !b.actively_monitored
                         ? 'bg-slate-100 text-[#737373] border-[#F0E5DD]'
                         : 'bg-emerald-50 text-emerald-700 border-emerald-200'
                     }`}
                   >
-                    {b.risk_level}
+                    {!b.actively_monitored && b.risk_level === 'LOW' ? 'Baseline risk (no live feed)' : b.risk_level}
                   </span>
                 </div>
 
@@ -209,7 +209,9 @@ export default function NationalDashboardView({ onDeployRegion = () => {} }) {
                   </div>
                   <div>
                     <span className="text-[#737373] block text-[9px]">Shelter Free</span>
-                    <span className="font-bold text-emerald-700">{b.shelter_capacity_available}</span>
+                    <span className={`font-bold ${b.shelter_capacity_available > 0 ? 'text-emerald-700' : 'text-[#737373]'}`}>
+                      {b.shelter_capacity_available > 0 ? b.shelter_capacity_available : 'No data'}
+                    </span>
                   </div>
                 </div>
               </div>

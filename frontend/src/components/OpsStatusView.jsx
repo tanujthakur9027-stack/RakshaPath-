@@ -247,13 +247,13 @@ export default function OpsStatusView({
           </div>
           <div className="raksha-card p-4 space-y-1">
             <div className="text-[#737373] flex items-center gap-1.5">
-              <Radio className="w-3.5 h-3.5 text-[#F28C45]" /> IoT Sensors
+              <Radio className="w-3.5 h-3.5 text-[#F28C45]" /> IoT Sensors ({regionId})
             </div>
             <div className="font-bold text-[#202124]">
-              {ops?.sensors_summary?.online || 0} Online / {ops?.sensors_summary?.delayed || 0} Delayed
+              {(sensorsData.sensors || []).filter((s) => s.computed_status === 'online').length} Online / {(sensorsData.sensors || []).filter((s) => s.computed_status === 'delayed').length} Delayed
             </div>
             <div className="text-[11px] text-[#737373]">
-              Offline: {ops?.sensors_summary?.offline || 0} (Total: {ops?.sensors_summary?.total || 0})
+              Regional: {(sensorsData.sensors || []).length} • All regions: {ops?.sensors_summary?.total || 0}
             </div>
           </div>
           <div className="raksha-card p-4 space-y-1">
@@ -263,8 +263,8 @@ export default function OpsStatusView({
             <div className="font-bold text-[#202124]">
               {ops?.api_status !== 'healthy' ? 'UNREACHABLE' : ops?.background_worker?.running ? 'RUNNING' : 'STANDBY'}
             </div>
-            <div className="text-[11px] text-[#737373] truncate">
-              Last Sync: {ops?.last_successful_sync ? new Date(ops.last_successful_sync).toLocaleTimeString() : 'Never'}
+            <div className="text-[11px] text-[#737373] truncate" title={formatTimestampIST(ops?.last_successful_sync).utcTooltip}>
+              Last Sync: {ops?.last_successful_sync ? formatTimestampIST(ops.last_successful_sync).display : 'Never'}
             </div>
           </div>
         </div>
@@ -469,8 +469,8 @@ export default function OpsStatusView({
                     <span>
                       <b className="text-[#E87532]">{log.actor_id}</b> ({log.actor_role}) → <b>{log.action}</b> {log.target_id || ''}
                     </span>
-                    <span className="text-[#737373] font-mono text-[10px] shrink-0">
-                      {new Date(log.created_at).toLocaleTimeString()}
+                    <span className="text-[#737373] font-mono text-[10px] shrink-0" title={formatTimestampIST(log.created_at).utcTooltip}>
+                      {formatTimestampIST(log.created_at).display}
                     </span>
                   </div>
                 ))}
