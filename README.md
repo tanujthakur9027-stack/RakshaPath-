@@ -37,22 +37,53 @@ Commercial navigation engines (Google Maps, Apple Maps) cannot predict whether a
 ## 2. System Architecture
 
 ```mermaid
-graph TD
-    A[Hydrological Sensors / CWA Radar] --> B[Scenario Manager & Weather Ingestion]
-    B --> C[Flood Water Depth Model: Physics Runoff + LightGBM]
-    C --> D[Vehicle Capability Engine: Sigmoid Passability]
-    D --> E[Time-Dependent Dijkstra Routing Engine]
-    E --> F[Dual Routes: Primary & Diverse Backup]
-    
-    G[Emergency Incidents 112 / 108] --> H[Hungarian Dispatch Engine]
-    I[Hospital Capacity Registry] --> H
-    F --> H
-    H --> J[Dispatched Units & Verified Hospital Beds]
-    
-    K[Mobile Field Crew In-Cab View] -->|1-Tap Road Blocked| L[Real-Time Updater & Alerts Engine]
-    L -->|Degraded Reliability Alert| E
-    
-    H --> M[SimPy Discrete-Event Simulation Engine]
+flowchart TB
+    subgraph Client["Frontend — React 19 + Vite + MapLibre GL (Vercel)"]
+        UI["Role Views: Citizen Home · Safe Route · Fleet Terminal · Officer Command · National Basins · Ops & Sim Lab"]
+        OFF["Offline Sync Queue (localStorage) & Device GPS / Geolocation"]
+        WS_C["Realtime WebSocket Client + BroadcastChannel Fallback"]
+        EMB["Embedded Fallback Engine + OSRM Road Geometry"]
+        UI --> OFF
+        UI --> WS_C
+        UI --> EMB
+    end
+
+    subgraph API["Backend API — FastAPI + JWT RBAC (Render / Railway)"]
+        REST["REST Endpoints (/api/route, /api/hazard/suggest, /incidents, /reports/field, /telemetry/gps, /ops/status)"]
+        WS_S["WebSocket Manager (Dispatcher Presence & Live Broadcasts)"]
+        MODE["Operating Mode Isolation (Simulation / Hybrid / Live)"]
+        REST --> MODE
+    end
+
+    subgraph Core["Core Intelligence & Dispatch Engines"]
+        RG["City Road Graphs (Prayagraj, Varanasi, Agra, Lucknow)"]
+        FM["Flood Model (Runoff Physics + LightGBM)"]
+        VP["Vehicle Wading Profiles (Walking, Car, Ambulance, Fire, Rescue, Boat)"]
+        RT["Time-Dependent Routing (Primary & Diverse Backup)"]
+        DP["Hungarian Dispatch Optimizer (linear_sum_assignment)"]
+        CC["Collaborative Command Center (Incident Claiming & Locking)"]
+        NM["National 8-Basin Monitor & Predictive Route Alerts"]
+        RG --> RT
+        FM --> RT
+        VP --> RT
+        RT --> DP
+        DP --> CC
+    end
+
+    subgraph Data["Persistence & External Data Feeds"]
+        DB["SQLite (Incidents, Field Reports, Telemetry, Audit Logs)"]
+        METEO["Open-Meteo Weather & GloFAS River Discharge"]
+        IOT["IoT Sensor Registry & Unconfigured Official Feeds (CWC / IMD / HMIS)"]
+        SIM["SimPy Benchmark Results (backend/data/simulation_results.json)"]
+    end
+
+    UI -->|HTTPS / Bearer JWT| REST
+    WS_C <-->|WSS /ws| WS_S
+    REST --> Core
+    Core --> DB
+    REST --> METEO
+    REST --> IOT
+    REST --> SIM
 ```
 
 ### Core Components
