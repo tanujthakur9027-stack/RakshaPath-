@@ -870,6 +870,7 @@ async def get_live_weather_and_river(region_id: str = Query("prayagraj")):
     }
 
 
+@app.post("/routes")
 @app.post("/api/route")
 def compute_backend_route(payload: Dict[str, Any]):
     """
@@ -914,7 +915,13 @@ def compute_backend_route(payload: Dict[str, Any]):
         disaster_type=disaster_type,
     )
     if not res.get("success"):
-        raise HTTPException(status_code=400, detail=res.get("message", "No route found"))
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "message": res.get("message", "No route found"),
+                "both_routes_closed": bool(res.get("both_routes_closed", True)),
+            },
+        )
     prim = res["primary_route"]
     has_distinct = bool(res.get("has_distinct_backup", False))
     bak = res.get("backup_route") if has_distinct else None
@@ -932,10 +939,13 @@ def compute_backend_route(payload: Dict[str, Any]):
 
     return {
         "success": True,
+        "both_routes_closed": False,
         "source": "fastapi_backend_router",
         "graph_source": graph_source,
         "is_road_verified": is_road_verified,
         "has_distinct_backup": bool(res.get("has_distinct_backup", False)),
+        "shared_crossings": res.get("shared_crossings", []),
+        "shares_critical_crossing": bool(res.get("shares_critical_crossing", False)),
         "data_quality": "verified_road_graph" if is_road_verified else "estimated_shifted_graph",
         "safe_corridor": {
             "coordinates": prim["coordinates"],
@@ -1876,8 +1886,263 @@ def report_blocked_road(report: BlockedRoadReportRequest):
 
 
 @app.get("/alerts")
-def get_alerts():
-    return {"success": True, "alerts": updater.get_alerts()}
+def get_alerts(
+    region_id: Optional[str] = Query(None),
+    vehicle: str = Query("car"),
+):
+    active_alerts = updater.get_alerts()
+    if region_id:
+        pred = evaluate_predictive_route_alerts(
+            region_id=region_id,
+            vehicle_class=vehicle,
+            scenario_id=updater.active_scenario_id,
+            current_hour=updater.current_hour,
+        )
+        return {
+            "success": True,
+            "alerts": active_alerts,
+            "route_alerts": pred.get("alerts", []),
+            "data_sufficiency": pred.get("data_sufficiency", "insufficient"),
+            "generated_at": pred.get("generated_at"),
+        }
+    return {"success": True, "alerts": active_alerts}
+
+
+# ----------------- V1 TRAVELLER API CONTRACT (/reports, /places, /shares) -----------------
+
+@app.post("/reports")
+def create_traveller_report(
+    payload: Dict[str, Any],
+    request: Request,
+    user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+):
+    """V1 Traveller report submission: returns ID + pending status; masks exact GPS in public feeds."""
+    enforce_rate_limit(request, scope="v1_report", limit=30)
+    region_id = payload.get("region_id") or "prayagraj"
+    lat = payload.get("lat")
+    lon = payload.get("lon")
+    if lat is None or lon is None:
+        raise HTTPException(status_code=400, detail="lat and lon are required")
+    res = submit_field_report(
+        reporter_id=user["sub"] if user else "guest-anon",
+        reporter_role=user["role"] if user else "citizen",
+        region_id=region_id,
+        reporter_callsign=user["sub"] if user else (payload.get("reporter_callsign") or "GUEST"),
+        report_type=payload.get("report_type") or "citizen_observation",
+        hazard_type=payload.get("hazard_type") or "waterlogging",
+        u_node=payload.get("u_node"),
+        v_node=payload.get("v_node"),
+        lat=float(lat),
+        lon=float(lon),
+        water_depth_cm=float(payload["water_depth_cm"]) if payload.get("water_depth_cm") is not None else None,
+        vehicle_accessibility=payload.get("vehicle_accessibility") or "caution",
+        severity=int(payload.get("severity") or 3),
+        description=str(payload.get("description") or ""),
+        client_report_id=payload.get("client_report_id"),
+        reported_at=payload.get("reported_at"),
+    )
+    rep = res if isinstance(res, dict) else {}
+    return {
+        "success": True,
+        "id": rep.get("id"),
+        "status": rep.get("verification_status", "pending"),
+        "evidence_tier": "citizen_report",
+        "map_label": "Orange / Reported",
+        "report": rep,
+    }
+
+
+@app.get("/reports")
+def list_public_reports(
+    region_id: Optional[str] = Query(None),
+    status: Optional[str] = Query(None),
+    limit: int = Query(100, ge=1, le=500),
+    user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+):
+    """Public feed masks exact GPS to ~1 km (2 decimals); staff roles receive full coordinates."""
+    is_staff = bool(user and user.get("role") in ("field_crew", "dispatcher", "commander", "admin"))
+    rows = list_reports(region_id=region_id, status_filter=status, limit=limit)
+    sanitized = []
+    for r in rows:
+        item = dict(r)
+        if not is_staff:
+            if item.get("lat") is not None:
+                item["lat"] = round(float(item["lat"]), 2)
+            if item.get("lon") is not None:
+                item["lon"] = round(float(item["lon"]), 2)
+            item["gps_precision"] = "area_masked"
+        sanitized.append(item)
+    return {"success": True, "reports": sanitized}
+
+
+@app.patch("/reports/{report_id}")
+def patch_verify_report(
+    report_id: str,
+    payload: Dict[str, Any],
+    user: Dict[str, Any] = Depends(require_roles("dispatcher", "commander", "admin")),
+):
+    """Operator review endpoint with source & reason audit logging."""
+    new_status = payload.get("status", "verified")
+    source = payload.get("source") or "operator_review"
+    reason = payload.get("reason") or payload.get("notes") or ""
+    notes = f"[{source}] {reason}".strip()
+    try:
+        res = verify_field_report(
+            report_id=report_id,
+            new_status=new_status,
+            verifier_id=user["sub"],
+            verifier_role=user["role"],
+            notes=notes,
+        )
+        return {"success": True, **res}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/places")
+def get_nearby_places(
+    region_id: str = Query("prayagraj"),
+    lat: Optional[float] = Query(None),
+    lon: Optional[float] = Query(None),
+    max_km: float = Query(35.0, ge=1.0, le=200.0),
+):
+    """Returns nearby hospitals and shelters with honest distance type and bed availability."""
+    from raksh_path.core.road_graph import haversine_distance_m
+
+    reg = region_manager.get_region(region_id)
+    ref_lat = lat if lat is not None else reg.get("center", {}).get("lat", 25.4358)
+    ref_lon = lon if lon is not None else reg.get("center", {}).get("lon", 81.8463)
+
+    hospitals = emergency_services.get_hospitals_directory(region_id=region_id)
+    shelters = emergency_services.list_shelters(region_id=region_id)
+
+    places = []
+    for h in hospitals:
+        if h.get("lat") is None or h.get("lon") is None:
+            continue
+        dist_km = round(haversine_distance_m(ref_lat, ref_lon, float(h["lat"]), float(h["lon"])) / 1000.0, 2)
+        if dist_km > max_km:
+            continue
+        verified = bool(h.get("bed_availability_verified", False))
+        places.append({
+            "id": h.get("id"),
+            "kind": "hospital",
+            "name": h.get("name"),
+            "lat": h.get("lat"),
+            "lon": h.get("lon"),
+            "distance_km": dist_km,
+            "distance_type": "straight_line",
+            "address": h.get("address") or f"{reg.get('name', region_id)}, {reg.get('state', '')}".strip(", "),
+            "phone": h.get("phone") or "108",
+            "last_verified_at": h.get("last_verified_at") or None,
+            "bed_availability_verified": verified,
+            "live_beds": {
+                "trauma": h.get("trauma_beds_available"),
+                "icu": h.get("icu_beds_available"),
+                "general": h.get("general_beds_available"),
+            } if verified else "Unknown",
+        })
+
+    for s in shelters:
+        if s.get("lat") is None or s.get("lon") is None:
+            continue
+        dist_km = round(haversine_distance_m(ref_lat, ref_lon, float(s["lat"]), float(s["lon"])) / 1000.0, 2)
+        if dist_km > max_km:
+            continue
+        places.append({
+            "id": s.get("id"),
+            "kind": "shelter",
+            "name": s.get("name"),
+            "lat": s.get("lat"),
+            "lon": s.get("lon"),
+            "distance_km": dist_km,
+            "distance_type": "straight_line",
+            "address": s.get("address") or f"{reg.get('name', region_id)}, {reg.get('state', '')}".strip(", "),
+            "phone": s.get("phone") or "1077",
+            "status": s.get("status") or "Unknown",
+            "district": reg.get("name", region_id),
+            "last_verified_at": s.get("updated_at"),
+        })
+
+    places.sort(key=lambda x: x["distance_km"])
+    return {"success": True, "region_id": region_id, "places": places}
+
+
+@app.post("/shares")
+def create_family_trip_share(payload: Dict[str, Any]):
+    """Creates a short-lived, high-entropy family trip share token."""
+    import secrets
+    from datetime import timedelta
+    from raksh_path.db.database import upsert_location_share
+
+    lat = payload.get("lat")
+    lon = payload.get("lon")
+    if lat is None or lon is None:
+        raise HTTPException(status_code=400, detail="lat and lon are required")
+    duration_min = max(5, min(240, int(payload.get("duration_minutes") or 60)))
+    now = datetime.now(timezone.utc)
+    token = secrets.token_urlsafe(24)
+    record = upsert_location_share({
+        "token": token,
+        "sos_id": None,
+        "lat": float(lat),
+        "lon": float(lon),
+        "accuracy_m": float(payload["accuracy_m"]) if payload.get("accuracy_m") is not None else None,
+        "authorized_contacts": payload.get("contacts") or [],
+        "active": True,
+        "updated_at": now.isoformat(),
+        "expires_at": (now + timedelta(minutes=duration_min)).isoformat(),
+    })
+    return {"success": True, "share_id": token, "token": token, "share": record}
+
+
+@app.get("/shares/{share_id}")
+def get_family_trip_share(share_id: str):
+    """Returns active, non-expired share coordinates; revoked/expired links return 410 Gone."""
+    share = emergency_services.get_live_share(share_id)
+    if not share:
+        raise HTTPException(status_code=404, detail="Share link not found")
+    is_expired = False
+    try:
+        exp = datetime.fromisoformat(str(share["expires_at"]).replace("Z", "+00:00"))
+        if exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+        is_expired = exp <= datetime.now(timezone.utc)
+    except Exception:
+        is_expired = True
+    if not share.get("active") or is_expired:
+        raise HTTPException(
+            status_code=410,
+            detail="Location sharing has stopped or expired. Coordinates are unavailable.",
+        )
+    return {"success": True, "coordinates_available": True, "share": share}
+
+
+@app.patch("/shares/{share_id}")
+def update_family_trip_share(share_id: str, req: LocationShareUpdateRequest):
+    share = emergency_services.get_live_share(share_id)
+    if not share or not share.get("active"):
+        raise HTTPException(status_code=410, detail="Share link has been stopped or expired")
+    updated = emergency_services.update_live_share(
+        token=share_id, lat=req.lat, lon=req.lon, accuracy_m=req.accuracy_m, active=req.active
+    )
+    return {"success": True, "share": updated}
+
+
+@app.delete("/shares/{share_id}")
+def revoke_family_trip_share(share_id: str):
+    """Immediately invalidates a family trip share link on Stop / End Trip."""
+    share = emergency_services.get_live_share(share_id)
+    if not share:
+        raise HTTPException(status_code=404, detail="Share link not found")
+    emergency_services.update_live_share(
+        token=share_id,
+        lat=float(share["lat"]),
+        lon=float(share["lon"]),
+        accuracy_m=share.get("accuracy_m"),
+        active=False,
+    )
+    return {"success": True, "revoked": True, "coordinates_available": False}
 
 
 # ----------------- SIMULATION RESULTS -----------------

@@ -58,19 +58,24 @@ export default function Header({
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#F0E5DD] px-4 sm:px-6 py-2.5 select-none">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
           {/* Brand */}
-          <button
-            type="button"
-            onClick={() => onSelectView('home')}
-            className="flex items-center gap-2.5 text-left group shrink-0"
-          >
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#F28C45] to-[#E87532] flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
+          <div className="flex items-center gap-2.5 text-left shrink-0">
+            <button
+              type="button"
+              onClick={() => onSelectView('home')}
+              className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#F28C45] to-[#E87532] flex items-center justify-center shadow-sm hover:scale-105 transition-transform"
+              aria-label="RakshaPath Home"
+            >
               <ShieldCheck className="w-5 h-5 text-white" />
-            </div>
+            </button>
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-display font-extrabold text-base text-[#202124] tracking-tight">
+                <button
+                  type="button"
+                  onClick={() => onSelectView('home')}
+                  className="font-display font-extrabold text-base text-[#202124] tracking-tight hover:text-[#E87532] transition-colors"
+                >
                   RakshaPath
-                </span>
+                </button>
                 <div className="relative hidden sm:inline-flex items-center gap-1.5">
                   <button
                     type="button"
@@ -104,7 +109,7 @@ export default function Header({
                 Safe Route Navigation
               </span>
             </div>
-          </button>
+          </div>
 
           {/* Desktop Navigation */}
           <nav className="hidden lg:flex items-center gap-1 bg-[#FFF9F5] border border-[#F0E5DD] p-1 rounded-2xl">

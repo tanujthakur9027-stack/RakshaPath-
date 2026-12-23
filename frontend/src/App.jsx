@@ -18,6 +18,7 @@ import HackathonPitchModal from './components/HackathonPitchModal';
 import NationalAlertTicker from './components/NationalAlertTicker';
 import MissionReportModal from './components/MissionReportModal';
 import CitizenPortalView from './components/CitizenPortalView';
+import FamilyShareViewer from './components/FamilyShareViewer';
 import FleetTerminalView from './components/FleetTerminalView';
 import EngineeringLabView from './components/EngineeringLabView';
 import NationalDashboardView from './components/NationalDashboardView';
@@ -80,14 +81,25 @@ const OPS_MODULES = [
 
 function parseHashView() {
   const hash = window.location.hash.replace('#/', '').replace('#', '');
+  if (hash.startsWith('share/')) return 'share';
   if (ALL_VIEWS.includes(hash)) return hash;
-  return 'splash';
+  return localStorage.getItem('rakshapath_seen_intro') === '1' ? 'home' : 'splash';
+}
+
+function getShareTokenFromHash() {
+  const hash = window.location.hash.replace('#/', '').replace('#', '');
+  if (hash.startsWith('share/')) return hash.slice('share/'.length).trim();
+  return null;
 }
 
 export default function App() {
   const initialHash = parseHashView();
-  const [showSplash, setShowSplash] = useState(initialHash === 'splash');
-  const [activeView, setActiveView] = useState(initialHash === 'splash' ? 'login' : initialHash);
+  const [showSplash, setShowSplash] = useState(
+    initialHash === 'splash' && localStorage.getItem('rakshapath_seen_intro') !== '1'
+  );
+  const [activeView, setActiveView] = useState(initialHash === 'splash' ? 'home' : initialHash);
+  const [shareToken, setShareToken] = useState(() => getShareTokenFromHash());
+  const [activeTrip, setActiveTrip] = useState({ active: false, startedAt: null, shareId: null });
 
   // Core Auth & Role State
   const [lang, setLang] = useState(() => localStorage.getItem('rakshapath_lang') || 'en');
@@ -115,6 +127,12 @@ export default function App() {
       const hash = window.location.hash.replace('#/', '').replace('#', '');
       if (hash === 'splash') {
         setShowSplash(true);
+        return;
+      }
+      if (hash.startsWith('share/')) {
+        setShowSplash(false);
+        setShareToken(hash.slice('share/'.length).trim());
+        setActiveView('share');
         return;
       }
       if (ALL_VIEWS.includes(hash)) {
@@ -521,20 +539,37 @@ export default function App() {
   const opsRule = OPS_MODULES.find((m) => m.id === activeView);
   const isOpsRestricted = opsRule && !opsRule.roles.includes(userRole);
 
-  // 1. Splash Screen (~3 seconds -> Login)
+  const handleEndTrip = useCallback(async () => {
+    if (activeTrip?.shareId) {
+      try {
+        await api.revokeFamilyShare(activeTrip.shareId);
+      } catch {
+        // ignore if offline
+      }
+    }
+    setActiveTrip({ active: false, startedAt: null, shareId: null });
+  }, [activeTrip?.shareId]);
+
+  // 1. Splash Screen (~3 seconds -> Guest Home Map)
   if (showSplash) {
     return (
       <SplashScreen
         onFinish={() => {
+          localStorage.setItem('rakshapath_seen_intro', '1');
           setShowSplash(false);
-          handleSelectView('login');
+          handleSelectView('home');
         }}
       />
     );
   }
 
-  // 2. Full-screen Login / Sign Up Page (also guard direct hash routes when unauthenticated)
-  if (activeView === 'login' || !currentUser) {
+  // Family Trip Share Public Viewer (#/share/:token)
+  if (activeView === 'share' && shareToken) {
+    return <FamilyShareViewer token={shareToken} onBackHome={() => handleSelectView('home')} />;
+  }
+
+  // 2. Explicit Staff / User Login Page (Guest map & 112 SOS work without login)
+  if (activeView === 'login') {
     return (
       <>
         <AuthPage
@@ -692,6 +727,14 @@ export default function App() {
           onRecalculate={() => recalculateRoute()}
           onBackToHome={() => handleSelectView('home')}
           onOpenReport={() => setIsReportOpen(true)}
+          activeTrip={activeTrip}
+          onStartTrip={(shareId = null) =>
+            setActiveTrip({ active: true, startedAt: new Date().toISOString(), shareId })
+          }
+          onUpdateTripShare={(shareId) =>
+            setActiveTrip((prev) => ({ ...prev, shareId }))
+          }
+          onEndTrip={handleEndTrip}
         />
       )}
 

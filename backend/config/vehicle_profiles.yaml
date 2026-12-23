@@ -87,3 +87,17 @@ profiles:
     min_road_width_m: 0.8
     capabilities: ["pedestrian_evacuation"]
     fleet_count_default: 0
+
+  bus:
+    class_id: "bus"
+    display_name: "Public Transit / School Bus"
+    safe_wading_depth_m: 0.35     # 35 cm
+    critical_wading_depth_m: 0.50 # 50 cm limit
+    soft_transition_k: 16.0
+    avg_speed_kph: 32.0
+    flood_speed_penalty_factor: 0.65
+    max_weight_tonnes: 14.0
+    max_height_m: 3.4
+    min_road_width_m: 2.8
+    capabilities: ["civilian_mass_transit"]
+    fleet_count_default: 0

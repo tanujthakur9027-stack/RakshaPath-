@@ -53,6 +53,7 @@ const HAZARDS = [
 const TRAVEL_TYPES = [
   { id: 'walking', label: 'Walking', sub: 'On foot (20cm)', icon: Footprints, restricted: false },
   { id: 'car', label: 'Car', sub: 'Regular car (22cm)', icon: Car, restricted: false },
+  { id: 'bus', label: 'Bus', sub: 'Transit bus (35cm)', icon: Truck, restricted: false },
   { id: 'ambulance', label: 'Ambulance', sub: '30cm clearance', icon: Ambulance, restricted: true },
   { id: 'ndrf_truck', label: 'Rescue Vehicle', sub: '60cm clearance', icon: Truck, restricted: true },
 ];
@@ -770,7 +771,8 @@ export default function HomeInputView({
           </div>
         </div>
 
-        {/* 5. Emergency Priority */}
+        {/* 5. Emergency Priority & Technical Sliders (Staff / Testing Mode Only) */}
+        {userRole !== 'citizen' && (
         <div className="raksha-card p-5 sm:p-6 space-y-3">
           <h2 className="text-sm font-bold text-[#202124] flex items-center gap-2">
             <span className="w-6 h-6 rounded-full bg-[#FCE9DD] text-[#E87532] flex items-center justify-center text-xs font-extrabold">
@@ -867,6 +869,7 @@ export default function HomeInputView({
             )}
           </div>
         </div>
+        )}
 
         {/* Far-destination / Out-of-coverage warning before routing */}
         {originToDestKm != null && originToDestKm > 50 && (

@@ -115,8 +115,22 @@ def evaluate_predictive_route_alerts(
         if any(o.get("abnormal_change") for o in sensor_obs):
             supporting.append("Abnormal rate-of-rise detected by regional water-level sensor.")
 
+        is_closed = bool(attrs.get("is_blocked_by_report"))
+        if is_closed:
+            evidence_tier = "traffic_authority_closure"
+            map_label = "Red / Closed"
+        elif any(o.get("abnormal_change") for o in sensor_obs):
+            evidence_tier = "sensor_observed"
+            map_label = "Waterlogging observed"
+        else:
+            evidence_tier = "forecast"
+            map_label = "Yellow / Risk forecast"
+
         alerts.append({
             "alert_id": f"PRA-{uuid.uuid4().hex[:8].upper()}",
+            "version": 1,
+            "evidence_tier": evidence_tier,
+            "map_label": map_label,
             "affected_corridor": corridor_name,
             "u_node": u,
             "v_node": v,

@@ -352,6 +352,7 @@ class EmergencyRouter:
         if not primary:
             return {
                 "success": False,
+                "both_routes_closed": True,
                 "message": f"No passable route exists for vehicle class '{vehicle_class}' under current disaster conditions."
             }
 
@@ -374,17 +375,31 @@ class EmergencyRouter:
             disaster_type=disaster_type
         )
 
-        # Calculate diversity ratio
+        # Calculate diversity ratio & shared critical crossings (bridges / underpasses)
         diversity_ratio = 0.0
+        shared_crossings: List[str] = []
         if backup:
             b_nodes = backup["path_nodes"]
             backup_edges = set((b_nodes[i], b_nodes[i + 1]) for i in range(len(b_nodes) - 1))
             common_edges = primary_edges.intersection(backup_edges)
             diversity_ratio = round(1.0 - (len(common_edges) / max(1, len(primary_edges))), 3)
 
+            prim_bridge_segs = {
+                s.get("road_name") or s.get("name")
+                for s in primary.get("segments", [])
+                if s.get("is_bridge") or "underpass" in str(s.get("road_name", "")).lower() or "bridge" in str(s.get("road_name", "")).lower()
+            }
+            bak_bridge_segs = {
+                s.get("road_name") or s.get("name")
+                for s in backup.get("segments", [])
+                if s.get("is_bridge") or "underpass" in str(s.get("road_name", "")).lower() or "bridge" in str(s.get("road_name", "")).lower()
+            }
+            shared_crossings = sorted(x for x in prim_bridge_segs.intersection(bak_bridge_segs) if x)
+
         has_distinct = backup is not None and diversity_ratio > 0.10
         return {
             "success": True,
+            "both_routes_closed": False,
             "vehicle_class": vehicle_class,
             "start_hour": start_hour,
             "scenario_id": scenario_id,
@@ -393,7 +408,9 @@ class EmergencyRouter:
             "primary_route": primary,
             "backup_route": backup if backup else primary,
             "diversity_ratio": diversity_ratio,
-            "has_distinct_backup": has_distinct
+            "has_distinct_backup": has_distinct,
+            "shared_crossings": shared_crossings,
+            "shares_critical_crossing": len(shared_crossings) > 0,
         }
 
 router = EmergencyRouter()

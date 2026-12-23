@@ -941,4 +941,56 @@ export const api = {
       };
     }
   },
+
+  getNearbyPlaces: async (regionId = 'prayagraj', lat = null, lon = null) => {
+    try {
+      const params = new URLSearchParams({ region_id: regionId });
+      if (lat != null) params.set('lat', String(lat));
+      if (lon != null) params.set('lon', String(lon));
+      return await apiFetch(`/places?${params.toString()}`, {}, 3500);
+    } catch {
+      return { success: false, offline: true, places: [] };
+    }
+  },
+
+  getV1Alerts: async (regionId = 'prayagraj', vehicle = 'car') => {
+    try {
+      return await apiFetch(`/alerts?region_id=${encodeURIComponent(regionId)}&vehicle=${encodeURIComponent(vehicle)}`, {}, 3500);
+    } catch {
+      return { success: false, offline: true, alerts: [], route_alerts: [], data_sufficiency: 'insufficient' };
+    }
+  },
+
+  createFamilyShare: async ({ lat, lon, accuracy_m = null, duration_minutes = 60 }) => {
+    return await apiFetch('/shares', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lat, lon, accuracy_m, duration_minutes }),
+    }, 5000);
+  },
+
+  getFamilyShare: async (shareId) => {
+    const res = await fetch(`${API_BASE}/shares/${encodeURIComponent(shareId)}`, {
+      signal: AbortSignal.timeout(5000),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { success: false, status: res.status, coordinates_available: false, detail: data.detail || 'Share link unavailable.' };
+    }
+    return data;
+  },
+
+  updateFamilyShare: async (shareId, { lat, lon, accuracy_m = null, active = true }) => {
+    return await apiFetch(`/shares/${encodeURIComponent(shareId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lat, lon, accuracy_m, active }),
+    }, 4000);
+  },
+
+  revokeFamilyShare: async (shareId) => {
+    return await apiFetch(`/shares/${encodeURIComponent(shareId)}`, {
+      method: 'DELETE',
+    }, 4000);
+  },
 };

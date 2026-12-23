@@ -18,9 +18,15 @@ import {
   Square,
   ShieldAlert,
   Truck,
+  Volume2,
+  VolumeX,
+  Share2,
+  PhoneCall,
 } from 'lucide-react';
 import MapView from './MapView';
 import { api } from '../api/client';
+import { watchDevicePosition } from '../api/geolocation';
+import { checkVoiceAvailability, SAMPLE_CLOSURE_ALERTS, speakVoiceAlert, stopVoiceAlert } from '../api/voiceAlerts';
 import { VEHICLE_PROFILES } from '../api/embeddedEngine';
 import { deriveRouteStatus, filterFacilitiesNearRoute, getDisplayEta, getRouteState, selectAlerts } from '../api/reportUtils';
 import { t } from '../api/i18n';
@@ -46,23 +52,33 @@ export default function RouteOutputView({
   onRecalculate,
   onBackToHome,
   onOpenReport,
+  activeTrip = { active: false, shareId: null },
+  onStartTrip = () => {},
+  onUpdateTripShare = () => {},
+  onEndTrip = () => {},
 }) {
   const [showDetails, setShowDetails] = useState(false);
   const [showAlternativeFocus, setShowAlternativeFocus] = useState(false);
   const [isNavigating, setIsNavigating] = useState(false);
   const [navStepIdx, setNavStepIdx] = useState(0);
   const [navPos, setNavPos] = useState(null);
+  const [gpsMeta, setGpsMeta] = useState({ accuracy_m: null, updated_at: null, error: null });
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [routeAlerts, setRouteAlerts] = useState(null);
   const [shelters, setShelters] = useState([]);
-  const navTimerRef = useRef(null);
+  const [voiceMuted, setVoiceMuted] = useState(false);
+  const [voiceNotice, setVoiceNotice] = useState('');
+  const [shareDurationMin, setShareDurationMin] = useState(60);
+  const [shareStatusMsg, setShareStatusMsg] = useState('');
+  const stopWatchRef = useRef(null);
+  const spokenAlertKeysRef = useRef(new Set());
 
   const isCrew = currentUser?.role === 'field_crew';
 
   useEffect(() => {
     let active = true;
     Promise.all([
-      api.getPredictiveRouteAlerts(currentCityId, vehicleType === 'walking' || vehicleType === 'car' ? 'ambulance' : vehicleType, 1.5),
+      api.getPredictiveRouteAlerts(currentCityId, vehicleType === 'walking' || vehicleType === 'car' || vehicleType === 'bus' ? 'ambulance' : vehicleType, 1.5),
       api.getShelters(currentCityId),
     ]).then(([alertsRes, shList]) => {
       if (!active) return;
@@ -74,26 +90,66 @@ export default function RouteOutputView({
     };
   }, [currentCityId, vehicleType]);
 
+  // Real HTTPS watchPosition tracking on Start Journey (no timer-driven simulated marker)
   useEffect(() => {
-    if (navTimerRef.current) clearInterval(navTimerRef.current);
-    if (!isNavigating || !routeData?.safe_corridor?.coordinates?.length) {
+    if (stopWatchRef.current) {
+      stopWatchRef.current();
+      stopWatchRef.current = null;
+    }
+    if (!isNavigating) {
       setNavPos(null);
       return;
     }
-    const coords = routeData.safe_corridor.coordinates;
-    let i = 0;
-    setNavStepIdx(0);
-    setNavPos(coords[0]);
-    navTimerRef.current = setInterval(() => {
-      i = (i + 1) % coords.length;
-      setNavPos(coords[i]);
-      const segLen = Math.max(1, routeData.safe_corridor.segments?.length || 1);
-      setNavStepIdx(Math.min(segLen - 1, Math.floor((i / Math.max(1, coords.length)) * segLen)));
-    }, 1800);
+    const avail = checkVoiceAvailability(lang);
+    setVoiceNotice(avail.available ? '' : avail.reason);
+
+    stopWatchRef.current = watchDevicePosition(
+      (pos) => {
+        const nextLonLat = [pos.coords.longitude, pos.coords.latitude];
+        setNavPos(nextLonLat);
+        setGpsMeta({
+          accuracy_m: pos.coords.accuracy ? Math.round(pos.coords.accuracy) : null,
+          updated_at: new Date().toISOString(),
+          error: null,
+        });
+        if (activeTrip?.shareId) {
+          api.updateFamilyShare(activeTrip.shareId, {
+            lat: pos.coords.latitude,
+            lon: pos.coords.longitude,
+            accuracy_m: pos.coords.accuracy || null,
+            active: true,
+          }).catch(() => {});
+        }
+      },
+      (err) => {
+        setGpsMeta((prev) => ({
+          ...prev,
+          error: err?.message || 'GPS weak/unavailable — showing last known position.',
+        }));
+      }
+    );
+
     return () => {
-      if (navTimerRef.current) clearInterval(navTimerRef.current);
+      if (stopWatchRef.current) {
+        stopWatchRef.current();
+        stopWatchRef.current = null;
+      }
     };
-  }, [isNavigating, routeData]);
+  }, [isNavigating, lang, activeTrip?.shareId]);
+
+  // Deduplicated voice alert on new route-relevant alerts (alert_id + version)
+  useEffect(() => {
+    if (!isNavigating || voiceMuted) return;
+    const list = routeAlerts?.alerts || [];
+    if (!list.length) return;
+    const first = list[0];
+    const key = `${first.alert_id || first.affected_corridor}:${first.version || 1}`;
+    if (spokenAlertKeysRef.current.has(key)) return;
+    spokenAlertKeysRef.current.add(key);
+    const text = lang === 'hi' ? SAMPLE_CLOSURE_ALERTS.hi : `${first.affected_corridor}: ${first.summary || SAMPLE_CLOSURE_ALERTS.en}`;
+    const res = speakVoiceAlert(text, lang, voiceMuted);
+    if (!res.spoken && res.reason) setVoiceNotice(res.reason);
+  }, [isNavigating, voiceMuted, routeAlerts, lang]);
 
   const safe = routeData?.safe_corridor;
   const alt = routeData?.shortest_naive;
@@ -353,16 +409,57 @@ export default function RouteOutputView({
 
         {/* Primary & Secondary Action Buttons */}
         <div className="space-y-2.5">
-          {routeStatus.allowNavigation && !routeStatus.isBlocked && (
-            <button
-              type="button"
-              onClick={() => setIsNavigating(!isNavigating)}
-              disabled={!safe}
-              className="w-full py-3.5 rounded-2xl raksha-btn-primary font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-50"
-            >
-              {isNavigating ? <Square className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}
-              <span>{isNavigating ? t(lang, 'stop_navigation') : t(lang, 'start_navigation')}</span>
-            </button>
+          {routeStatus.allowNavigation && !routeStatus.isBlocked && !routeData?.both_routes_closed ? (
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (isNavigating) {
+                    setIsNavigating(false);
+                    stopVoiceAlert();
+                    onEndTrip();
+                  } else {
+                    setIsNavigating(true);
+                    onStartTrip(activeTrip?.shareId || null);
+                  }
+                }}
+                disabled={!safe}
+                className="flex-1 py-3.5 rounded-2xl raksha-btn-primary font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                {isNavigating ? <Square className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}
+                <span>{isNavigating ? 'End Trip' : 'Start Journey'}</span>
+              </button>
+              <a
+                href="tel:112"
+                className="px-4 py-3.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shrink-0"
+              >
+                <PhoneCall className="w-4 h-4" />
+                <span>112</span>
+              </a>
+            </div>
+          ) : (
+            <div className="p-3 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-900 space-y-2">
+              <div className="font-bold">Both primary and backup routes are blocked — turn guidance stopped.</div>
+              <a
+                href="tel:112"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-600 text-white font-bold text-xs"
+              >
+                <PhoneCall className="w-3.5 h-3.5" />
+                <span>Call 112 Emergency</span>
+              </a>
+            </div>
+          )}
+
+          {gpsMeta.error && (
+            <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
+              {gpsMeta.error} {gpsMeta.updated_at ? `Last updated: ${new Date(gpsMeta.updated_at).toLocaleTimeString()}` : ''}
+            </div>
+          )}
+
+          {routeData?.shares_critical_crossing && routeData?.shared_crossings?.length > 0 && (
+            <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-[11px] text-amber-950 font-semibold">
+              Shared Crossing Warning: Primary &amp; backup routes share {routeData.shared_crossings.join(', ')}.
+            </div>
           )}
 
           <div className="grid grid-cols-3 gap-2">
@@ -569,7 +666,7 @@ export default function RouteOutputView({
               ))}
 
               {nearbyHospitals.map((h, idx) => (
-                <div key={h.id || idx} className="p-3 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] space-y-1.5 text-xs">
+                <div key={h.id || idx} className="p-3 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] space-y-2 text-xs">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div className="w-8 h-8 rounded-xl bg-white border border-[#F0E5DD] text-[#E87532] flex items-center justify-center shrink-0">
@@ -578,8 +675,8 @@ export default function RouteOutputView({
                       <div className="min-w-0">
                         <div className="font-bold text-[#202124] break-words">{h.name}</div>
                         <div className="text-[11px] text-[#737373]">
-                          {h.distance_km != null ? `${h.distance_km} km away • ` : ''}
-                          ICU: {h.beds_icu_avail ?? '—'} • Trauma: {h.beds_trauma_avail ?? '—'}
+                          {h.distance_km != null ? `${h.distance_km} km (straight-line) • ` : ''}
+                          Live Beds: {h.bed_availability_verified ? `ICU ${h.beds_icu_avail} / Trauma ${h.beds_trauma_avail}` : 'Unknown'}
                         </div>
                       </div>
                     </div>
@@ -587,15 +684,144 @@ export default function RouteOutputView({
                       {h.bed_availability_verified ? 'LIVE HMIS' : 'DEMO / SEED REF'}
                     </span>
                   </div>
-                  {!h.bed_availability_verified && (
-                    <div className="text-[11px] font-semibold text-amber-900 pl-10">
-                      Reference capacity, not live.
-                    </div>
-                  )}
+                  <div className="flex items-center gap-2 pl-10">
+                    <a
+                      href={`tel:${h.phone || '108'}`}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-[#F0E5DD] text-[#202124] font-bold text-[11px] inline-flex items-center gap-1"
+                    >
+                      <PhoneCall className="w-3 h-3 text-[#E87532]" /> Call
+                    </a>
+                    {h.lat != null && h.lon != null && (
+                      <a
+                        href={`https://www.openstreetmap.org/directions?to=${h.lat},${h.lon}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-2.5 py-1 rounded-lg bg-[#FCE9DD] text-[#9A3412] font-bold text-[11px]"
+                      >
+                        Directions
+                      </a>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
           )}
+        </div>
+
+        {/* Family Location Sharing & Voice Alerts (Hindi / English) */}
+        <div className="p-3.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] space-y-3 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-bold text-[#202124] flex items-center gap-1.5">
+              <Share2 className="w-4 h-4 text-[#E87532]" /> Family Location Sharing
+            </span>
+            <select
+              value={shareDurationMin}
+              onChange={(e) => setShareDurationMin(Number(e.target.value))}
+              className="bg-white border border-[#F0E5DD] rounded-lg px-2 py-0.5 text-[11px] font-semibold"
+            >
+              <option value={30}>30 min</option>
+              <option value={60}>1 hour</option>
+              <option value={120}>2 hours</option>
+            </select>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                const pos = navPos || userGpsCoords || originCoords;
+                if (!pos) {
+                  setShareStatusMsg('Acquire GPS or select origin first.');
+                  return;
+                }
+                const text = `RakshaPath Location (${new Date().toLocaleTimeString()}): ${pos[1].toFixed(5)}, ${pos[0].toFixed(5)}`;
+                if (navigator.share) {
+                  try {
+                    await navigator.share({ title: 'RakshaPath Location', text });
+                    setShareStatusMsg('Shared one-time coordinates.');
+                    return;
+                  } catch {
+                    // fallback to clipboard
+                  }
+                }
+                await navigator.clipboard?.writeText(text).catch(() => {});
+                setShareStatusMsg('Copied one-time coordinates to clipboard.');
+              }}
+              className="px-3 py-1.5 rounded-xl bg-white border border-[#F0E5DD] font-bold text-[11px]"
+            >
+              Share Once
+            </button>
+            {!activeTrip?.shareId ? (
+              <button
+                type="button"
+                onClick={async () => {
+                  const pos = navPos || userGpsCoords || originCoords;
+                  if (!pos) {
+                    setShareStatusMsg('Acquire GPS or select origin first.');
+                    return;
+                  }
+                  try {
+                    const res = await api.createFamilyShare({
+                      lat: pos[1],
+                      lon: pos[0],
+                      accuracy_m: gpsMeta.accuracy_m,
+                      duration_minutes: shareDurationMin,
+                    });
+                    onUpdateTripShare(res.share_id);
+                    const url = `${window.location.origin}/#/share/${res.share_id}`;
+                    await navigator.clipboard?.writeText(url).catch(() => {});
+                    setShareStatusMsg(`Live link copied (expires in ${shareDurationMin}m). Anyone with this link can view your coordinates.`);
+                  } catch {
+                    setShareStatusMsg('Could not create live share link while offline.');
+                  }
+                }}
+                className="px-3 py-1.5 rounded-xl raksha-btn-primary font-bold text-[11px]"
+              >
+                Share Live Trip
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={async () => {
+                  await onEndTrip();
+                  setShareStatusMsg('Live trip share stopped and link invalidated.');
+                }}
+                className="px-3 py-1.5 rounded-xl bg-red-600 text-white font-bold text-[11px]"
+              >
+                Stop Sharing
+              </button>
+            )}
+          </div>
+          {shareStatusMsg && <div className="text-[11px] text-[#737373]">{shareStatusMsg}</div>}
+
+          <div className="pt-2 border-t border-[#F0E5DD] flex flex-wrap items-center justify-between gap-2">
+            <span className="font-bold text-[#202124]">Voice Alerts ({lang === 'hi' ? 'Hindi' : 'English'})</span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !voiceMuted;
+                  setVoiceMuted(next);
+                  if (next) stopVoiceAlert();
+                }}
+                className="px-2.5 py-1 rounded-lg bg-white border border-[#F0E5DD] font-bold text-[11px] inline-flex items-center gap-1"
+              >
+                {voiceMuted ? <VolumeX className="w-3.5 h-3.5 text-red-600" /> : <Volume2 className="w-3.5 h-3.5 text-emerald-700" />}
+                <span>{voiceMuted ? 'Muted' : 'Audio On'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const msg = lang === 'hi' ? SAMPLE_CLOSURE_ALERTS.hi : SAMPLE_CLOSURE_ALERTS.en;
+                  const res = speakVoiceAlert(msg, lang, false);
+                  if (!res.spoken && res.reason) setVoiceNotice(res.reason);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-[#FCE9DD] text-[#9A3412] font-bold text-[11px]"
+              >
+                Preview / Replay
+              </button>
+            </div>
+          </div>
+          {voiceNotice && <div className="text-[11px] text-amber-800">{voiceNotice}</div>}
         </div>
       </div>
     </div>
