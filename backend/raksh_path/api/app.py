@@ -30,7 +30,7 @@ from fastapi import (
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
-from raksh_path.config import SCENARIOS_CONFIG, DATA_DIR
+from raksh_path.config import SCENARIOS_CONFIG, DATA_DIR, DEFAULT_REGION_ID
 from raksh_path.regions import region_manager
 from raksh_path.core.road_graph import graph_nodes_to_geojson_features
 from raksh_path.core.flood_model import flood_model
