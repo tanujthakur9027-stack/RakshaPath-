@@ -417,7 +417,7 @@ def create_user_admin(
 def issue_auth_token(req: AuthLoginRequest, request: Request):
     enforce_rate_limit(request, scope="auth", limit=30)
     canonical_role = normalize_role(req.role)
-    if (mode_manager.environment == "production" or mode_manager.requires_live_only()) and canonical_role != "citizen":
+    if (mode_manager.environment == "production" or mode_manager.requires_live_only()):
         raise HTTPException(
             status_code=403,
             detail="Uncredentialed /auth/token role selection is disabled in production/LIVE mode. Use /auth/login.",
@@ -512,6 +512,8 @@ def get_gov_transport_dashboard(
     from raksh_path.core.security import require_jurisdiction_access
     if region_id:
         require_jurisdiction_access(user, region_id)
+    if not mode_manager.synthetic_scenarios_active:
+        raise HTTPException(status_code=503, detail="Live transport feed unavailable")
     return get_transport_dashboard(region_id)
 
 
@@ -1006,7 +1008,7 @@ async def get_live_weather_and_river(region_id: str = Query("prayagraj")):
 
 @app.post("/routes")
 @app.post("/api/route")
-def compute_backend_route(payload: Dict[str, Any]):
+def compute_backend_route(payload: Dict[str, Any], user: Optional[Dict[str, Any]] = Depends(get_optional_user)):
     """
     Computes flood-safe emergency corridor vs naive shortest route on the backend road graph.
     Accepts either lat/lon coordinates or region node coordinates.
@@ -1036,7 +1038,14 @@ def compute_backend_route(payload: Dict[str, Any]):
             status_code=422,
             detail=f"Invalid destination type '{dest_type}' for ambulance dispatch. Allowed: incident, hospital, shelter.",
         )
-    disaster_type = payload.get("disaster_type", "flood")
+    from raksh_path.core.travel_modes import detect_travel_context
+    context = detect_travel_context(
+        str(payload.get("travel_mode") or "auto"), region_id, origin_lat, origin_lon,
+        dest_lat, dest_lon, (user or {}).get("role", "citizen"),
+    )
+    disaster_type = payload.get("disaster_type")
+    if disaster_type in (None, "auto", "not_sure"):
+        disaster_type = {"mountain": "landslide", "coastal": "cyclone"}.get(context["selected_mode"], "flood")
     res = router.compute_dual_routes(
         origin_lat=float(origin_lat),
         origin_lon=float(origin_lon),
@@ -1076,6 +1085,7 @@ def compute_backend_route(payload: Dict[str, Any]):
         "both_routes_closed": False,
         "source": "fastapi_backend_router",
         "graph_source": graph_source,
+        "travel_context": context,
         "is_road_verified": is_road_verified,
         "has_distinct_backup": bool(res.get("has_distinct_backup", False)),
         "shared_crossings": res.get("shared_crossings", []),

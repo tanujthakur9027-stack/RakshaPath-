@@ -14,7 +14,7 @@ import {
 import { realtimeClient } from './realtimeClient';
 import { haversineKm, computeConsistentEta } from './reportUtils';
 
-const CONFIGURED_API_BASE = import.meta.env.VITE_API_BASE_URL?.trim();
+const CONFIGURED_API_BASE = import.meta.env.VITE_API_BASE_URL?.trim().replace(/\/+$/, '');
 if (import.meta.env.PROD && !CONFIGURED_API_BASE) {
   throw new Error('VITE_API_BASE_URL is required for production builds.');
 }
@@ -70,7 +70,10 @@ async function apiFetch(path, options = {}, timeoutMs = 5000) {
     headers: authHeaders(options.headers || {}),
     signal: options.signal || AbortSignal.timeout(timeoutMs),
   });
-  const data = await res.json().catch(() => ({}));
+  const data = res.status === 204 ? null : await res.json().catch(error => {
+    if (res.ok) throw error;
+    return {};
+  });
   if (!res.ok) {
     const err = new Error(data.detail || `HTTP ${res.status}`);
     err.status = res.status;
@@ -87,15 +90,19 @@ const localFieldReports = [];
 const localActivityFeed = [];
 
 export const api = {
+  baseUrl: API_BASE,
+  getAuthHeaders: authHeaders,
   getSession: () => getStoredSession(),
 
-  login: async ({ userId, role, displayName, unitId }) => {
+  login: async ({ password, signup, userId, role, displayName, unitId }) => {
     try {
-      const data = await apiFetch('/auth/token', {
+      if (signup && !DEMO_FALLBACKS_ENABLED) throw new Error('Registration unavailable. Use an existing account.');
+      const data = await apiFetch(DEMO_FALLBACKS_ENABLED ? '/auth/token' : '/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           user_id: userId,
+          password: DEMO_FALLBACKS_ENABLED ? undefined : password,
           role,
           display_name: displayName || userId,
           unit_id: unitId || null,
@@ -123,6 +130,9 @@ export const api = {
   },
 
   logout: () => {
+    if (getStoredSession()?.access_token) {
+      apiFetch('/auth/logout', { method: 'POST' }).catch(() => window.alert('Signed out locally. Server revocation could not be confirmed.'));
+    }
     saveStoredSession(null);
   },
 
@@ -764,6 +774,7 @@ export const api = {
             dest_lat: destLat,
             dest_lon: destLon,
             vehicle_type: backendVehicle,
+            travel_mode: options?.travelMode || 'auto',
             disaster_type: disasterType === 'auto' || disasterType === 'multi-hazard' || disasterType === 'not_sure' ? 'flood' : disasterType,
             severity: options?.severity || 3,
             water_depth_cm: waterDepth,
@@ -799,8 +810,9 @@ export const api = {
             },
           };
         }
-      } catch {
-        // try OSRM real road geometry next
+        if (!DEMO_FALLBACKS_ENABLED) throw new Error('Verified route unavailable');
+      } catch (error) {
+        if (!DEMO_FALLBACKS_ENABLED) throw error;
       }
 
       // 2. OSRM road-snapped routing with retry + backoff + cache

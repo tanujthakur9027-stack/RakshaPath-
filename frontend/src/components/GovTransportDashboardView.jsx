@@ -7,15 +7,21 @@ export default function GovTransportDashboardView({ currentCityId, currentUser }
   const [loading, setLoading] = useState(true);
   const [actionMsg, setActionMsg] = useState('');
 
+  const [loadError, setLoadError] = useState(false);
   const load = async () => {
+    setLoadError(false);
+    setData(null);
     setLoading(true);
     try {
       const res = await fetch(`${api.baseUrl}/api/v1/transport/dashboard?region_id=${encodeURIComponent(currentCityId || '')}`, {
         headers: api.getAuthHeaders(),
       });
-      if (res.ok) setData(await res.json());
+      if (!res.ok) throw new Error('Dashboard unavailable');
+      const result = await res.json();
+      if (!result?.summary) throw new Error('Incomplete dashboard');
+      setData(result);
     } catch {
-      // ignore
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -42,7 +48,9 @@ export default function GovTransportDashboardView({ currentCityId, currentUser }
     }
   };
 
-  const s = data?.summary || {};
+  if (loadError) return <div role="alert">Dashboard unavailable. <button onClick={load}>Retry</button></div>;
+  if (!data) return <div role="status">Loading dashboard...</div>;
+  const s = data.summary;
 
   return (
     <div className="flex-1 overflow-y-auto bg-[#FFF9F5] p-4 sm:p-6 space-y-5">

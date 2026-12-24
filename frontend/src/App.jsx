@@ -403,6 +403,8 @@ export default function App() {
         setRouteData(res);
       } catch (err) {
         console.error('Route calculation error:', err);
+        setRouteData(null);
+        window.alert('Verified route unavailable. Check your connection and try again.');
       }
     },
     [

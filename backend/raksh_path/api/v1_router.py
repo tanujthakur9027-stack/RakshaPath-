@@ -187,6 +187,8 @@ def v1_company_dashboard(
 ):
     org_id = organization_id or user.get("organization_id") or "ORG-DEMO-LOGISTICS"
     require_organization_access(user, org_id)
+    if org_id == "ORG-DEMO-LOGISTICS" and not mode_manager.synthetic_scenarios_active:
+        raise HTTPException(status_code=503, detail="Demo fleet unavailable in live mode")
     return get_company_dashboard(org_id)
 
 

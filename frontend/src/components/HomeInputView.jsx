@@ -321,7 +321,7 @@ export default function HomeInputView({
   // Implausible hazard check (Issue 13)
   const effectiveHazard =
     disasterType === 'auto'
-      ? hazardSuggestion?.suggested_hazard || 'flood'
+      ? hazardSuggestion?.suggested_hazard || ({ mountain: 'landslide', coastal: 'cyclone' }[travelMode] || 'flood')
       : disasterType === 'custom'
       ? mapCustomHazardText(customHazardText)
       : disasterType === 'not_sure'
@@ -374,6 +374,7 @@ export default function HomeInputView({
         destLabel: customDestLabel || selectedDestNode?.name,
         usingLiveGps,
         effectiveHazard,
+        travelMode,
       });
     } finally {
       setIsRouting(false);
