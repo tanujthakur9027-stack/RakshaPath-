@@ -130,11 +130,12 @@ export default function MyReportsView({
     }
   };
 
-  const parsedDepth = waterDepthCm === '' ? null : Number(waterDepthCm);
+  const isWaterHazard = hazardType === 'flooded_road' || hazardType === 'waterlogging';
+  const parsedDepth = !isWaterHazard || waterDepthCm === '' || waterDepthCm === 'unknown' ? null : Number(waterDepthCm);
   const isDepthValid =
-    hazardType !== 'flooded_road'
-      ? (parsedDepth === null || (Number.isFinite(parsedDepth) && parsedDepth >= 0 && parsedDepth <= 300))
-      : (parsedDepth !== null && Number.isFinite(parsedDepth) && parsedDepth >= 0 && parsedDepth <= 300);
+    !isWaterHazard ||
+    parsedDepth === null ||
+    (Number.isFinite(parsedDepth) && parsedDepth >= 0 && parsedDepth <= 300);
   const isSeverityValid = severity !== '' && Number(severity) >= 1 && Number(severity) <= 5;
   const hasValidLocation =
     locationSource !== 'unset' &&
@@ -290,21 +291,35 @@ export default function MyReportsView({
             </select>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-[#202124] mb-1.5">
-                Water Depth (cm){hazardType === 'flooded_road' ? ' *' : ''}
-              </label>
-              <input
-                type="number"
-                min="0"
-                max="300"
-                placeholder="e.g. 30"
-                value={waterDepthCm}
-                onChange={(e) => setWaterDepthCm(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-sm text-[#202124] outline-none focus:border-[#F28C45]"
-              />
-            </div>
+          <div className={`grid ${isWaterHazard ? 'grid-cols-2' : 'grid-cols-1'} gap-3`}>
+            {isWaterHazard && (
+              <div>
+                <label className="block text-xs font-bold text-[#202124] mb-1.5">
+                  Water Depth (cm, optional)
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min="0"
+                    max="300"
+                    placeholder="Unknown"
+                    value={waterDepthCm === 'unknown' ? '' : waterDepthCm}
+                    onChange={(e) => setWaterDepthCm(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-sm text-[#202124] outline-none focus:border-[#F28C45]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setWaterDepthCm('')}
+                    className="px-2.5 py-2 rounded-xl bg-[#FFF9F5] border border-[#F0E5DD] text-[11px] font-semibold text-[#737373] hover:text-[#202124] shrink-0"
+                  >
+                    Unknown
+                  </button>
+                </div>
+                <p className="text-[10px] text-amber-800 mt-1">
+                  Estimate from a safe spot — never enter floodwater to measure depth.
+                </p>
+              </div>
+            )}
 
             <div>
               <label className="block text-xs font-bold text-[#202124] mb-1.5">Severity (1–5) *</label>

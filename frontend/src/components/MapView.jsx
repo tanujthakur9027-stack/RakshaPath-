@@ -17,6 +17,33 @@ import {
 } from 'lucide-react';
 import { getRouteLegend, getRouteState } from '../api/reportUtils';
 
+import Fallback2DMap from './Fallback2DMap';
+
+export function isWebGL2Supported() {
+  try {
+    const canvas = document.createElement('canvas');
+    return !!(window.WebGL2RenderingContext && canvas.getContext('webgl2'));
+  } catch {
+    return false;
+  }
+}
+
+class MapErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, errorMsg: '' };
+  }
+  static getDerivedStateFromError(error) {
+    return { hasError: true, errorMsg: error?.message || 'Map rendering failed.' };
+  }
+  render() {
+    if (this.state.hasError) {
+      return this.props.fallback(this.state.errorMsg, () => this.setState({ hasError: false, errorMsg: '' }));
+    }
+    return this.props.children;
+  }
+}
+
 if (maplibregl.setWorkerUrl) {
   maplibregl.setWorkerUrl(maplibreWorkerUrl);
 }
@@ -45,12 +72,21 @@ export default function MapView({
   const [activePopupInfo, setActivePopupInfo] = useState(null);
   const [mapStyleMode, setMapStyleMode] = useState('street'); // 'street' | 'satellite'
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [mapError, setMapError] = useState(null);
+  const [tileWarning, setTileWarning] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
 
-  // 1. Initialize MapLibre
+  // 1. Initialize MapLibre with WebGL2 capability check & error isolation
   useEffect(() => {
     if (map.current) return;
 
-    map.current = new maplibregl.Map({
+    if (!isWebGL2Supported()) {
+      setMapError('WebGL2 is not supported or disabled in this browser.');
+      return;
+    }
+
+    try {
+      map.current = new maplibregl.Map({
       container: mapContainer.current,
       style: {
         version: 8,
@@ -99,6 +135,15 @@ export default function MapView({
 
     map.current.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'bottom-right');
 
+    map.current.on('error', (e) => {
+      const msg = String(e?.error?.message || '');
+      if (msg.toLowerCase().includes('webgl')) {
+        setMapError('WebGL2 context was lost or unavailable.');
+      } else if (e?.sourceId) {
+        setTileWarning(true);
+      }
+    });
+
     map.current.on('load', () => {
       // 1. Alternative / Direct Naive Route (Subtle Slate Dashed)
       map.current.addSource('naive-route', {
@@ -146,6 +191,9 @@ export default function MapView({
         },
       });
     });
+    } catch (err) {
+      setMapError(err?.message || 'Unable to initialize interactive map.');
+    }
 
     return () => {
       if (map.current) {
@@ -153,7 +201,7 @@ export default function MapView({
         map.current = null;
       }
     };
-  }, []);
+  }, [retryNonce]);
 
   // 2. Toggle Map Base Layer (Street vs Satellite) + Alternative Route Emphasis
   useEffect(() => {
@@ -465,10 +513,68 @@ export default function MapView({
     }
   };
 
+  const handleRetryMap = () => {
+    if (map.current) {
+      try { map.current.remove(); } catch {}
+      map.current = null;
+    }
+    setMapError(null);
+    setTileWarning(false);
+    setRetryNonce((n) => n + 1);
+  };
+
+  if (mapError) {
+    return (
+      <Fallback2DMap
+        regionCenter={regionCenter}
+        routeData={routeData}
+        hospitals={hospitals}
+        incidents={incidents}
+        originCoords={originCoords}
+        destCoords={destCoords}
+        originName={originName}
+        destName={destName}
+        userGpsCoords={userGpsCoords}
+        mapError={mapError}
+        onRetry={handleRetryMap}
+      />
+    );
+  }
+
   return (
-    <div className="relative w-full h-full overflow-hidden bg-[#FFF9F5]">
-      {/* Map Element */}
-      <div ref={mapContainer} className="w-full h-full" />
+    <MapErrorBoundary
+      fallback={(errMsg, resetBoundary) => (
+        <Fallback2DMap
+          regionCenter={regionCenter}
+          routeData={routeData}
+          hospitals={hospitals}
+          incidents={incidents}
+          originCoords={originCoords}
+          destCoords={destCoords}
+          originName={originName}
+          destName={destName}
+          userGpsCoords={userGpsCoords}
+          mapError={errMsg}
+          onRetry={() => {
+            resetBoundary();
+            handleRetryMap();
+          }}
+        />
+      )}
+    >
+      <div className="relative w-full h-full overflow-hidden bg-[#FFF9F5]">
+        {/* Map Element */}
+        <div ref={mapContainer} className="w-full h-full" />
+
+        {tileWarning && (
+          <div className="absolute top-3 left-3 z-10 max-w-xs bg-amber-50/95 border border-amber-200 rounded-xl px-3 py-2 text-[11px] text-amber-900 shadow-md flex items-center gap-2">
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+            <span>Map tiles failed to load. Check network or retry.</span>
+            <button type="button" onClick={handleRetryMap} className="font-bold underline shrink-0">
+              Retry
+            </button>
+          </div>
+        )}
 
       {/* Top-Right Map Layer & View Controls */}
       <div className="absolute top-3 right-3 z-10 flex items-center gap-2 select-none">
@@ -541,6 +647,7 @@ export default function MapView({
           </div>
         );
       })()}
-    </div>
+      </div>
+    </MapErrorBoundary>
   );
 }

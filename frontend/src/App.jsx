@@ -542,12 +542,18 @@ export default function App() {
   const handleEndTrip = useCallback(async () => {
     if (activeTrip?.shareId) {
       try {
-        await api.revokeFamilyShare(activeTrip.shareId);
+        const res = await api.revokeFamilyShare(activeTrip.shareId);
+        if (!res?.revoked && !res?.success) {
+          setActiveTrip((prev) => ({ ...prev, active: false, revokeError: 'Could not confirm server-side stop. Please retry.' }));
+          return { ok: false, error: 'Could not confirm server-side stop.' };
+        }
       } catch {
-        // ignore if offline
+        setActiveTrip((prev) => ({ ...prev, active: false, revokeError: 'Network error stopping share link. Retry when online.' }));
+        return { ok: false, error: 'Network error stopping share link.' };
       }
     }
-    setActiveTrip({ active: false, startedAt: null, shareId: null });
+    setActiveTrip({ active: false, startedAt: null, shareId: null, revokeError: null });
+    return { ok: true };
   }, [activeTrip?.shareId]);
 
   // 1. Splash Screen (~3 seconds -> Guest Home Map)
@@ -565,7 +571,17 @@ export default function App() {
 
   // Family Trip Share Public Viewer (#/share/:token)
   if (activeView === 'share' && shareToken) {
-    return <FamilyShareViewer token={shareToken} onBackHome={() => handleSelectView('home')} />;
+    return (
+      <FamilyShareViewer
+        token={shareToken}
+        onBackHome={(sharedCoords) => {
+          if (Array.isArray(sharedCoords) && sharedCoords.length >= 2) {
+            setMapCenter(sharedCoords);
+          }
+          handleSelectView('home');
+        }}
+      />
+    );
   }
 
   // 2. Explicit Staff / User Login Page (Guest map & 112 SOS work without login)
@@ -588,7 +604,9 @@ export default function App() {
           onClose={() => setIsSOSOpen(false)}
           regionId={currentCityId}
           disasterType={disasterType}
-          userLocation={mapCenter}
+          userGpsCoords={userGpsCoords}
+          regionCenter={mapCenter}
+          operatingMode={operatingMode}
           onReportSubmitted={loadCityData}
         />
       </>
@@ -966,7 +984,9 @@ export default function App() {
         onClose={() => setIsSOSOpen(false)}
         regionId={currentCityId}
         disasterType={disasterType}
-        userLocation={mapCenter}
+        userGpsCoords={userGpsCoords}
+        regionCenter={mapCenter}
+        operatingMode={operatingMode}
         onReportSubmitted={loadCityData}
       />
 
