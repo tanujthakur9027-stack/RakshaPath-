@@ -305,6 +305,38 @@ class AdapterRegistry:
             token_env="GOOGLE_FLOOD_HUB_KEY",
             poll_interval_sec=1800,
         ))
+        self.register(ConfiguredOfficialAdapter(
+            source_id="incois_coastal",
+            source_name="INCOIS Tsunami, High-Wave & Storm Surge Advisories",
+            category="coastal",
+            endpoint_env="INCOIS_API_URL",
+            token_env="INCOIS_API_KEY",
+            poll_interval_sec=900,
+        ))
+        self.register(ConfiguredOfficialAdapter(
+            source_id="bro_mountain",
+            source_name="BRO / State PWD Mountain Pass & Road Closure Advisories",
+            category="mountain_roads",
+            endpoint_env="BRO_ADVISORY_URL",
+            token_env="BRO_API_KEY",
+            poll_interval_sec=1800,
+        ))
+        self.register(ConfiguredOfficialAdapter(
+            source_id="gsi_landslide",
+            source_name="GSI Landslide Susceptibility & Early Warning Feed",
+            category="landslide",
+            endpoint_env="GSI_LANDSLIDE_URL",
+            token_env="GSI_API_KEY",
+            poll_interval_sec=3600,
+        ))
+        self.register(ConfiguredOfficialAdapter(
+            source_id="gtfs_realtime",
+            source_name="State Transport GTFS-Realtime Transit Feed",
+            category="transit",
+            endpoint_env="GTFS_RT_FEED_URL",
+            token_env="GTFS_RT_API_KEY",
+            poll_interval_sec=300,
+        ))
 
     def register(self, adapter: DataSourceAdapter) -> None:
         self.adapters[adapter.source_id] = adapter

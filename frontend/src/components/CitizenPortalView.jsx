@@ -15,6 +15,7 @@ import { api } from '../api/client';
 import { getDisplayEta, getRouteState, haversineKm } from '../api/reportUtils';
 
 export default function CitizenPortalView({
+  focusSection = 'alerts',
   currentCityId,
   selectedState,
   selectedDistrict,
@@ -166,7 +167,7 @@ export default function CitizenPortalView({
 
       <div className="max-w-7xl mx-auto px-4 sm:px-8 pb-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-7 space-y-4">
+          <div className={`${focusSection === 'nearby' ? 'hidden lg:block lg:col-span-5' : 'lg:col-span-12'} space-y-4`}>
             <div className="raksha-card p-4 space-y-2.5">
               <div className="font-bold text-sm text-[#202124] flex items-center justify-between">
                 <span className="flex items-center gap-1.5">
@@ -240,7 +241,7 @@ export default function CitizenPortalView({
             />
           </div>
 
-          <div className="lg:col-span-5 space-y-5">
+          <div className={`${focusSection === 'alerts' ? 'hidden lg:block lg:col-span-5' : 'lg:col-span-7'} space-y-5`}>
             <div className="raksha-card p-5 space-y-3">
               <div className="flex items-center justify-between border-b border-[#F0E5DD] pb-2.5 gap-2">
                 <div className="flex items-center gap-2">
@@ -355,15 +356,24 @@ export default function CitizenPortalView({
 
                       <div className="flex items-center justify-between gap-2 pt-1 text-[11px]">
                         <span className="text-[#737373]">
-                          Contact: {h.contact || '108'} • Ambulance: {h.ambulance_available ?? 'Unknown'}
+                          Reception: {(h.reception_phone || (h.contact && !['108', '112', '1078'].includes(String(h.contact)) ? h.contact : null)) || 'Not verified'} • Ambulance: {h.ambulance_available ?? 'Unknown'}
                         </span>
                         <div className="flex items-center gap-1.5">
-                          <a
-                            href={`tel:${h.contact || '108'}`}
-                            className="px-2.5 py-1 rounded-lg bg-white border border-[#F0E5DD] text-[#202124] font-bold hover:border-[#F28C45]"
-                          >
-                            Call
-                          </a>
+                          {(h.reception_phone || (h.contact && !['108', '112', '1078'].includes(String(h.contact)))) ? (
+                            <a
+                              href={`tel:${h.reception_phone || h.contact}`}
+                              className="px-2.5 py-1 rounded-lg bg-white border border-[#F0E5DD] text-[#202124] font-bold hover:border-[#F28C45]"
+                            >
+                              Call Reception
+                            </a>
+                          ) : (
+                            <a
+                              href="tel:108"
+                              className="px-2.5 py-1 rounded-lg bg-red-50 border border-red-200 text-red-700 font-bold hover:bg-red-100"
+                            >
+                              Call 108
+                            </a>
+                          )}
                           {onFindRouteView && (
                             <button
                               type="button"

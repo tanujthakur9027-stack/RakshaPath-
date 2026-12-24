@@ -72,6 +72,8 @@ export default function MapView({
   const [activePopupInfo, setActivePopupInfo] = useState(null);
   const [mapStyleMode, setMapStyleMode] = useState('street'); // 'street' | 'satellite'
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [riskFilter, setRiskFilter] = useState('ALL');
+  const [showMobileLegend, setShowMobileLegend] = useState(false);
   const [mapError, setMapError] = useState(null);
   const [tileWarning, setTileWarning] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
@@ -422,28 +424,50 @@ export default function MapView({
       markersRef.current.fleet.push(marker);
     });
 
-    // 3. Incident Markers
+    // 3. Incident Markers (5-Colour Risk Classification + Colour-blind Icons)
     (Array.isArray(incidents) ? incidents : []).forEach((inc) => {
       if (inc.lat == null || inc.lon == null) return;
+      const riskCat = String(inc.risk_category || (
+        inc.severity === 'Critical' || inc.severity === 'P1' ? 'RED' :
+        inc.severity === 'High' || inc.severity === 'P2' ? 'ORANGE' : 'YELLOW'
+      )).toUpperCase();
+      if (riskFilter !== 'ALL' && riskCat !== riskFilter) return;
+
       const isSelected = selectedIncident && selectedIncident.id === inc.id;
       const el = document.createElement('div');
-      const isCritical = inc.severity === 'Critical' || inc.severity === 'P1';
+      const colorMap = {
+        RED: { bg: '#DC2626', sym: '✖', label: 'High Risk / Confirmed Closure' },
+        ORANGE: { bg: '#EA580C', sym: '▲', label: 'Warning / Reported Hazard' },
+        YELLOW: { bg: '#CA8A04', sym: '◆', label: 'Caution / Elevated Risk' },
+        GREEN: { bg: '#16A34A', sym: '●', label: 'No Active Hazard Reported' },
+        GREY: { bg: '#6B7280', sym: '?', label: 'Unknown / Insufficient Data' },
+      };
+      const meta = colorMap[riskCat] || colorMap.GREY;
 
-      el.className = `relative flex items-center justify-center w-7 h-7 rounded-full text-white font-bold cursor-pointer transition-transform ${
+      el.className = `relative flex items-center justify-center w-7 h-7 rounded-full text-white font-bold cursor-pointer transition-transform border border-white shadow ${
         isSelected ? 'scale-125 ring-4 ring-cyan-400' : 'hover:scale-110'
       }`;
-      el.style.backgroundColor = isCritical ? '#ef4444' : '#f59e0b';
+      el.style.backgroundColor = meta.bg;
+      el.title = `${meta.label}: ${inc.title || inc.incident_type || 'Hazard'}`;
       el.innerHTML = `
-        <span style="font-size: 12px;">⚠️</span>
-        ${isCritical ? '<div class="absolute inset-0 rounded-full animate-ping opacity-75" style="background-color:#ef4444;"></div>' : ''}
+        <span style="font-size: 11px; line-height:1;">${meta.sym}</span>
+        ${riskCat === 'RED' ? '<div class="absolute inset-0 rounded-full animate-ping opacity-75" style="background-color:#DC2626;"></div>' : ''}
       `;
 
+      const srcName = inc.source_name || inc.source_id || (inc.is_synthetic ? 'Simulation' : 'Citizen / Field Report');
+      const verStatus = inc.verification_status || inc.status || 'Reported';
+      const obsTime = inc.observed_at || inc.created_at ? new Date(inc.observed_at || inc.created_at).toLocaleString() : 'Unknown';
       const popup = new maplibregl.Popup({ offset: 12, closeButton: false }).setHTML(`
-        <div style="background:#0f172a; color:#f8fafc; padding:8px 12px; border-radius:8px; border:1px solid #1e293b; font-size:12px; min-width:180px;">
-          <div style="font-weight:700; color:#ef4444;">${inc.title || 'Disaster Incident'}</div>
-          <div style="font-size:10px; color:#94a3b8; text-transform:uppercase;">${inc.incident_type || 'Flood'} • Severity: ${inc.severity}</div>
-          <div style="margin-top:4px; font-size:11px;">Water: <b>${inc.water_depth_cm || 0} cm</b> | Damage: <b>${inc.damage_level || 0}/10</b></div>
-          <div style="font-size:11px; color:#cbd5e1; margin-top:2px;">${inc.description || ''}</div>
+        <div style="background:#0f172a; color:#f8fafc; padding:10px 12px; border-radius:10px; border:1px solid #1e293b; font-size:11px; min-width:210px; max-width:260px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+            <span style="font-weight:800; color:${meta.bg};">${meta.sym} ${riskCat}</span>
+            <span style="font-size:10px; background:#1e293b; padding:2px 6px; border-radius:99px; color:#cbd5e1;">${verStatus}</span>
+          </div>
+          <div style="font-weight:700; color:#f8fafc; margin-top:4px; font-size:12px;">${inc.title || inc.incident_type || 'Hazard'}</div>
+          <div style="font-size:10px; color:#94a3b8; margin-top:2px;">Road: ${inc.affected_road || 'Local corridor'} • (${Number(inc.lat).toFixed(4)}, ${Number(inc.lon).toFixed(4)})</div>
+          <div style="font-size:10px; color:#cbd5e1; margin-top:4px;">Source: <b>${srcName}</b></div>
+          <div style="font-size:10px; color:#94a3b8;">Observed: ${obsTime}</div>
+          <div style="font-size:11px; color:#fde68a; margin-top:4px;">${inc.recommended_action || inc.description || 'Exercise caution and check alternatives.'}</div>
         </div>
       `);
 
@@ -616,35 +640,61 @@ export default function MapView({
         </button>
       </div>
 
-      {/* Compact Clean Map Legend (single source: getRouteLegend) */}
+      {/* Compact Clean 5-Colour Risk Map Legend (Accessible on Desktop & Mobile) */}
       {(() => {
         const legend = getRouteLegend(getRouteState(routeData));
         return (
-          <div className="hidden sm:block absolute bottom-4 left-4 z-10 bg-white/95 backdrop-blur-md border border-[#F0E5DD] rounded-2xl p-3 shadow-md text-[#202124] text-xs select-none">
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-2">
-                <span
-                  className={`w-5 inline-block ${
-                    legend.isDashed
-                      ? 'h-0 border-t-2 border-dashed border-slate-500'
-                      : 'h-1.5 bg-[#F28C45] rounded-full'
-                  }`}
-                />
-                <span className="text-[11px] font-bold text-[#202124]">{legend.primaryLabel}</span>
-              </div>
-              {routeData?.shortest_naive?.coordinates?.length > 1 && (
+          <>
+            <button
+              type="button"
+              onClick={() => setShowMobileLegend((v) => !v)}
+              className="sm:hidden absolute bottom-3 left-3 z-10 px-2.5 py-1.5 rounded-xl bg-white/95 border border-[#F0E5DD] shadow text-[10px] font-bold text-[#202124]"
+            >
+              {showMobileLegend ? 'Hide Risk Legend' : 'Risk Legend'}
+            </button>
+            <div className={`${showMobileLegend ? 'block' : 'hidden'} sm:block absolute bottom-12 sm:bottom-4 left-3 sm:left-4 z-10 bg-white/95 backdrop-blur-md border border-[#F0E5DD] rounded-2xl p-3 shadow-md text-[#202124] text-xs select-none max-w-[270px]`}>
+              <div className="space-y-1.5">
                 <div className="flex items-center gap-2">
-                  <span className="w-5 h-0.5 border-t-2 border-dashed border-slate-500 inline-block" />
-                  <span className="text-[11px] font-medium text-[#737373]">{legend.alternativeLabel}</span>
+                  <span
+                    className={`w-5 inline-block ${
+                      legend.isDashed
+                        ? 'h-0 border-t-2 border-dashed border-slate-500'
+                        : 'h-1.5 bg-[#F28C45] rounded-full'
+                    }`}
+                  />
+                  <span className="text-[11px] font-bold text-[#202124]">{legend.primaryLabel}</span>
                 </div>
-              )}
-              <div className="flex items-center gap-2.5 pt-1 border-t border-[#F0E5DD] text-[10px] text-[#737373]">
-                <span>🟢 Start</span>
-                <span>🏁 Destination</span>
-                <span>⚠️ {legend.hazardLabel}</span>
+                {routeData?.shortest_naive?.coordinates?.length > 1 && (
+                  <div className="flex items-center gap-2">
+                    <span className="w-5 h-0.5 border-t-2 border-dashed border-slate-500 inline-block" />
+                    <span className="text-[11px] font-medium text-[#737373]">{legend.alternativeLabel}</span>
+                  </div>
+                )}
+                <div className="pt-1.5 border-t border-[#F0E5DD] space-y-1">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#737373]">Road Risk Key (Tap to filter)</div>
+                  <div className="flex flex-wrap gap-1">
+                    {[
+                      { id: 'ALL', label: 'All', cls: 'bg-[#FFF9F5] text-[#202124] border-[#F0E5DD]' },
+                      { id: 'RED', label: '✖ Closed/High', cls: 'bg-red-50 text-red-700 border-red-200' },
+                      { id: 'ORANGE', label: '▲ Hazard', cls: 'bg-orange-50 text-orange-700 border-orange-200' },
+                      { id: 'YELLOW', label: '◆ Caution', cls: 'bg-yellow-50 text-yellow-800 border-yellow-200' },
+                      { id: 'GREEN', label: '● Clear Data', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+                      { id: 'GREY', label: '? Unknown', cls: 'bg-slate-100 text-slate-700 border-slate-300' },
+                    ].map((r) => (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => setRiskFilter(r.id)}
+                        className={`px-1.5 py-0.5 rounded-md border text-[9px] font-bold ${r.cls} ${riskFilter === r.id ? 'ring-1 ring-[#E87532]' : 'opacity-80'}`}
+                      >
+                        {r.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             </div>
-          </div>
+          </>
         );
       })()}
       </div>

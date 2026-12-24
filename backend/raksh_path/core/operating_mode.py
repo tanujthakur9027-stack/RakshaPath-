@@ -2,6 +2,7 @@
 Operating Mode Manager (Simulation / Live / Hybrid) for RakshaPath 3.0.
 Enforces strict isolation between synthetic simulation data and live production data.
 """
+import os
 from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional
 import logging
@@ -9,17 +10,25 @@ import logging
 logger = logging.getLogger("raksh_path.mode")
 
 VALID_MODES = ("simulation", "live", "hybrid")
+VALID_ENVIRONMENTS = ("production", "development", "testing", "demonstration")
 
 
 class OperatingModeManager:
-    def __init__(self, initial_mode: str = "hybrid"):
-        self.mode: str = initial_mode if initial_mode in VALID_MODES else "simulation"
+    def __init__(self, initial_mode: Optional[str] = None):
+        env_name = os.environ.get("RAKSHAPATH_ENV", "development").strip().lower()
+        self.environment: str = env_name if env_name in VALID_ENVIRONMENTS else "development"
+        default_mode = "live" if self.environment == "production" else "hybrid"
+        chosen_mode = initial_mode or os.environ.get("RAKSHAPATH_MODE", default_mode).strip().lower()
+        self.mode: str = chosen_mode if chosen_mode in VALID_MODES else default_mode
+        if self.environment == "production":
+            self.mode = "live"
         self.changed_at: str = datetime.now(timezone.utc).isoformat()
         self.changed_by: str = "system_startup"
         self.synthetic_scenarios_active: bool = self.mode in ("simulation", "hybrid")
         self.mode_history: List[Dict[str, Any]] = [
             {
                 "mode": self.mode,
+                "environment": self.environment,
                 "changed_by": self.changed_by,
                 "changed_at": self.changed_at,
                 "reason": "Initial startup mode",
@@ -29,6 +38,8 @@ class OperatingModeManager:
     def set_mode(self, new_mode: str, actor: str = "operator", reason: str = "") -> Dict[str, Any]:
         if new_mode not in VALID_MODES:
             raise ValueError(f"Invalid mode '{new_mode}'. Must be one of {VALID_MODES}")
+        if self.environment == "production" and new_mode != "live":
+            raise ValueError("Cannot enable simulation/hybrid mode in production environment.")
         old_mode = self.mode
         self.mode = new_mode
         self.changed_at = datetime.now(timezone.utc).isoformat()
@@ -88,6 +99,7 @@ class OperatingModeManager:
         }
         return {
             "mode": self.mode,
+            "environment": self.environment,
             "description": descriptions[self.mode],
             "allows_synthetic": self.allows_synthetic(),
             "live_only": self.requires_live_only(),
@@ -97,4 +109,4 @@ class OperatingModeManager:
         }
 
 
-mode_manager = OperatingModeManager(initial_mode="hybrid")
+mode_manager = OperatingModeManager()

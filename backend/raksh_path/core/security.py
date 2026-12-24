@@ -34,12 +34,27 @@ ALLOWED_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 ALLOWED_AUDIO_EXTS = {".webm", ".ogg", ".wav", ".mp3", ".m4a"}
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
 
-# Canonical 5 roles required by Module 13
-ROLES = ("citizen", "field_crew", "dispatcher", "commander", "admin")
+# Role Groups A-E (backwards-compatible with original 5 roles)
+ROLES = (
+    # Group A - Public
+    "citizen", "traveller", "rider", "individual_driver",
+    # Group B - Government & Public Transport
+    "field_crew", "dispatcher", "transport_officer", "depot_manager",
+    "district_officer", "commander", "gov_admin",
+    # Group C - Company / Enterprise
+    "company_driver", "delivery_partner", "fleet_manager", "safety_officer", "company_admin",
+    # Group D - Healthcare
+    "ambulance_crew", "ambulance_dispatcher", "hospital_operator", "hospital_admin",
+    # Group E - Platform
+    "tech_operator", "admin",
+)
 
 # Map legacy UI role display labels to canonical RBAC roles
 ROLE_ALIAS_MAP: Dict[str, str] = {
     "citizen": "citizen",
+    "traveller": "citizen",
+    "rider": "citizen",
+    "individual_driver": "citizen",
     "civilian evacuee": "citizen",
     "public citizen": "citizen",
     "field_crew": "field_crew",
@@ -48,9 +63,23 @@ ROLE_ALIAS_MAP: Dict[str, str] = {
     "dispatcher": "dispatcher",
     "ems trauma dispatcher": "dispatcher",
     "civil defense coordinator": "dispatcher",
+    "transport_officer": "transport_officer",
+    "depot_manager": "depot_manager",
+    "district_officer": "district_officer",
     "commander": "commander",
+    "gov_admin": "gov_admin",
     "ndrf tactical lead": "commander",
     "sdrf disaster commander": "commander",
+    "company_driver": "company_driver",
+    "delivery_partner": "delivery_partner",
+    "fleet_manager": "fleet_manager",
+    "safety_officer": "safety_officer",
+    "company_admin": "company_admin",
+    "ambulance_crew": "ambulance_crew",
+    "ambulance_dispatcher": "ambulance_dispatcher",
+    "hospital_operator": "hospital_operator",
+    "hospital_admin": "hospital_admin",
+    "tech_operator": "tech_operator",
     "admin": "admin",
     "administrator": "admin",
     "field reviewer / evaluator": "commander",
@@ -121,6 +150,20 @@ ROLE_PERMISSIONS: Dict[str, Set[str]] = {
         "manage:sensors",
         "manage:system",
     },
+    "transport_officer": {"read:public", "read:incidents", "read:transport", "manage:transport_disruption", "approve:bus_diversion", "read:audit_basic"},
+    "depot_manager": {"read:public", "read:incidents", "read:transport", "manage:depot_buses", "notify:drivers"},
+    "district_officer": {"read:public", "read:incidents", "read:fleet", "read:transport", "verify:field_report", "manage:road_closures", "read:audit_basic"},
+    "gov_admin": {"read:public", "read:incidents", "read:fleet", "read:transport", "manage:road_closures", "read:national_dashboard", "read:audit_full"},
+    "company_driver": {"read:public", "read:own_company_journey", "update:own_gps"},
+    "delivery_partner": {"read:public", "read:own_company_journey", "update:own_gps"},
+    "fleet_manager": {"read:public", "read:company_fleet", "manage:company_fleet", "manage:company_zones", "read:company_analytics"},
+    "safety_officer": {"read:public", "read:company_fleet", "manage:company_zones", "read:company_analytics", "review:delay_evidence"},
+    "company_admin": {"read:public", "read:company_fleet", "manage:company_fleet", "manage:company_zones", "manage:company_api_keys", "read:company_analytics", "review:delay_evidence"},
+    "ambulance_crew": {"read:public", "read:assigned_ambulance", "update:own_gps", "update:ambulance_status"},
+    "ambulance_dispatcher": {"read:public", "read:ambulance_fleet", "assign:ambulance", "read:incidents"},
+    "hospital_operator": {"read:public", "manage:own_hospital"},
+    "hospital_admin": {"read:public", "manage:own_hospital", "read:audit_basic"},
+    "tech_operator": {"read:public", "read:ops_status", "read:audit_full", "manage:sensors"},
 }
 
 
@@ -147,6 +190,9 @@ def create_access_token(
     display_name: Optional[str] = None,
     unit_id: Optional[str] = None,
     roles: Optional[List[str]] = None,
+    organization_id: Optional[str] = None,
+    jurisdiction_id: Optional[str] = None,
+    facility_id: Optional[str] = None,
     is_demo: bool = False,
     ttl_minutes: int = 15,
 ) -> Tuple[str, Dict[str, Any]]:
@@ -157,11 +203,15 @@ def create_access_token(
     now = datetime.now(timezone.utc)
     exp = now + timedelta(minutes=ttl_minutes)
     payload = {
+        "jti": uuid.uuid4().hex,
         "sub": user_id,
         "role": canonical_role,
         "roles": assigned_roles,
         "display_name": display_name or user_id,
         "unit_id": unit_id,
+        "organization_id": organization_id,
+        "jurisdiction_id": jurisdiction_id,
+        "facility_id": facility_id,
         "is_demo": is_demo,
         "permissions": get_permissions_for_role(canonical_role),
         "iat": int(now.timestamp()),
@@ -371,9 +421,23 @@ def verify_audit_chain() -> Dict[str, Any]:
     return {"valid": True, "length": len(_AUDIT_CHAIN), "head_hash": prev}
 
 
+REVOKED_JTIS: Set[str] = set()
+
+
+def revoke_token_jti(jti: Optional[str]) -> None:
+    if jti:
+        REVOKED_JTIS.add(jti)
+
+
 def verify_access_token(token: str) -> Dict[str, Any]:
     try:
         decoded = jwt.decode(token, _DEFAULT_DEV_SECRET, algorithms=[JWT_ALGORITHM])
+        jti = decoded.get("jti")
+        if jti and jti in REVOKED_JTIS:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Authentication session has been revoked",
+            )
         decoded["role"] = normalize_role(decoded.get("role"))
         return decoded
     except jwt.ExpiredSignatureError:
@@ -385,6 +449,28 @@ def verify_access_token(token: str) -> Dict[str, Any]:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid authentication token",
+        )
+
+
+def require_organization_access(user: Dict[str, Any], target_org_id: str) -> None:
+    if user.get("role") == "admin":
+        return
+    user_org = user.get("organization_id")
+    if not user_org or user_org != target_org_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Cross-organization access denied",
+        )
+
+
+def require_jurisdiction_access(user: Dict[str, Any], target_region_id: str) -> None:
+    if user.get("role") in ("admin", "gov_admin", "commander"):
+        return
+    jur = user.get("jurisdiction_id")
+    if jur and jur != target_region_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Access restricted to jurisdiction '{jur}'",
         )
 
 

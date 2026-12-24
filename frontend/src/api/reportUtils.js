@@ -28,11 +28,11 @@ export function suggestVehicleAccessibility(waterDepthCm, safetyMargin = 0.25) {
   const blocked = [];
 
   const checks = [
-    { label: 'Walking (20cm)', clearance: 20 },
-    { label: 'Car (22cm)', clearance: 22 },
-    { label: 'Ambulance (30cm)', clearance: 30 },
-    { label: 'Fire Tender (50cm)', clearance: 50 },
-    { label: 'High-Clearance Rescue Truck (60cm)', clearance: 60 },
+    { label: 'Walking', clearance: 20 },
+    { label: 'Car', clearance: 22 },
+    { label: 'Ambulance', clearance: 30 },
+    { label: 'Fire Tender', clearance: 50 },
+    { label: 'High-Clearance Rescue Truck', clearance: 60 },
   ];
 
   for (const c of checks) {
@@ -43,7 +43,7 @@ export function suggestVehicleAccessibility(waterDepthCm, safetyMargin = 0.25) {
     }
   }
 
-  if (depth >= 20) passable.push('Flood Boat (70+ cm)');
+  if (depth >= 20) passable.push('Flood Boat');
 
   let suggested = 'passable';
   if (requiredClearance > 60) suggested = 'impassable';
@@ -465,8 +465,8 @@ export function deriveRouteStatus(routeData) {
   if (mult <= 1.35) {
     return {
       code: 'safe',
-      label: 'Safe (Verified)',
-      reason: safe.status_reason || 'All segments clear on verified road graph.',
+      label: 'No confirmed blockage in available data',
+      reason: safe.status_reason || 'No active hazard reported in available data.',
       isBlocked: false,
       showEta: true,
       allowNavigation: true,

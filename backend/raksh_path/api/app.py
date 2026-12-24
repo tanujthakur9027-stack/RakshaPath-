@@ -171,6 +171,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+from raksh_path.api.v1_router import v1_router
+app.include_router(v1_router)
+
 
 @app.get("/")
 def root():
@@ -403,10 +406,10 @@ def create_user_admin(
 def issue_auth_token(req: AuthLoginRequest, request: Request):
     enforce_rate_limit(request, scope="auth", limit=30)
     canonical_role = normalize_role(req.role)
-    if mode_manager.requires_live_only() and canonical_role != "citizen":
+    if (mode_manager.environment == "production" or mode_manager.requires_live_only()) and canonical_role != "citizen":
         raise HTTPException(
             status_code=403,
-            detail="Uncredentialed /auth/token role selection is disabled in LIVE mode. Use /auth/login.",
+            detail="Uncredentialed /auth/token role selection is disabled in production/LIVE mode. Use /auth/login.",
         )
     token, claims = create_access_token(
         user_id=req.user_id,
@@ -457,6 +460,65 @@ def get_auth_me(user: Dict[str, Any] = Depends(get_current_user)):
         "user": user,
         "available_roles": list(ROLES),
     }
+
+
+@app.post("/auth/logout")
+def logout_session(user: Dict[str, Any] = Depends(get_current_user)):
+    from raksh_path.core.security import revoke_token_jti
+    revoke_token_jti(user.get("jti"))
+    return {"success": True, "message": "Session revoked."}
+
+
+@app.get("/api/v1/mountain/trails")
+def get_mountain_trails():
+    from raksh_path.core.domain_modules import MOUNTAIN_CORRIDORS, ESTABLISHED_TREKKING_TRAILS
+    return {"corridors": MOUNTAIN_CORRIDORS, "trails": ESTABLISHED_TREKKING_TRAILS}
+
+
+@app.post("/api/v1/mountain/checkin")
+def post_mountain_checkin(payload: Dict[str, Any]):
+    from raksh_path.core.domain_modules import record_trek_checkin
+    return {"success": True, "checkin": record_trek_checkin(payload)}
+
+
+@app.get("/api/v1/coastal/evacuation")
+def get_coastal_evacuation(region_id: Optional[str] = None):
+    from raksh_path.core.domain_modules import COASTAL_ZONES, get_coastal_evacuation_guidance
+    reg_id = region_id or DEFAULT_REGION_ID
+    shelters = emergency_services.list_shelters(region_id=reg_id)
+    return {
+        "coastal_zones": COASTAL_ZONES,
+        "guidance": get_coastal_evacuation_guidance(reg_id, shelters),
+    }
+
+
+@app.get("/api/v1/transport/dashboard")
+def get_gov_transport_dashboard(
+    region_id: Optional[str] = None,
+    user: Dict[str, Any] = Depends(require_roles("transport_officer", "depot_manager", "district_officer", "commander", "gov_admin", "admin")),
+):
+    from raksh_path.core.domain_modules import get_transport_dashboard
+    from raksh_path.core.security import require_jurisdiction_access
+    if region_id:
+        require_jurisdiction_access(user, region_id)
+    return get_transport_dashboard(region_id)
+
+
+@app.post("/api/v1/transport/disruptions/{disruption_id}/confirm")
+def confirm_gov_transport_disruption(
+    disruption_id: str,
+    payload: Dict[str, Any],
+    user: Dict[str, Any] = Depends(require_roles("transport_officer", "depot_manager", "district_officer", "commander", "gov_admin", "admin")),
+):
+    from raksh_path.core.domain_modules import confirm_transport_disruption
+    action = payload.get("action", "confirm_diversion")
+    try:
+        updated = confirm_transport_disruption(disruption_id, action, user["sub"], payload.get("diversion_note"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if not updated:
+        raise HTTPException(status_code=404, detail="Disruption not found")
+    return {"success": True, "disruption": updated}
 
 
 @app.get("/ops/status")
@@ -757,9 +819,68 @@ def get_integrations_status():
     return {"success": True, "adapters": emergency_services.get_integration_adapters_status()}
 
 
+@app.get("/api/v1/sources/health")
+def get_v1_sources_health():
+    from raksh_path.core.hazard_schema import get_freshness_limit_sec
+    sources = adapter_registry.list_health()
+    for s in sources:
+        s["freshness_limit_sec"] = get_freshness_limit_sec(s.get("source_id"), s.get("category"))
+    return {
+        "environment": mode_manager.environment,
+        "operating_mode": mode_manager.mode,
+        "sources": sources,
+    }
+
+
 @app.get("/disasters")
 def get_disasters():
     return {"success": True, "disasters": hazard_registry.list_catalog()}
+
+
+@app.get("/api/v1/travel-modes")
+def list_v1_travel_modes(
+    region_id: Optional[str] = None,
+    selected_mode: str = "auto",
+    origin_lat: Optional[float] = None,
+    origin_lon: Optional[float] = None,
+    dest_lat: Optional[float] = None,
+    dest_lon: Optional[float] = None,
+    user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+):
+    from raksh_path.core.travel_modes import TRAVEL_MODES, detect_travel_context
+    role = user.get("role", "citizen") if user else "citizen"
+    ctx = detect_travel_context(
+        selected_mode=selected_mode,
+        region_id=region_id,
+        origin_lat=origin_lat,
+        origin_lon=origin_lon,
+        dest_lat=dest_lat,
+        dest_lon=dest_lon,
+        user_role=role,
+    )
+    visible_modes = [
+        m for m in TRAVEL_MODES
+        if not m.get("restricted_roles") or role in m["restricted_roles"]
+    ]
+    return {"modes": visible_modes, "context": ctx}
+
+
+@app.get("/api/v1/map/risk-overlay")
+def get_v1_risk_overlay(region_id: Optional[str] = None):
+    from raksh_path.core.risk_classifier import build_risk_overlay
+    reg_id = region_id or DEFAULT_REGION_ID
+    raw_incidents = [i for i in get_all_incidents() if i.get("region_id") == reg_id]
+    filtered = mode_manager.filter_records_for_mode(raw_incidents, include_synthetic_in_hybrid=True)
+    omw = adapter_registry.adapters.get("open_meteo_weather")
+    has_weather = bool(omw and omw.last_result and omw.last_result.is_live_verified)
+    overlay = build_risk_overlay(
+        filtered,
+        has_recent_weather=has_weather,
+        allow_synthetic=mode_manager.allows_synthetic(),
+    )
+    overlay["region_id"] = reg_id
+    overlay["operating_mode"] = mode_manager.mode
+    return overlay
 
 
 # ----------------- LIVE DATA SOURCES & IOT SENSORS (MODULE 1) -----------------
@@ -2024,6 +2145,9 @@ def get_nearby_places(
         if dist_km > max_km:
             continue
         verified = bool(h.get("bed_availability_verified", False))
+        reception = h.get("reception_phone") or h.get("phone") or h.get("contact")
+        if str(reception or "").strip() in ("108", "112", "1078"):
+            reception = None
         places.append({
             "id": h.get("id"),
             "kind": "hospital",
@@ -2033,7 +2157,10 @@ def get_nearby_places(
             "distance_km": dist_km,
             "distance_type": "straight_line",
             "address": h.get("address") or f"{reg.get('name', region_id)}, {reg.get('state', '')}".strip(", "),
-            "phone": h.get("phone") or "108",
+            "reception_phone": reception,
+            "phone": reception,
+            "emergency_helplines": ["112", "108"],
+            "availability_status": "Verified capacity" if verified else "Availability not verified — call hospital to confirm.",
             "last_verified_at": h.get("last_verified_at") or None,
             "bed_availability_verified": verified,
             "live_beds": {
