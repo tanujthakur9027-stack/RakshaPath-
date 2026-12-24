@@ -35,6 +35,13 @@ export default function CitizenPortalView({
 }) {
   const [safetySummary, setSafetySummary] = useState(null);
   const [shelters, setShelters] = useState([]);
+  const [searchOtherAreas, setSearchOtherAreas] = useState(false);
+
+  const refCoords = React.useMemo(() => {
+    if (Array.isArray(originCoords) && originCoords.length >= 2) return originCoords;
+    if (Array.isArray(mapCenter) && mapCenter.length >= 2) return mapCenter;
+    return null;
+  }, [originCoords, mapCenter]);
 
   useEffect(() => {
     let active = true;
@@ -60,24 +67,50 @@ export default function CitizenPortalView({
     { number: '1078', label: 'NDMA Disaster Control', desc: 'Disaster management helpline', badge: 'RESCUE HELPLINE', btn: 'bg-[#202124] hover:bg-black' },
   ];
 
-  // Strictly filter hospitals & shelters to the active city/district (within 60 km of mapCenter)
+  // Strictly filter hospitals & shelters to the active city/district & sort by distance
   const regionHospitals = React.useMemo(() => {
     const list = Array.isArray(hospitals) ? hospitals : [];
-    const byDistrict = list.filter(
-      (h) => !h.district || String(h.district).toLowerCase() === String(selectedDistrict || '').toLowerCase()
-    );
-    if (!Array.isArray(mapCenter) || mapCenter.length < 2) return byDistrict;
-    return byDistrict.filter((h) => h.lat == null || h.lon == null || haversineKm(h.lat, h.lon, mapCenter[1], mapCenter[0]) <= 60);
-  }, [hospitals, selectedDistrict, mapCenter]);
+    const withDist = list.map((h) => {
+      const dist =
+        refCoords && h.lat != null && h.lon != null
+          ? haversineKm(h.lat, h.lon, refCoords[1], refCoords[0])
+          : null;
+      return { ...h, distanceKm: dist };
+    });
+    const filtered = searchOtherAreas
+      ? withDist
+      : withDist.filter((h) => {
+          const districtMatch =
+            h.district &&
+            selectedDistrict &&
+            String(h.district).toLowerCase() === String(selectedDistrict).toLowerCase();
+          const withinRange = h.distanceKm != null && h.distanceKm <= 35;
+          return districtMatch || withinRange;
+        });
+    return filtered.sort((a, b) => (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999));
+  }, [hospitals, selectedDistrict, refCoords, searchOtherAreas]);
 
   const regionShelters = React.useMemo(() => {
     const list = Array.isArray(shelters) ? shelters : [];
-    const byDistrict = list.filter(
-      (s) => !s.district || String(s.district).toLowerCase() === String(selectedDistrict || '').toLowerCase()
-    );
-    if (!Array.isArray(mapCenter) || mapCenter.length < 2) return byDistrict;
-    return byDistrict.filter((s) => s.lat == null || s.lon == null || haversineKm(s.lat, s.lon, mapCenter[1], mapCenter[0]) <= 60);
-  }, [shelters, selectedDistrict, mapCenter]);
+    const withDist = list.map((s) => {
+      const dist =
+        refCoords && s.lat != null && s.lon != null
+          ? haversineKm(s.lat, s.lon, refCoords[1], refCoords[0])
+          : null;
+      return { ...s, distanceKm: dist };
+    });
+    const filtered = searchOtherAreas
+      ? withDist
+      : withDist.filter((s) => {
+          const districtMatch =
+            s.district &&
+            selectedDistrict &&
+            String(s.district).toLowerCase() === String(selectedDistrict).toLowerCase();
+          const withinRange = s.distanceKm != null && s.distanceKm <= 35;
+          return districtMatch || withinRange;
+        });
+    return filtered.sort((a, b) => (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999));
+  }, [shelters, selectedDistrict, refCoords, searchOtherAreas]);
 
   return (
     <div className="flex-1 overflow-y-auto bg-[#FFF9F5] text-[#202124] font-sans pb-24 md:pb-12">
@@ -209,29 +242,59 @@ export default function CitizenPortalView({
 
           <div className="lg:col-span-5 space-y-5">
             <div className="raksha-card p-5 space-y-3">
-              <div className="flex items-center justify-between border-b border-[#F0E5DD] pb-2.5">
+              <div className="flex items-center justify-between border-b border-[#F0E5DD] pb-2.5 gap-2">
                 <div className="flex items-center gap-2">
                   <Home className="w-5 h-5 text-[#F28C45]" />
                   <h3 className="text-sm font-bold text-[#202124]">Nearby Emergency Shelters</h3>
                 </div>
-                <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">
-                  {regionShelters.length} LISTED
-                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSearchOtherAreas((v) => !v)}
+                    className="text-[10px] font-bold text-[#E87532] hover:underline"
+                  >
+                    {searchOtherAreas ? 'Nearby only' : 'Search other areas'}
+                  </button>
+                  <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">
+                    {regionShelters.length} LISTED
+                  </span>
+                </div>
               </div>
               {regionShelters.length === 0 ? (
-                <div className="text-xs text-[#737373]">No shelter registry records for this region.</div>
+                <div className="text-xs text-[#737373]">No shelter registry records for {selectedDistrict}.</div>
               ) : (
                 <div className="space-y-2.5">
                   {regionShelters.map((sh) => (
-                    <div key={sh.id} className="p-3 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-xs space-y-1">
+                    <div key={sh.id} className="p-3 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-xs space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-[#202124]">{sh.name}</span>
-                        <span className="px-2 py-0.5 rounded-lg text-[10px] font-extrabold bg-amber-100 text-amber-950 border border-amber-400 uppercase">
+                        <span className="px-2 py-0.5 rounded-lg text-[10px] font-extrabold bg-amber-100 text-amber-950 border border-amber-400 uppercase shrink-0">
                           {sh.is_live_verified ? sh.status : 'DEMO / SEED DATA'}
                         </span>
                       </div>
                       <div className="text-[11px] text-[#737373]">
-                        Available Beds: <b className="text-[#E87532]">{sh.capacity_available}</b> / {sh.capacity_total} • Contact: {sh.contact || '1077'}
+                        {sh.address || sh.district || 'Address unknown'}
+                        {sh.distanceKm != null && ` • ${sh.distanceKm.toFixed(1)} km`}
+                      </div>
+                      <div className="text-[11px] text-[#737373]">
+                        Capacity: <b className="text-[#E87532]">{sh.capacity_available ?? 'Unknown'}</b> / {sh.capacity_total ?? 'Unknown'} •
+                        Water: <b>{sh.drinking_water ?? 'Unknown'}</b> • Food: <b>{sh.food_available ?? 'Unknown'}</b> •
+                        Washroom: <b>{sh.washroom ?? 'Unknown'}</b> • Medical: <b>{sh.medical_assistance ?? 'Unknown'}</b> •
+                        Wheelchair: <b>{sh.wheelchair_accessible ?? 'Unknown'}</b>
+                      </div>
+                      <div className="flex items-center justify-between pt-1 text-[11px]">
+                        <span className="text-[#737373]">
+                          Contact: {sh.contact || '1077'} • Updated: {sh.updated_at ? new Date(sh.updated_at).toLocaleDateString() : 'Unknown'}
+                        </span>
+                        {onFindRouteView && (
+                          <button
+                            type="button"
+                            onClick={() => onFindRouteView(sh)}
+                            className="px-2.5 py-1 rounded-lg bg-[#FCE9DD] text-[#E87532] font-bold hover:bg-[#F6B17A]/40"
+                          >
+                            Navigate
+                          </button>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -239,7 +302,7 @@ export default function CitizenPortalView({
               )}
             </div>
 
-            {/* Hospitals with prominent DEMO / SEED DATA label (Issue 17) */}
+            {/* Hospitals with prominent DEMO / SEED DATA label & unverified availability notice */}
             <div className="raksha-card p-5 space-y-4">
               <div className="flex items-center justify-between border-b border-[#F0E5DD] pb-3 gap-2">
                 <div className="flex items-center gap-2">
@@ -247,40 +310,75 @@ export default function CitizenPortalView({
                   <h3 className="text-sm font-bold text-[#202124]">Emergency Hospitals</h3>
                 </div>
                 <span className="text-xs px-3 py-1 rounded-lg bg-amber-100 text-amber-950 border border-amber-400 font-extrabold">
-                  {regionHospitals[0]?.bed_availability_verified ? 'LIVE HMIS' : 'DEMO / SEED DATA'}
+                  {regionHospitals[0]?.bed_availability_verified ? 'LIVE HMIS' : 'DEMO / UNVERIFIED'}
                 </span>
               </div>
-              {!regionHospitals[0]?.bed_availability_verified && (
-                <div className="text-xs font-semibold text-amber-950 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl">
-                  Reference capacity, not live. Live hospital HMIS is not integrated.
+              {regionHospitals.length === 0 ? (
+                <div className="text-xs text-[#737373]">No nearby hospital records found for {selectedDistrict}.</div>
+              ) : (
+                <div className="space-y-3">
+                  {regionHospitals.slice(0, 6).map((h) => (
+                    <div key={h.id || h.name} className="p-3.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-bold text-[#202124]">{h.name}</div>
+                          <div className="text-[11px] text-[#737373]">
+                            {h.address || h.district || 'Address unavailable'}
+                            {h.distanceKm != null && ` • ${h.distanceKm.toFixed(1)} km (~${Math.max(3, Math.round(h.distanceKm * 2.5))} min)`}
+                          </div>
+                        </div>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border border-[#F0E5DD] text-[#737373] shrink-0">
+                          {h.bed_availability_verified ? 'Verified' : 'Unverified'}
+                        </span>
+                      </div>
+
+                      {h.bed_availability_verified ? (
+                        <div className="grid grid-cols-3 gap-2 pt-1 text-center font-mono">
+                          <div className="p-1.5 rounded-xl bg-white border border-[#F0E5DD]">
+                            <span className="text-[9px] text-[#737373] block uppercase">Trauma</span>
+                            <span className="text-xs font-bold text-emerald-700">{h.beds_trauma_avail ?? 'Unknown'}</span>
+                          </div>
+                          <div className="p-1.5 rounded-xl bg-white border border-[#F0E5DD]">
+                            <span className="text-[9px] text-[#737373] block uppercase">ICU Beds</span>
+                            <span className="text-xs font-bold text-[#E87532]">{h.beds_icu_avail ?? 'Unknown'}</span>
+                          </div>
+                          <div className="p-1.5 rounded-xl bg-white border border-[#F0E5DD]">
+                            <span className="text-[9px] text-[#737373] block uppercase">General</span>
+                            <span className="text-xs font-bold text-[#202124]">{h.beds_general_avail ?? 'Unknown'}</span>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="text-[11px] font-semibold text-amber-900 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-xl">
+                          Availability not verified — call hospital to confirm.
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between gap-2 pt-1 text-[11px]">
+                        <span className="text-[#737373]">
+                          Contact: {h.contact || '108'} • Ambulance: {h.ambulance_available ?? 'Unknown'}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <a
+                            href={`tel:${h.contact || '108'}`}
+                            className="px-2.5 py-1 rounded-lg bg-white border border-[#F0E5DD] text-[#202124] font-bold hover:border-[#F28C45]"
+                          >
+                            Call
+                          </a>
+                          {onFindRouteView && (
+                            <button
+                              type="button"
+                              onClick={() => onFindRouteView(h)}
+                              className="px-2.5 py-1 rounded-lg bg-[#FCE9DD] text-[#E87532] font-bold hover:bg-[#F6B17A]/40"
+                            >
+                              Navigate
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
-              <div className="space-y-3">
-                {regionHospitals.slice(0, 4).map((h) => (
-                  <div key={h.id || h.name} className="p-3.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] space-y-2">
-                    <div>
-                      <div className="text-xs font-bold text-[#202124]">{h.name}</div>
-                      <div className="text-[11px] text-[#737373]">
-                        Contact: {h.contact || '108'}
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-3 gap-2 pt-1 text-center font-mono">
-                      <div className="p-1.5 rounded-xl bg-white border border-[#F0E5DD]">
-                        <span className="text-[9px] text-[#737373] block uppercase">Trauma</span>
-                        <span className="text-xs font-bold text-emerald-700">{h.beds_trauma_avail ?? 'N/A'}</span>
-                      </div>
-                      <div className="p-1.5 rounded-xl bg-white border border-[#F0E5DD]">
-                        <span className="text-[9px] text-[#737373] block uppercase">ICU Beds</span>
-                        <span className="text-xs font-bold text-[#E87532]">{h.beds_icu_avail ?? 'N/A'}</span>
-                      </div>
-                      <div className="p-1.5 rounded-xl bg-white border border-[#F0E5DD]">
-                        <span className="text-[9px] text-[#737373] block uppercase">General</span>
-                        <span className="text-xs font-bold text-[#202124]">{h.beds_general_avail ?? 'N/A'}</span>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
             </div>
 
             {/* De-duplicated Hazard Report Link (Issue 21) */}

@@ -975,7 +975,16 @@ export const api = {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      return { success: false, status: res.status, coordinates_available: false, detail: data.detail || 'Share link unavailable.' };
+      const inferredStatus =
+        data.link_status ||
+        (res.status === 404 ? 'unavailable' : res.status === 410 ? 'expired' : 'error');
+      return {
+        success: false,
+        status: res.status,
+        link_status: inferredStatus,
+        coordinates_available: false,
+        detail: data.detail || 'Share link unavailable.',
+      };
     }
     return data;
   },

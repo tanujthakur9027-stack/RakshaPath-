@@ -2099,6 +2099,7 @@ def create_family_trip_share(payload: Dict[str, Any]):
 @app.get("/shares/{share_id}")
 def get_family_trip_share(share_id: str):
     """Returns active, non-expired share coordinates; revoked/expired links return 410 Gone."""
+    from fastapi.responses import JSONResponse
     share = emergency_services.get_live_share(share_id)
     if not share:
         raise HTTPException(status_code=404, detail="Share link not found")
@@ -2111,11 +2112,17 @@ def get_family_trip_share(share_id: str):
     except Exception:
         is_expired = True
     if not share.get("active") or is_expired:
-        raise HTTPException(
+        link_status = "expired" if is_expired else "revoked"
+        return JSONResponse(
             status_code=410,
-            detail="Location sharing has stopped or expired. Coordinates are unavailable.",
+            content={
+                "success": False,
+                "coordinates_available": False,
+                "link_status": link_status,
+                "detail": "This sharing link has expired." if is_expired else "Location sharing was stopped by the traveller.",
+            },
         )
-    return {"success": True, "coordinates_available": True, "share": share}
+    return {"success": True, "coordinates_available": True, "link_status": "active", "share": share}
 
 
 @app.patch("/shares/{share_id}")

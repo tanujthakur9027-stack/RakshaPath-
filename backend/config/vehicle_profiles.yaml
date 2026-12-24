@@ -101,3 +101,31 @@ profiles:
     min_road_width_m: 2.8
     capabilities: ["civilian_mass_transit"]
     fleet_count_default: 0
+
+  bike:
+    class_id: "bike"
+    display_name: "Bike / Scooty"
+    safe_wading_depth_m: 0.10
+    critical_wading_depth_m: 0.15
+    soft_transition_k: 24.0
+    avg_speed_kph: 28.0
+    flood_speed_penalty_factor: 0.45
+    max_weight_tonnes: 0.3
+    max_height_m: 1.5
+    min_road_width_m: 1.0
+    capabilities: ["civilian_two_wheeler"]
+    fleet_count_default: 0
+
+  auto:
+    class_id: "auto"
+    display_name: "Auto Rickshaw"
+    safe_wading_depth_m: 0.12
+    critical_wading_depth_m: 0.18
+    soft_transition_k: 22.0
+    avg_speed_kph: 26.0
+    flood_speed_penalty_factor: 0.50
+    max_weight_tonnes: 0.8
+    max_height_m: 1.8
+    min_road_width_m: 1.8
+    capabilities: ["civilian_three_wheeler"]
+    fleet_count_default: 0
