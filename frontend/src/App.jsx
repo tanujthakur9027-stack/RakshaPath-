@@ -23,6 +23,8 @@ import FleetTerminalView from './components/FleetTerminalView';
 import EngineeringLabView from './components/EngineeringLabView';
 import NationalDashboardView from './components/NationalDashboardView';
 import OpsStatusView from './components/OpsStatusView';
+import GovTransportDashboardView from './components/GovTransportDashboardView';
+import CompanyDashboardView from './components/CompanyDashboardView';
 import { ShieldAlert, ArrowLeft } from 'lucide-react';
 import { api } from './api/client';
 import { realtimeClient } from './api/realtimeClient';
@@ -45,6 +47,8 @@ const ALL_VIEWS = [
   'national',
   'ops',
   'simulation',
+  'transport',
+  'company',
 ];
 
 const OPS_MODULES = [
@@ -77,6 +81,18 @@ const OPS_MODULES = [
     label: 'Simulation Lab',
     desc: 'SimPy benchmarks, physics & BOM',
     roles: ['commander', 'admin'],
+  },
+  {
+    id: 'transport',
+    label: 'Gov Transport',
+    desc: 'Public bus depots & disruptions',
+    roles: ['transport_officer', 'depot_manager', 'district_officer', 'commander', 'gov_admin', 'admin'],
+  },
+  {
+    id: 'company',
+    label: 'Company Fleet',
+    desc: 'Org-isolated fleet, zones & B2B API',
+    roles: ['company_admin', 'fleet_manager', 'safety_officer', 'admin'],
   },
 ];
 
@@ -863,6 +879,16 @@ export default function App() {
       {/* 11. Simulation Lab (Commander/Admin) */}
       {!isOpsRestricted && activeView === 'simulation' && (
         <EngineeringLabView onSwitchToOfficer={() => handleSelectView('officer')} />
+      )}
+
+      {/* 11b. Gov Transport Dashboard */}
+      {!isOpsRestricted && activeView === 'transport' && (
+        <GovTransportDashboardView currentCityId={currentCityId} currentUser={currentUser} />
+      )}
+
+      {/* 11c. Company Enterprise Dashboard */}
+      {!isOpsRestricted && activeView === 'company' && (
+        <CompanyDashboardView currentUser={currentUser} />
       )}
 
       {/* 12. Officer Command Center (Dispatcher+) */}

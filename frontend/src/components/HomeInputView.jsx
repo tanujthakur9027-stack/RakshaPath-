@@ -140,6 +140,7 @@ export default function HomeInputView({
 
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [showAdvancedRouteOptions, setShowAdvancedRouteOptions] = useState(false);
+  const [travelMode, setTravelMode] = useState('auto');
   const [formError, setFormError] = useState('');
   const [isRouting, setIsRouting] = useState(false);
 
@@ -258,36 +259,54 @@ export default function HomeInputView({
       kind: 'Relief Shelter',
     }));
 
+    const refLat = Array.isArray(userGpsCoords) && userGpsCoords.length >= 2 ? userGpsCoords[1] : null;
+    const refLon = Array.isArray(userGpsCoords) && userGpsCoords.length >= 2 ? userGpsCoords[0] : null;
+    const distKm = (lat, lon) => {
+      if (refLat == null || refLon == null || lat == null || lon == null) return null;
+      const toRad = (d) => (d * Math.PI) / 180;
+      const dLat = toRad(lat - refLat);
+      const dLon = toRad(lon - refLon);
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(refLat)) * Math.cos(toRad(lat)) * Math.sin(dLon / 2) ** 2;
+      return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    };
+
     const hospOpts = (hospitals || [])
       .filter((h) => h.lat && h.lon && !nodeOpts.some((n) => n.name === h.name))
-      .map((h) => ({
-        key: `HP_${h.id || h.name}`,
-        id: null,
-        name: h.name,
-        sub: `${selectedDistrict} • Reference Hospital`,
-        category: 'Hospital',
-        lat: h.lat,
-        lon: h.lon,
-        district: selectedDistrict,
-        kind: 'Hospital',
-      }));
+      .map((h) => {
+        const d = distKm(h.lat, h.lon);
+        return {
+          key: `HP_${h.id || h.name}`,
+          id: null,
+          name: h.name,
+          sub: `${h.district || selectedDistrict} • ${d != null ? `${d.toFixed(1)} km` : 'Hospital'}`,
+          category: 'Hospital',
+          lat: h.lat,
+          lon: h.lon,
+          district: h.district || selectedDistrict,
+          kind: 'Hospital',
+          distanceKm: d,
+        };
+      });
 
-    const combined = [...hospOpts, ...shelterOpts, ...nodeOpts];
+    const combined = [...hospOpts, ...shelterOpts, ...nodeOpts].map((item) => ({
+      ...item,
+      distanceKm: item.distanceKm ?? distKm(item.lat, item.lon),
+    }));
     const filteredByTab =
       destFilter === 'all' ? combined : combined.filter((item) => item.kind === destFilter);
 
-    const cityFirst = [
-      ...filteredByTab.filter((i) => i.district === selectedDistrict),
-      ...filteredByTab.filter((i) => i.district !== selectedDistrict),
-    ];
+    const localOnly = filteredByTab
+      .filter((i) => i.district === selectedDistrict || (i.distanceKm != null && i.distanceKm <= 35))
+      .sort((a, b) => (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999));
 
-    if (!destQuery.trim()) return cityFirst.slice(0, 9);
+    if (!destQuery.trim()) return localOnly.slice(0, 9);
     const q = destQuery.toLowerCase();
     return combined
       .filter((item) => destFilter === 'all' || item.kind === destFilter)
-      .filter((item) => item.name.toLowerCase().includes(q) || item.sub.toLowerCase().includes(q))
+      .filter((item) => item.name.toLowerCase().includes(q) || item.sub.toLowerCase().includes(q) || (item.district || '').toLowerCase().includes(q))
+      .sort((a, b) => (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999))
       .slice(0, 9);
-  }, [shelters, hospitals, destFilter, destQuery, selectedDistrict]);
+  }, [shelters, hospitals, destFilter, destQuery, selectedDistrict, userGpsCoords]);
 
   const selectedOriginNode = originNodeId ? NETWORK_NODES[originNodeId] : null;
   const selectedDestNode = destNodeId ? NETWORK_NODES[destNodeId] : null;
@@ -835,6 +854,35 @@ export default function HomeInputView({
 
           {showAdvancedRouteOptions && (
             <div className="space-y-3 pt-2 border-t border-[#F0E5DD]">
+              <div>
+                <div className="text-[11px] font-bold text-[#202124] mb-1.5">
+                  Contextual Travel Mode <span className="font-normal text-[#737373]">(Automatic by default; does not change account permissions)</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { id: 'auto', label: 'Automatic (Default)' },
+                    { id: 'mountain', label: 'Mountain Travel' },
+                    { id: 'coastal', label: 'Coastal & Flood' },
+                    { id: 'urban', label: 'Urban Travel' },
+                    { id: 'public_transport', label: 'Public Transport' },
+                    { id: 'commercial_fleet', label: 'Commercial Fleet' },
+                    ...((currentUser?.role && currentUser.role !== 'citizen') ? [{ id: 'emergency_response', label: 'Emergency Response' }] : []),
+                  ].map((tm) => (
+                    <button
+                      key={tm.id}
+                      type="button"
+                      onClick={() => setTravelMode(tm.id)}
+                      className={`px-2.5 py-1 rounded-xl border text-[11px] font-bold transition ${
+                        travelMode === tm.id
+                          ? 'bg-[#F28C45] text-white border-[#E87532]'
+                          : 'bg-[#FFF9F5] text-[#737373] border-[#F0E5DD] hover:text-[#202124]'
+                      }`}
+                    >
+                      {tm.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               {terrainWarning && (
                 <div className="p-3 rounded-2xl bg-yellow-50 border border-yellow-200 text-yellow-900 text-xs flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-yellow-700" />

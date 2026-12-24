@@ -56,7 +56,7 @@ export default function Header({
 
   const mobileTabs = [
     { id: 'home', label: 'Home', icon: Home },
-    { id: 'alerts', label: 'Alerts', icon: Bell },
+    { id: 'alerts', label: 'Alerts', icon: Bell, badge: incidentsCount > 0 ? incidentsCount : null },
     { id: 'reports', label: 'Report', icon: FileWarning },
     { id: 'nearby', label: 'Nearby', icon: Building2 },
     { id: 'profile', label: 'Profile', icon: User },
@@ -93,7 +93,7 @@ export default function Header({
                       className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold border whitespace-nowrap ${connStatus.tone}`}
                     >
                       <span className={`w-2 h-2 rounded-full ${connStatus.dot}`} />
-                      <span>{connStatus.label === 'Demo data' ? 'Demo Mode' : connStatus.label}</span>
+                      <span>{connStatus.label === 'Demo data' ? 'Advisory Data' : connStatus.label}</span>
                     </span>
                   ) : (
                     <>
