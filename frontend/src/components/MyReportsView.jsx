@@ -545,36 +545,53 @@ export default function MyReportsView({
             </div>
           ) : (
             <div className="space-y-3">
-              {reports.map((r) => (
-                <div key={r.id || r.client_report_id} className="raksha-card p-4 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-bold text-[#202124] capitalize">
-                      {(r.hazard_type || 'hazard').replace('_', ' ')}
-                    </span>
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase border ${
-                        r.verification_status === 'verified'
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : r.verification_status === 'rejected'
-                          ? 'bg-red-50 text-red-700 border-red-200'
-                          : 'bg-yellow-50 text-yellow-800 border-yellow-200'
-                      }`}
-                    >
-                      {r.verification_status === 'pending' || !r.verification_status
-                        ? 'Unverified'
-                        : r.verification_status}
-                    </span>
+              {reports.map((r) => {
+                const statusMap = {
+                  pending: 'Submitted',
+                  under_verification: 'Under Verification',
+                  community_confirmed: 'Community Confirmed',
+                  verified: 'Authority Verified',
+                  action_in_progress: 'Action in Progress',
+                  resolved: 'Resolved',
+                  rejected: 'Rejected',
+                  duplicate: 'Duplicate',
+                };
+                const statusLabel = statusMap[r.verification_status] || 'Submitted';
+                return (
+                  <div key={r.id || r.client_report_id} className="raksha-card p-4 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-[#202124] capitalize">
+                        {(r.hazard_type || 'hazard').replace(/_/g, ' ')}
+                      </span>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase border ${
+                          r.verification_status === 'verified' || r.verification_status === 'resolved'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : r.verification_status === 'rejected'
+                            ? 'bg-red-50 text-red-700 border-red-200'
+                            : 'bg-yellow-50 text-yellow-800 border-yellow-200'
+                        }`}
+                      >
+                        {statusLabel}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#737373]">{r.description || r.notes || 'Observation uploaded'}</p>
+                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#737373] pt-1">
+                      <span className="font-mono text-[#202124]">{r.id}</span>
+                      <span className="flex items-center gap-1">
+                        <Clock className="w-3 h-3" />
+                        {r.created_at ? new Date(r.created_at).toLocaleString() : 'Recent'}
+                      </span>
+                      {r.lat != null && r.lon != null && (
+                        <span>
+                          {Number(r.lat).toFixed(4)}, {Number(r.lon).toFixed(4)}
+                        </span>
+                      )}
+                      {r.water_depth_cm > 0 && <span>Water: {r.water_depth_cm} cm</span>}
+                    </div>
                   </div>
-                  <p className="text-xs text-[#737373]">{r.description || r.notes || 'Observation uploaded'}</p>
-                  <div className="flex items-center gap-3 text-[11px] text-[#737373] pt-1">
-                    <span className="flex items-center gap-1">
-                      <Clock className="w-3 h-3" />
-                      {r.created_at ? new Date(r.created_at).toLocaleString() : 'Recent'}
-                    </span>
-                    <span>Water: {r.water_depth_cm ?? 0} cm</span>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
 
               {incidents.slice(0, 5).map((inc) => (
                 <div key={inc.id} className="raksha-card p-4 space-y-1">
