@@ -150,7 +150,7 @@ async def lifespan(application: FastAPI):
     init_db()
     iot_registry.ensure_seeded()
     emergency_services.ensure_shelters_seeded()
-    if not flood_model.load():
+    if not flood_model.load() and mode_manager.synthetic_scenarios_active:
         logger.info("Training initial flood model on startup...")
         flood_model.train_and_evaluate(n_samples=2500)
     worker_task = asyncio.create_task(_background_sensor_sync_loop())

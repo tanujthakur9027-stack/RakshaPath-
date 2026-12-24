@@ -44,6 +44,9 @@ class EmergencyServicesHub:
         self._shelters_seeded = False
 
     def ensure_shelters_seeded(self) -> None:
+        from raksh_path.core.operating_mode import mode_manager
+        if not mode_manager.synthetic_scenarios_active:
+            return
         if self._shelters_seeded:
             return
         existing = {s["id"] for s in get_shelters()}
