@@ -1,7 +1,7 @@
 /**
  * RakshaPath 3.0 Unified API Client
  * Communicates with FastAPI backend (with Bearer auth & WebSocket sync) and
- * provides transparent Embedded Engine fallback for standalone Vercel Edge demos.
+ * permits Embedded Engine fallbacks only when explicitly enabled for demos.
  */
 import {
   NETWORK_NODES,
@@ -14,8 +14,13 @@ import {
 import { realtimeClient } from './realtimeClient';
 import { haversineKm, computeConsistentEta } from './reportUtils';
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+const CONFIGURED_API_BASE = import.meta.env.VITE_API_BASE_URL?.trim();
+if (import.meta.env.PROD && !CONFIGURED_API_BASE) {
+  throw new Error('VITE_API_BASE_URL is required for production builds.');
+}
+const API_BASE = CONFIGURED_API_BASE || 'http://localhost:8000';
 const OSRM_BASE = import.meta.env.VITE_OSRM_BASE_URL || 'https://router.project-osrm.org';
+const DEMO_FALLBACKS_ENABLED = import.meta.env.VITE_ENABLE_DEMO_FALLBACKS === 'true';
 const AUTH_STORAGE_KEY = 'rakshapath_auth_session';
 const OFFLINE_REPORTS_KEY = 'rakshapath_offline_field_reports';
 const OSRM_ROUTE_CACHE = new Map();
@@ -99,7 +104,8 @@ export const api = {
       const session = { access_token: data.access_token, user: data.user };
       saveStoredSession(session);
       return session;
-    } catch {
+    } catch (error) {
+      if (!DEMO_FALLBACKS_ENABLED) throw error;
       const fallbackSession = {
         access_token: null,
         user: {
@@ -889,7 +895,11 @@ export const api = {
         };
       }
 
-      // Straight-line degraded fallback when both backend & OSRM fail
+      if (!DEMO_FALLBACKS_ENABLED) {
+        throw new Error(`Live routing is unavailable (OSRM: ${osrmError || 'unavailable'}).`);
+      }
+
+      // Explicit demo-only straight-line fallback when both backend & OSRM fail
       const fallback = computeUnifiedRoute(source, target, vehicle, waterDepth, damage, debris, incidents || dynamicIncidents);
       return {
         ...fallback,
@@ -901,6 +911,10 @@ export const api = {
         osrm_error: osrmError || 'osrm_unavailable',
         banner: 'Road routing unavailable. Straight-line reference only',
       };
+    }
+
+    if (!DEMO_FALLBACKS_ENABLED) {
+      throw new Error('Live routing requires valid origin and destination coordinates.');
     }
 
     const fallback = computeUnifiedRoute(source, target, vehicle, waterDepth, damage, debris, incidents || dynamicIncidents);

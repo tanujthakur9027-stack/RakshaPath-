@@ -30,7 +30,15 @@ from fastapi import (
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
-from raksh_path.config import SCENARIOS_CONFIG, DATA_DIR, DEFAULT_REGION_ID
+from raksh_path.config import (
+    SCENARIOS_CONFIG,
+    DATA_DIR,
+    DEFAULT_REGION_ID,
+    APP_ENV,
+    BUILD_SHA,
+    CORS_ORIGINS,
+    validate_runtime_config,
+)
 from raksh_path.regions import region_manager
 from raksh_path.core.road_graph import graph_nodes_to_geojson_features
 from raksh_path.core.flood_model import flood_model
@@ -138,6 +146,7 @@ async def _background_sensor_sync_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
+    validate_runtime_config()
     init_db()
     iot_registry.ensure_seeded()
     emergency_services.ensure_shelters_seeded()
@@ -165,7 +174,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -180,6 +189,8 @@ def root():
     return {
         "app": "Raksh Path",
         "version": "3.0.0",
+        "environment": APP_ENV,
+        "build_sha": BUILD_SHA,
         "description": "Predictive Emergency Routing & Real-Time Collaborative Disaster Response Platform",
         "pilot_region": "Prayagraj, Uttar Pradesh, India",
         "operating_mode": mode_manager.mode,
@@ -531,6 +542,8 @@ def get_operational_status(user: Optional[Dict[str, Any]] = Depends(get_optional
         "success": True,
         "api_status": "healthy",
         "version": "3.0.0",
+        "environment": APP_ENV,
+        "build_sha": BUILD_SHA,
         "operating_mode": mode_manager.get_state(),
         "model": {
             "version": "flood_lightgbm_v2.1",
