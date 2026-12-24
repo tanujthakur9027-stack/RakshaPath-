@@ -1126,7 +1126,27 @@ export const VEHICLE_PROFILES = {
     max_debris_tolerance: 6.0,
     base_speed_kmh: 4.8,
     is_amphibious: false,
-    description: 'Pedestrian Evacuation & Safe Walkway Access'
+    description: 'Pedestrian walkways and footbridges; avoid deep or fast-flowing water'
+  },
+  bike: {
+    name: 'Bike / Scooty',
+    safe_wading_depth_cm: 10.0,
+    max_water_clearance_cm: 15.0,
+    max_damage_tolerance: 3.0,
+    max_debris_tolerance: 2.5,
+    base_speed_kmh: 28.0,
+    is_amphibious: false,
+    description: 'Two-wheeler; sensitive to waterlogging, potholes, and slippery roads'
+  },
+  auto: {
+    name: 'Auto Rickshaw',
+    safe_wading_depth_cm: 12.0,
+    max_water_clearance_cm: 18.0,
+    max_damage_tolerance: 3.5,
+    max_debris_tolerance: 3.0,
+    base_speed_kmh: 26.0,
+    is_amphibious: false,
+    description: 'Three-wheeler; low ground clearance and stability risk in water'
   },
   car: {
     name: 'Personal Car / Cab',
@@ -1136,7 +1156,17 @@ export const VEHICLE_PROFILES = {
     max_debris_tolerance: 3.5,
     base_speed_kmh: 40.0,
     is_amphibious: false,
-    description: 'Standard Passenger Car (Low Water Clearance)'
+    description: 'Standard passenger car; avoid submerged underpasses'
+  },
+  bus: {
+    name: 'Bus',
+    safe_wading_depth_cm: 35.0,
+    max_water_clearance_cm: 50.0,
+    max_damage_tolerance: 5.0,
+    max_debris_tolerance: 4.0,
+    base_speed_kmh: 32.0,
+    is_amphibious: false,
+    description: 'Transit bus; requires wider main roads and clear bridges'
   },
   ambulance: {
     name: 'Life Support Ambulance',

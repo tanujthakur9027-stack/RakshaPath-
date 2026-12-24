@@ -14,6 +14,7 @@ import {
   Layers,
   Crosshair,
   Globe,
+  Building2,
 } from 'lucide-react';
 import { SUPPORTED_LANGUAGES, t } from '../api/i18n';
 import { deriveConnectivityStatus, formatDisplayName } from '../api/reportUtils';
@@ -39,16 +40,26 @@ export default function Header({
   const [statusPopoverOpen, setStatusPopoverOpen] = useState(false);
 
   const formattedUserName = formatDisplayName(currentUser?.display_name || currentRole, currentUser?.role || 'citizen');
-  const roleLabel = (currentUser?.role || 'citizen').replace('_', ' ').toUpperCase();
+  const userRole = currentUser?.role || 'citizen';
+  const roleLabel = userRole.replace('_', ' ').toUpperCase();
   const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
   const connStatus = deriveConnectivityStatus({ isOnline, wsStatus, operatingMode });
 
   const primaryTabs = [
     { id: 'home', label: 'Home', shortLabel: 'Home', icon: Home },
     { id: 'route', label: 'Route', shortLabel: 'Route', icon: Route },
-    { id: 'reports', label: 'Reports', shortLabel: 'Reports', icon: FileWarning },
+    { id: 'reports', label: 'Reports', shortLabel: 'Report', icon: FileWarning },
     { id: 'alerts', label: 'Alerts', shortLabel: 'Alerts', icon: Bell, badge: incidentsCount > 0 ? incidentsCount : null },
+    { id: 'nearby', label: 'Nearby', shortLabel: 'Nearby', icon: Building2 },
     { id: 'profile', label: 'Profile', shortLabel: 'Profile', icon: User },
+  ];
+
+  const mobileTabs = [
+    { id: 'home', label: 'Home', icon: Home },
+    { id: 'alerts', label: 'Alerts', icon: Bell },
+    { id: 'reports', label: 'Report', icon: FileWarning },
+    { id: 'nearby', label: 'Nearby', icon: Building2 },
+    { id: 'profile', label: 'Profile', icon: User },
   ];
 
   const isOpsViewActive = allowedOpsTabs.some((tItem) => tItem.id === activeView);
@@ -77,31 +88,42 @@ export default function Header({
                   RakshaPath
                 </button>
                 <div className="relative hidden sm:inline-flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setStatusPopoverOpen(!statusPopoverOpen)}
-                    aria-expanded={statusPopoverOpen}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold border whitespace-nowrap ${connStatus.tone}`}
-                    title="Inspect connectivity & data source details"
-                  >
-                    <span className={`w-2 h-2 rounded-full ${connStatus.dot}`} />
-                    <span>Mode: {String(operatingMode || 'hybrid').toUpperCase()}</span>
-                    <span className="opacity-50">|</span>
-                    <span>Data: {connStatus.label === 'Demo data' ? 'Demo' : connStatus.label}</span>
-                  </button>
+                  {userRole === 'citizen' ? (
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold border whitespace-nowrap ${connStatus.tone}`}
+                    >
+                      <span className={`w-2 h-2 rounded-full ${connStatus.dot}`} />
+                      <span>{connStatus.label === 'Demo data' ? 'Demo Mode' : connStatus.label}</span>
+                    </span>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setStatusPopoverOpen(!statusPopoverOpen)}
+                        aria-expanded={statusPopoverOpen}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold border whitespace-nowrap ${connStatus.tone}`}
+                        title="Inspect connectivity & data source details"
+                      >
+                        <span className={`w-2 h-2 rounded-full ${connStatus.dot}`} />
+                        <span>Mode: {String(operatingMode || 'hybrid').toUpperCase()}</span>
+                        <span className="opacity-50">|</span>
+                        <span>Data: {connStatus.label === 'Demo data' ? 'Demo' : connStatus.label}</span>
+                      </button>
 
-                  {statusPopoverOpen && (
-                    <div className="absolute left-0 top-full mt-2 w-72 bg-white border border-[#F0E5DD] rounded-2xl shadow-xl p-3 z-50 text-xs text-[#202124] space-y-1.5">
-                      <div className="font-extrabold text-[#111827] border-b border-[#F0E5DD] pb-1">
-                        Data &amp; Connectivity Sources
-                      </div>
-                      <div className="flex justify-between"><span>Network:</span><b>{isOnline ? 'Online' : 'Offline'}</b></div>
-                      <div className="flex justify-between"><span>WebSocket:</span><b>{wsStatus === 'connected' ? 'Connected' : 'Polling fallback'}</b></div>
-                      <div className="flex justify-between"><span>OSRM Road Geometry:</span><b>Public / Configured</b></div>
-                      <div className="flex justify-between"><span>Open-Meteo / GloFAS:</span><b>Model forecast</b></div>
-                      <div className="flex justify-between"><span>Hospitals &amp; Shelters:</span><b>DEMO / SEED DATA</b></div>
-                      <div className="flex justify-between"><span>112/108/HMIS/NDMA:</span><b>Demonstration adapter</b></div>
-                    </div>
+                      {statusPopoverOpen && (
+                        <div className="absolute left-0 top-full mt-2 w-72 bg-white border border-[#F0E5DD] rounded-2xl shadow-xl p-3 z-50 text-xs text-[#202124] space-y-1.5">
+                          <div className="font-extrabold text-[#111827] border-b border-[#F0E5DD] pb-1">
+                            Data &amp; Connectivity Sources
+                          </div>
+                          <div className="flex justify-between"><span>Network:</span><b>{isOnline ? 'Online' : 'Offline'}</b></div>
+                          <div className="flex justify-between"><span>WebSocket:</span><b>{wsStatus === 'connected' ? 'Connected' : 'Polling fallback'}</b></div>
+                          <div className="flex justify-between"><span>OSRM Road Geometry:</span><b>Public / Configured</b></div>
+                          <div className="flex justify-between"><span>Open-Meteo / GloFAS:</span><b>Model forecast</b></div>
+                          <div className="flex justify-between"><span>Hospitals &amp; Shelters:</span><b>DEMO / SEED DATA</b></div>
+                          <div className="flex justify-between"><span>112/108/HMIS/NDMA:</span><b>Demonstration adapter</b></div>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
@@ -209,15 +231,17 @@ export default function Header({
               </select>
             </div>
 
-            <button
-              type="button"
-              onClick={onGeolocate}
-              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#FFF9F5] hover:bg-[#FCE9DD]/70 border border-[#F0E5DD] text-xs font-bold text-[#202124] transition"
-              title="Use my current GPS location"
-            >
-              <Crosshair className="w-3.5 h-3.5 text-[#F28C45]" />
-              <span className="hidden xl:inline">My GPS</span>
-            </button>
+            {activeView !== 'home' && (
+              <button
+                type="button"
+                onClick={onGeolocate}
+                className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#FFF9F5] hover:bg-[#FCE9DD]/70 border border-[#F0E5DD] text-xs font-bold text-[#202124] transition"
+                title="Use my current GPS location"
+              >
+                <Crosshair className="w-3.5 h-3.5 text-[#F28C45]" />
+                <span className="hidden xl:inline">My GPS</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -249,9 +273,9 @@ export default function Header({
         </div>
       </header>
 
-      {/* Mobile Bottom Navigation */}
-      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#F0E5DD] px-2 py-1.5 flex items-center justify-around shadow-lg">
-        {primaryTabs.slice(0, 4).map((tab) => {
+      {/* Mobile Bottom Navigation: Home | Alerts | Report | Nearby | Profile */}
+      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#F0E5DD] px-1.5 py-1.5 flex items-center justify-around shadow-lg">
+        {mobileTabs.map((tab) => {
           const Icon = tab.icon;
           const isActive =
             activeView === tab.id || (tab.id === 'alerts' && activeView === 'citizen');
@@ -263,28 +287,28 @@ export default function Header({
                 setMoreOpen(false);
                 onSelectView(tab.id);
               }}
-              className={`flex flex-col items-center justify-center px-2.5 py-1 rounded-xl min-w-[58px] transition ${
+              className={`flex flex-col items-center justify-center px-2 py-1 rounded-xl min-w-[54px] transition ${
                 isActive ? 'text-[#E87532] bg-[#FCE9DD]/60' : 'text-[#737373]'
               }`}
             >
               <Icon className="w-4 h-4" />
-              <span className="text-[10px] font-bold mt-0.5 truncate max-w-[68px]">{tab.shortLabel || tab.label}</span>
+              <span className="text-[10px] font-bold mt-0.5 truncate max-w-[60px]">{tab.label}</span>
             </button>
           );
         })}
 
-        <button
-          type="button"
-          onClick={() => setMoreOpen(!moreOpen)}
-          className={`flex flex-col items-center justify-center px-2.5 py-1 rounded-xl min-w-[58px] transition ${
-            moreOpen || activeView === 'profile' || isOpsViewActive
-              ? 'text-[#E87532] bg-[#FCE9DD]/60'
-              : 'text-[#737373]'
-          }`}
-        >
-          {moreOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
-          <span className="text-[10px] font-bold mt-0.5">More</span>
-        </button>
+        {allowedOpsTabs.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setMoreOpen(!moreOpen)}
+            className={`flex flex-col items-center justify-center px-2 py-1 rounded-xl min-w-[50px] transition ${
+              moreOpen || isOpsViewActive ? 'text-[#E87532] bg-[#FCE9DD]/60' : 'text-[#737373]'
+            }`}
+          >
+            {moreOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            <span className="text-[10px] font-bold mt-0.5">Ops</span>
+          </button>
+        )}
       </nav>
 
       {/* Mobile More Bottom Sheet */}

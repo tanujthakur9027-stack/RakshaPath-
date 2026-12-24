@@ -10,6 +10,7 @@ import {
   Mountain,
   Activity,
   Footprints,
+  Bike,
   Car,
   Ambulance,
   Truck,
@@ -26,7 +27,9 @@ import {
   Edit3,
   AlertTriangle,
   Smartphone,
+  SlidersHorizontal,
 } from 'lucide-react';
+import MapView from './MapView';
 import { CITY_PRESETS, NETWORK_NODES } from '../api/embeddedEngine';
 import { api } from '../api/client';
 import { formatDisplayName, haversineKm, autoDetectPriority } from '../api/reportUtils';
@@ -51,11 +54,13 @@ const HAZARDS = [
 ];
 
 const TRAVEL_TYPES = [
-  { id: 'walking', label: 'Walking', sub: 'On foot (20cm)', icon: Footprints, restricted: false },
-  { id: 'car', label: 'Car', sub: 'Regular car (22cm)', icon: Car, restricted: false },
-  { id: 'bus', label: 'Bus', sub: 'Transit bus (35cm)', icon: Truck, restricted: false },
-  { id: 'ambulance', label: 'Ambulance', sub: '30cm clearance', icon: Ambulance, restricted: true },
-  { id: 'ndrf_truck', label: 'Rescue Vehicle', sub: '60cm clearance', icon: Truck, restricted: true },
+  { id: 'walking', label: 'Walking', sub: 'Footpaths & walkways', icon: Footprints, restricted: false },
+  { id: 'bike', label: 'Bike / Scooty', sub: 'Avoids deep water & potholes', icon: Bike, restricted: false },
+  { id: 'car', label: 'Car', sub: 'Standard passenger car', icon: Car, restricted: false },
+  { id: 'auto', label: 'Auto Rickshaw', sub: 'Low clearance; avoids dips', icon: Car, restricted: false },
+  { id: 'bus', label: 'Bus', sub: 'Main roads & wide bridges', icon: Truck, restricted: false },
+  { id: 'ambulance', label: 'Ambulance', sub: 'Emergency medical unit', icon: Ambulance, restricted: true },
+  { id: 'ndrf_truck', label: 'Rescue Vehicle', sub: 'High-clearance rescue unit', icon: Truck, restricted: true },
 ];
 
 const PRIORITIES = [
@@ -103,6 +108,11 @@ export default function HomeInputView({
   debrisLevel,
   onChangeDebrisLevel,
   hospitals = [],
+  incidents = [],
+  mapCenter = [80.9462, 26.8467],
+  operatingMode = 'hybrid',
+  activeTrip = null,
+  onResumeTrip = null,
   onFindSafeRoute,
   onOpenSOS,
 }) {
@@ -129,6 +139,7 @@ export default function HomeInputView({
   const [shakingConfirmed, setShakingConfirmed] = useState(false);
 
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [showAdvancedRouteOptions, setShowAdvancedRouteOptions] = useState(false);
   const [formError, setFormError] = useState('');
   const [isRouting, setIsRouting] = useState(false);
 
@@ -401,6 +412,21 @@ export default function HomeInputView({
 
       {/* Main Trip Card */}
       <form onSubmit={handleFindRouteClick} className="max-w-2xl mx-auto px-4 sm:px-6 -mt-4 space-y-5">
+        {activeTrip?.active && onResumeTrip && (
+          <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-3 text-xs">
+            <div className="font-bold text-emerald-900">
+              Journey in progress — live safety monitoring active.
+            </div>
+            <button
+              type="button"
+              onClick={onResumeTrip}
+              className="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold shrink-0"
+            >
+              Resume Journey
+            </button>
+          </div>
+        )}
+
         {formError && (
           <div className="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -603,128 +629,47 @@ export default function HomeInputView({
           </div>
         </div>
 
-        {/* 3. Hazard Type (Issues 11, 12, 13) */}
-        <div className="raksha-card p-5 sm:p-6 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-[#202124] flex items-center gap-2">
-              <span className="w-6 h-6 rounded-full bg-[#FCE9DD] text-[#E87532] flex items-center justify-center text-xs font-extrabold">
-                3
-              </span>
-              {t(lang, 'hazard_type')}
-            </h2>
-
-            <button
-              type="button"
-              onClick={handleToggleMotionOptIn}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
-                motionOptIn
-                  ? 'bg-[#FCE9DD] border-[#F28C45] text-[#E87532]'
-                  : 'bg-[#FFF9F5] border-[#F0E5DD] text-[#737373]'
-              }`}
-            >
-              <Smartphone className="w-3 h-3" />
-              <span>{motionOptIn ? 'Motion Check On' : 'Shaking Sensor (Optional)'}</span>
-            </button>
+        {/* Live Interactive GPS Map */}
+        <div className="raksha-card overflow-hidden">
+          <div className="px-4 py-2.5 bg-[#FFF9F5] border-b border-[#F0E5DD] flex items-center justify-between gap-2 text-xs">
+            <span className="font-bold text-[#202124] flex items-center gap-1.5">
+              <MapPin className="w-3.5 h-3.5 text-[#F28C45]" />
+              <span>Live Area &amp; Hazard Map ({selectedDistrict})</span>
+            </span>
+            <span className="text-[11px] font-semibold text-[#737373]">
+              {userGpsCoords
+                ? 'Live GPS active'
+                : gpsBanner && !gpsBanner.ok
+                ? 'GPS denied / unavailable — using manual search'
+                : 'Tap Use My GPS for live position'}
+            </span>
           </div>
-
-          {motionStatus && (
-            <div className="text-[11px] text-[#737373]">{motionStatus}</div>
-          )}
-
-          {shakingPrompt && !shakingConfirmed && (
-            <div className="p-3 rounded-2xl bg-yellow-50 border border-yellow-200 flex items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-yellow-900">Sudden device motion detected. Did you feel shaking?</span>
-              <div className="flex gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => { setShakingConfirmed(true); setShakingPrompt(false); }}
-                  className="px-2.5 py-1 rounded-lg bg-[#F28C45] text-white font-bold"
-                >
-                  Confirm
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShakingPrompt(false)}
-                  className="px-2.5 py-1 rounded-lg bg-white border border-[#F0E5DD] text-[#737373]"
-                >
-                  Ignore
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Suggested Hazard Banner */}
-          {disasterType === 'auto' && hazardSuggestion && (
-            <div className="p-3 rounded-2xl bg-[#FCE9DD]/70 border border-[#F6B17A] text-xs flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <span className="font-bold text-[#202124]">
-                  Suggested: {hazardSuggestion.suggested_hazard.replace('_', ' ')} ({Math.round((hazardSuggestion.confidence || 0.3) * 100)}% confident
-                  {(hazardSuggestion.confidence || 0.3) < 0.5 ? ' — Low confidence' : ''})
-                </span>
-                <div className="text-[11px] text-[#737373] mt-0.5">{hazardSuggestion.reason}</div>
-              </div>
-              <button
-                type="button"
-                onClick={() => onSelectDisaster('not_sure')}
-                className="text-[11px] font-bold text-[#E87532] underline shrink-0"
-              >
-                Change
-              </button>
-            </div>
-          )}
-
-          {terrainWarning && (
-            <div className="p-3 rounded-2xl bg-yellow-50 border border-yellow-200 text-yellow-900 text-xs flex items-start gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-yellow-700" />
-              <span>{terrainWarning}</span>
-            </div>
-          )}
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-            {HAZARDS.map((h) => {
-              const Icon = h.icon;
-              const active = disasterType === h.id;
-              return (
-                <button
-                  key={h.id}
-                  type="button"
-                  onClick={() => onSelectDisaster(h.id)}
-                  className={`flex items-center gap-2 p-2.5 rounded-2xl border text-left transition ${
-                    active
-                      ? 'bg-[#FCE9DD] border-[#F28C45] text-[#202124] shadow-sm'
-                      : 'bg-[#FFF9F5] border-[#F0E5DD] text-[#737373] hover:text-[#202124] hover:border-[#F6B17A]'
-                  }`}
-                >
-                  <div
-                    className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${
-                      active ? 'bg-[#F28C45] text-white' : 'bg-white text-[#E87532] border border-[#F0E5DD]'
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5" />
-                  </div>
-                  <span className="text-xs font-bold leading-tight">{h.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {disasterType === 'custom' && (
-            <input
-              type="text"
-              placeholder="Describe the hazard briefly (e.g. bridge crack, fallen pole, water)..."
-              value={customHazardText}
-              onChange={(e) => setCustomHazardText(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-xs text-[#202124] outline-none focus:border-[#F28C45]"
+          <div className="h-52 sm:h-64 relative">
+            <MapView
+              regionCenter={userGpsCoords || mapCenter}
+              userGpsCoords={userGpsCoords}
+              originCoords={selectedOriginNode ? [selectedOriginNode.lon, selectedOriginNode.lat] : null}
+              destCoords={customDestCoords || (selectedDestNode ? [selectedDestNode.lon, selectedDestNode.lat] : null)}
+              originName={selectedOriginNode?.name || 'Start'}
+              destName={customDestLabel || selectedDestNode?.name || 'Destination'}
+              hospitals={hospitals}
+              incidents={incidents}
+              fitToRegionOnly={true}
             />
+          </div>
+          {operatingMode !== 'live' && (
+            <div className="px-4 py-2 bg-amber-50 border-t border-amber-200 text-[11px] font-semibold text-amber-900">
+              Demo / Unverified Data Mode: Some hazard, hospital, and shelter feeds are demonstration or unverified community data.
+            </div>
           )}
         </div>
 
-        {/* 4. Travel Type (Issue 14 & 23) */}
+        {/* 3. Travel Type (Issue 14 & 23) */}
         <div className="raksha-card p-5 sm:p-6 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-[#202124] flex items-center gap-2">
               <span className="w-6 h-6 rounded-full bg-[#FCE9DD] text-[#E87532] flex items-center justify-center text-xs font-extrabold">
-                4
+                3
               </span>
               {t(lang, 'travel_type')}
             </h2>
@@ -870,6 +815,108 @@ export default function HomeInputView({
           </div>
         </div>
         )}
+
+        {/* Collapsible Advanced Route Options (Manual Hazard Selection & Technical Controls) */}
+        <div className="raksha-card p-4 sm:p-5 space-y-3">
+          <button
+            type="button"
+            onClick={() => setShowAdvancedRouteOptions((v) => !v)}
+            className="w-full flex items-center justify-between text-xs font-bold text-[#202124]"
+          >
+            <span className="flex items-center gap-2">
+              <SlidersHorizontal className="w-4 h-4 text-[#F28C45]" />
+              <span>Advanced Route Options</span>
+              <span className="text-[11px] font-medium text-[#737373]">
+                (Hazard: {disasterType === 'auto' ? 'Auto-detect' : effectiveHazard.replace(/_/g, ' ')})
+              </span>
+            </span>
+            {showAdvancedRouteOptions ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </button>
+
+          {showAdvancedRouteOptions && (
+            <div className="space-y-3 pt-2 border-t border-[#F0E5DD]">
+              {terrainWarning && (
+                <div className="p-3 rounded-2xl bg-yellow-50 border border-yellow-200 text-yellow-900 text-xs flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-yellow-700" />
+                  <span>{terrainWarning}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {HAZARDS.map((h) => {
+                  const Icon = h.icon;
+                  const active = disasterType === h.id;
+                  return (
+                    <button
+                      key={h.id}
+                      type="button"
+                      onClick={() => onSelectDisaster(h.id)}
+                      className={`flex items-center gap-2 p-2.5 rounded-2xl border text-left transition ${
+                        active
+                          ? 'bg-[#FCE9DD] border-[#F28C45] text-[#202124] shadow-sm'
+                          : 'bg-[#FFF9F5] border-[#F0E5DD] text-[#737373] hover:text-[#202124] hover:border-[#F6B17A]'
+                      }`}
+                    >
+                      <div
+                        className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${
+                          active ? 'bg-[#F28C45] text-white' : 'bg-white text-[#E87532] border border-[#F0E5DD]'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                      </div>
+                      <span className="text-xs font-bold leading-tight">{h.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {disasterType === 'custom' && (
+                <input
+                  type="text"
+                  placeholder="Describe the hazard briefly (e.g. bridge crack, fallen pole, water)..."
+                  value={customHazardText}
+                  onChange={(e) => setCustomHazardText(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-xs text-[#202124] outline-none focus:border-[#F28C45]"
+                />
+              )}
+
+              {userRole !== 'citizen' && (
+                <div className="pt-2 border-t border-[#F0E5DD] space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-[#737373]">Technical / Sensor Diagnostics</span>
+                    <button
+                      type="button"
+                      onClick={handleToggleMotionOptIn}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
+                        motionOptIn
+                          ? 'bg-[#FCE9DD] border-[#F28C45] text-[#E87532]'
+                          : 'bg-[#FFF9F5] border-[#F0E5DD] text-[#737373]'
+                      }`}
+                    >
+                      <Smartphone className="w-3 h-3" />
+                      <span>{motionOptIn ? 'Motion Check On' : 'Shaking Sensor'}</span>
+                    </button>
+                  </div>
+                  {motionStatus && <div className="text-[11px] text-[#737373]">{motionStatus}</div>}
+                  {shakingPrompt && !shakingConfirmed && (
+                    <div className="p-2.5 rounded-xl bg-yellow-50 border border-yellow-200 flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-yellow-900">Sudden motion detected. Feel shaking?</span>
+                      <div className="flex gap-1.5">
+                        <button type="button" onClick={() => { setShakingConfirmed(true); setShakingPrompt(false); }} className="px-2 py-1 rounded-lg bg-[#F28C45] text-white font-bold">Confirm</button>
+                        <button type="button" onClick={() => setShakingPrompt(false)} className="px-2 py-1 rounded-lg bg-white border border-[#F0E5DD] text-[#737373]">Ignore</button>
+                      </div>
+                    </div>
+                  )}
+                  {disasterType === 'auto' && hazardSuggestion && (
+                    <div className="p-2.5 rounded-xl bg-[#FFF9F5] border border-[#F0E5DD] text-[11px] text-[#737373]">
+                      Model suggestion: <b className="text-[#202124]">{hazardSuggestion.suggested_hazard}</b> ({Math.round((hazardSuggestion.confidence || 0.3) * 100)}%) — {hazardSuggestion.reason}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
 
         {/* Far-destination / Out-of-coverage warning before routing */}
         {originToDestKm != null && originToDestKm > 50 && (

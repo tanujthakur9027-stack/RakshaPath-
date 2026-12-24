@@ -26,7 +26,7 @@ import {
 import MapView from './MapView';
 import { api } from '../api/client';
 import { watchDevicePosition } from '../api/geolocation';
-import { checkVoiceAvailability, SAMPLE_CLOSURE_ALERTS, speakVoiceAlert, stopVoiceAlert } from '../api/voiceAlerts';
+import { checkVoiceAvailability, SAMPLE_CLOSURE_ALERTS, speakVoiceAlert, repeatLastVoiceAlert, stopVoiceAlert } from '../api/voiceAlerts';
 import { VEHICLE_PROFILES } from '../api/embeddedEngine';
 import { deriveRouteStatus, filterFacilitiesNearRoute, getDisplayEta, getRouteState, selectAlerts } from '../api/reportUtils';
 import { t } from '../api/i18n';
@@ -315,7 +315,7 @@ export default function RouteOutputView({
               )}
             </div>
             {routeData?.source === 'osrm' && (
-              <div className="text-[11px] text-amber-900">Source: OSRM road route (hazards unverified).</div>
+              <div className="text-[11px] text-amber-900">Hazard Information Unavailable (road path only — proceed with caution).</div>
             )}
           </div>
         ) : routeStatus.isEstimated ? (
@@ -512,7 +512,7 @@ export default function RouteOutputView({
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-bold text-[#202124]">Alternative Corridor</div>
+              <div className="text-xs font-bold text-[#202124]">Alternative Route</div>
               <span
                 className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                   alt.is_fully_passable ? 'bg-yellow-100 text-yellow-800' : 'bg-red-100 text-red-700'
@@ -528,7 +528,7 @@ export default function RouteOutputView({
           </div>
         ) : (
           <div className="p-3 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-xs text-[#737373]">
-            No distinct alternative corridor is available for this origin/destination pair.
+            No distinct alternative route is available for this origin/destination pair.
           </div>
         )}
 
@@ -754,9 +754,9 @@ export default function RouteOutputView({
               <button
                 type="button"
                 onClick={async () => {
-                  const pos = navPos || userGpsCoords || originCoords;
+                  const pos = navPos || userGpsCoords;
                   if (!pos) {
-                    setShareStatusMsg('Acquire GPS or select origin first.');
+                    setShareStatusMsg('Enable device GPS first — manually entered origin cannot be shared as live GPS.');
                     return;
                   }
                   try {
@@ -769,7 +769,7 @@ export default function RouteOutputView({
                     onUpdateTripShare(res.share_id);
                     const url = `${window.location.origin}/#/share/${res.share_id}`;
                     await navigator.clipboard?.writeText(url).catch(() => {});
-                    setShareStatusMsg(`Live link copied (expires in ${shareDurationMin}m). Anyone with this link can view your coordinates.`);
+                    setShareStatusMsg(`Live link copied (expires in ${shareDurationMin}m). Anyone with this link can view your live location.`);
                   } catch {
                     setShareStatusMsg('Could not create live share link while offline.');
                   }
@@ -782,8 +782,12 @@ export default function RouteOutputView({
               <button
                 type="button"
                 onClick={async () => {
-                  await onEndTrip();
-                  setShareStatusMsg('Live trip share stopped and link invalidated.');
+                  const res = await onEndTrip();
+                  if (res && res.ok === false) {
+                    setShareStatusMsg(res.error || 'Failed to stop sharing on server. Please retry.');
+                  } else {
+                    setShareStatusMsg('Live trip share stopped and link invalidated.');
+                  }
                 }}
                 className="px-3 py-1.5 rounded-xl bg-red-600 text-white font-bold text-[11px]"
               >
@@ -811,13 +815,16 @@ export default function RouteOutputView({
               <button
                 type="button"
                 onClick={() => {
-                  const msg = lang === 'hi' ? SAMPLE_CLOSURE_ALERTS.hi : SAMPLE_CLOSURE_ALERTS.en;
-                  const res = speakVoiceAlert(msg, lang, false);
-                  if (!res.spoken && res.reason) setVoiceNotice(res.reason);
+                  const res = repeatLastVoiceAlert(voiceMuted);
+                  if (!res.spoken) {
+                    const msg = lang === 'hi' ? SAMPLE_CLOSURE_ALERTS.hi : SAMPLE_CLOSURE_ALERTS.en;
+                    const fb = speakVoiceAlert(msg, lang, false, { force: true });
+                    if (!fb.spoken && fb.reason) setVoiceNotice(fb.reason);
+                  }
                 }}
                 className="px-2.5 py-1 rounded-lg bg-[#FCE9DD] text-[#9A3412] font-bold text-[11px]"
               >
-                Preview / Replay
+                Repeat
               </button>
             </div>
           </div>

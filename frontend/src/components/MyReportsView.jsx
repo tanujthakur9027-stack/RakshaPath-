@@ -32,9 +32,10 @@ export default function MyReportsView({
   mapCenter = [80.9462, 26.8467],
   onRefreshIncidents = () => {},
 }) {
-  const [hazardType, setHazardType] = useState('flooded_road');
+  const [hazardType, setHazardType] = useState('waterlogging');
   const [waterDepthCm, setWaterDepthCm] = useState('');
-  const [severity, setSeverity] = useState('');
+  const [roadCondition, setRoadCondition] = useState(''); // 'completely_blocked' | 'partially_blocked' | 'difficult_to_pass' | 'not_sure'
+  const [landmarkText, setLandmarkText] = useState('');
   const [notes, setNotes] = useState('');
   const [coords, setCoords] = useState(null);
   const [locationSource, setLocationSource] = useState('unset'); // 'unset' | 'gps' | 'approximate'
@@ -136,13 +137,19 @@ export default function MyReportsView({
     !isWaterHazard ||
     parsedDepth === null ||
     (Number.isFinite(parsedDepth) && parsedDepth >= 0 && parsedDepth <= 300);
-  const isSeverityValid = severity !== '' && Number(severity) >= 1 && Number(severity) <= 5;
+  const CONDITION_TO_SEVERITY = {
+    completely_blocked: 5,
+    partially_blocked: 4,
+    difficult_to_pass: 3,
+    not_sure: 2,
+  };
+  const isConditionValid = Boolean(roadCondition && CONDITION_TO_SEVERITY[roadCondition]);
   const hasValidLocation =
     locationSource !== 'unset' &&
     coords &&
     Number.isFinite(Number(coords.lat)) &&
     Number.isFinite(Number(coords.lon));
-  const canSubmitReport = hasValidLocation && isDepthValid && isSeverityValid;
+  const canSubmitReport = hasValidLocation && isDepthValid && isConditionValid;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -150,32 +157,37 @@ export default function MyReportsView({
       setFeedback({
         ok: false,
         text: !hasValidLocation
-          ? 'Location required: tap "Attach My GPS" or "Use Approximate Area".'
+          ? 'Location required: tap "Use Current GPS" or "Use Approximate Area".'
           : !isDepthValid
-          ? 'Enter a valid water depth (0–300 cm).'
-          : 'Select a severity rating (1–5) before submitting.',
+          ? 'Enter a valid water depth (0–300 cm) or leave Unknown.'
+          : 'Select a Road Condition before submitting.',
       });
       return;
     }
     setSubmitting(true);
     setFeedback(null);
     try {
-      const hazardLabel = (hazardType || 'flooded_road').replace(/_/g, ' ');
+      const hazardLabel = (hazardType || 'waterlogging').replace(/_/g, ' ');
       const depthNum = parsedDepth ?? 0;
-      const sevNum = Number(severity);
+      const sevNum = CONDITION_TO_SEVERITY[roadCondition] || 3;
+      const descParts = [
+        landmarkText.trim() ? `Location/Landmark: ${landmarkText.trim()}` : '',
+        notes.trim() || `${hazardLabel} (${roadCondition.replace(/_/g, ' ')}) in ${selectedDistrict}, ${selectedState}`,
+      ].filter(Boolean);
       const payloadObj = {
         region_id: currentCityId,
         report_type: 'citizen_observation',
         hazard_type: hazardType,
-        title: `${hazardLabel.charAt(0).toUpperCase() + hazardLabel.slice(1)} (${depthNum} cm, Sev ${sevNum}/5)`,
+        title: `${hazardLabel.charAt(0).toUpperCase() + hazardLabel.slice(1)}${isWaterHazard && parsedDepth != null ? ` (${depthNum} cm)` : ''}`,
         district: selectedDistrict,
         water_depth_cm: depthNum,
         vehicle_accessibility: sevNum >= 4 ? 'impassable' : 'passable_with_caution',
         severity: sevNum,
+        road_condition: roadCondition,
         lat: coords.lat,
         lon: coords.lon,
         location_source: locationSource,
-        description: notes.trim() || `${hazardLabel} reported in ${selectedDistrict}, ${selectedState}`,
+        description: descParts.join(' — '),
         reported_at: new Date().toISOString(),
       };
 
@@ -200,10 +212,11 @@ export default function MyReportsView({
       }
       // Reset form on success to prevent duplicate submissions
       setNotes('');
+      setLandmarkText('');
       setPhotoFile(null);
       setVoiceBlob(null);
       setWaterDepthCm('');
-      setSeverity('');
+      setRoadCondition('');
       await onRefreshIncidents();
     } catch (err) {
       setFeedback({ ok: false, text: err.message || 'Could not submit report.' });
@@ -277,71 +290,30 @@ export default function MyReportsView({
           )}
 
           <div>
-            <label className="block text-xs font-bold text-[#202124] mb-1.5">What did you observe?</label>
+            <label className="block text-xs font-bold text-[#202124] mb-1.5">Step 1 — What happened?</label>
             <select
               value={hazardType}
               onChange={(e) => setHazardType(e.target.value)}
               className="w-full px-3.5 py-2.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-sm text-[#202124] outline-none focus:border-[#F28C45]"
             >
+              <option value="waterlogging">Waterlogging</option>
               <option value="flooded_road">Flooded Road</option>
-              <option value="roadblock">Blocked Road / Collapse</option>
+              <option value="road_closed">Road Closed</option>
+              <option value="pothole">Pothole / Deep Pit</option>
+              <option value="damaged_bridge">Damaged Bridge</option>
               <option value="debris">Fallen Tree / Debris</option>
-              <option value="waterlogging">Urban Waterlogging</option>
-              <option value={disasterType || 'flood'}>Other ({disasterType})</option>
+              <option value="road_accident">Road Accident</option>
+              <option value="landslide">Landslide</option>
+              <option value="fallen_electric_wire">Fallen Electric Wire</option>
+              <option value="fire">Fire</option>
+              <option value={disasterType || 'other'}>Other</option>
             </select>
           </div>
 
-          <div className={`grid ${isWaterHazard ? 'grid-cols-2' : 'grid-cols-1'} gap-3`}>
-            {isWaterHazard && (
-              <div>
-                <label className="block text-xs font-bold text-[#202124] mb-1.5">
-                  Water Depth (cm, optional)
-                </label>
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="number"
-                    min="0"
-                    max="300"
-                    placeholder="Unknown"
-                    value={waterDepthCm === 'unknown' ? '' : waterDepthCm}
-                    onChange={(e) => setWaterDepthCm(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-sm text-[#202124] outline-none focus:border-[#F28C45]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setWaterDepthCm('')}
-                    className="px-2.5 py-2 rounded-xl bg-[#FFF9F5] border border-[#F0E5DD] text-[11px] font-semibold text-[#737373] hover:text-[#202124] shrink-0"
-                  >
-                    Unknown
-                  </button>
-                </div>
-                <p className="text-[10px] text-amber-800 mt-1">
-                  Estimate from a safe spot — never enter floodwater to measure depth.
-                </p>
-              </div>
-            )}
-
-            <div>
-              <label className="block text-xs font-bold text-[#202124] mb-1.5">Severity (1–5) *</label>
-              <select
-                value={severity}
-                onChange={(e) => setSeverity(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-sm text-[#202124] outline-none focus:border-[#F28C45]"
-              >
-                <option value="">Select severity...</option>
-                <option value={1}>1 - Minor</option>
-                <option value={2}>2 - Caution</option>
-                <option value={3}>3 - Moderate</option>
-                <option value={4}>4 - High Risk</option>
-                <option value={5}>5 - Critical Blocked</option>
-              </select>
-            </div>
-          </div>
-
-          {/* Issue 19: Explicit GPS or Approximate location selection */}
+          {/* Step 2: Location */}
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="text-xs font-bold text-[#202124]">Report Location</label>
+              <label className="text-xs font-bold text-[#202124]">Step 2 — Location</label>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -349,7 +321,7 @@ export default function MyReportsView({
                   className="text-xs font-bold text-[#E87532] flex items-center gap-1 hover:underline"
                 >
                   <Crosshair className="w-3.5 h-3.5" />
-                  <span>Attach My GPS</span>
+                  <span>Use Current GPS</span>
                 </button>
                 <button
                   type="button"
@@ -360,6 +332,13 @@ export default function MyReportsView({
                 </button>
               </div>
             </div>
+            <input
+              type="text"
+              value={landmarkText}
+              onChange={(e) => setLandmarkText(e.target.value)}
+              placeholder="Search road or enter nearby landmark (optional)"
+              className="w-full px-3.5 py-2 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-xs text-[#202124] outline-none focus:border-[#F28C45]"
+            />
             <div
               className={`px-3.5 py-2.5 rounded-2xl border text-xs flex items-center justify-between gap-2 ${
                 hasValidLocation
@@ -370,7 +349,7 @@ export default function MyReportsView({
               <span className="flex items-center gap-2 min-w-0">
                 <MapPin className="w-4 h-4 text-[#F28C45] shrink-0" />
                 <span className="truncate">
-                  {gpsMsg || 'No location selected yet — tap Attach My GPS or Use Approximate Area.'}
+                  {gpsMsg || 'No location selected yet — tap Use Current GPS or Use Approximate Area.'}
                 </span>
               </span>
               {locationSource !== 'unset' && (
@@ -380,6 +359,61 @@ export default function MyReportsView({
               )}
             </div>
           </div>
+
+          {/* Step 3: Road Condition */}
+          <div className="space-y-2">
+            <label className="block text-xs font-bold text-[#202124]">Step 3 — Road Condition *</label>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { id: 'completely_blocked', label: 'Completely Blocked' },
+                { id: 'partially_blocked', label: 'Partially Blocked' },
+                { id: 'difficult_to_pass', label: 'Difficult to Pass' },
+                { id: 'not_sure', label: 'Not Sure' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setRoadCondition(opt.id)}
+                  className={`px-3 py-2.5 rounded-xl border text-xs font-bold text-left transition ${
+                    roadCondition === opt.id
+                      ? 'bg-[#FCE9DD] border-[#F28C45] text-[#202124]'
+                      : 'bg-[#FFF9F5] border-[#F0E5DD] text-[#737373] hover:text-[#202124]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {isWaterHazard && (
+            <div>
+              <label className="block text-xs font-bold text-[#202124] mb-1.5">
+                Water Depth (cm, optional)
+              </label>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="number"
+                  min="0"
+                  max="300"
+                  placeholder="Unknown"
+                  value={waterDepthCm === 'unknown' ? '' : waterDepthCm}
+                  onChange={(e) => setWaterDepthCm(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-2xl bg-[#FFF9F5] border border-[#F0E5DD] text-sm text-[#202124] outline-none focus:border-[#F28C45]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setWaterDepthCm('')}
+                  className="px-2.5 py-2 rounded-xl bg-[#FFF9F5] border border-[#F0E5DD] text-[11px] font-semibold text-[#737373] hover:text-[#202124] shrink-0"
+                >
+                  Unknown
+                </button>
+              </div>
+              <p className="text-[10px] text-amber-800 mt-1">
+                Estimate from a safe spot — never enter floodwater to measure depth.
+              </p>
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-2.5">
             <label className="cursor-pointer flex items-center justify-center gap-2 px-3 py-2.5 rounded-2xl bg-[#FFF9F5] hover:bg-[#FCE9DD]/60 border border-[#F0E5DD] text-xs font-bold text-[#202124] transition">

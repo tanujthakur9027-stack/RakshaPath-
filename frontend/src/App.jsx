@@ -37,6 +37,7 @@ const ALL_VIEWS = [
   'route',
   'reports',
   'alerts',
+  'nearby',
   'citizen',
   'profile',
   'crew',
@@ -713,6 +714,11 @@ export default function App() {
           debrisLevel={debrisLevel}
           onChangeDebrisLevel={setDebrisLevel}
           hospitals={hospitals}
+          incidents={incidents}
+          mapCenter={mapCenter}
+          operatingMode={operatingMode}
+          activeTrip={activeTrip}
+          onResumeTrip={() => handleSelectView('route')}
           onOpenSOS={() => setIsSOSOpen(true)}
           onFindSafeRoute={async (opts) => {
             setCustomRouteEndpoints(opts || null);
@@ -770,9 +776,10 @@ export default function App() {
         />
       )}
 
-      {/* 6. Alerts & Citizen Safety View */}
-      {!isOpsRestricted && (activeView === 'alerts' || activeView === 'citizen') && (
+      {/* 6. Alerts, Nearby Hospitals & Shelters View */}
+      {!isOpsRestricted && (activeView === 'alerts' || activeView === 'nearby' || activeView === 'citizen') && (
         <CitizenPortalView
+          focusSection={activeView === 'nearby' ? 'nearby' : 'alerts'}
           currentCityId={currentCityId}
           selectedState={selectedState}
           selectedDistrict={selectedDistrict}
