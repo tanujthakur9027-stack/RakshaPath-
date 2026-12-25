@@ -52,6 +52,7 @@ export default function IntelligencePanel({ user, token, expire, center = [80.94
   const [endDate, setEndDate] = useState('');
   const [category, setCategory] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [resourceType, setResourceType] = useState('');
   const [risk, setRisk] = useState(null);
   const [analytics, setAnalytics] = useState(null);
   const [recs, setRecs] = useState(null);
@@ -78,6 +79,7 @@ export default function IntelligencePanel({ user, token, expire, center = [80.94
     }
     if (category) params.set('category', category);
     if (statusFilter) params.set('status', statusFilter);
+    if (resourceType) params.set('resource_type', resourceType);
     try {
       const data = await apiJson(`/intel/analytics?${params.toString()}`, token, {}, signal);
       setAnalytics(data);
@@ -85,7 +87,7 @@ export default function IntelligencePanel({ user, token, expire, center = [80.94
       if (e.status === 401) return expire();
       if (!signal?.aborted) setAnalytics({ error: e.message });
     }
-  }, [range, startDate, endDate, category, statusFilter, token, expire]);
+  }, [range, startDate, endDate, category, statusFilter, resourceType, token, expire]);
 
   const loadRisk = useCallback(async (signal) => {
     try {
@@ -265,15 +267,7 @@ export default function IntelligencePanel({ user, token, expire, center = [80.94
       }
     }
   }
-  const mapFacilities = visibleLayers.facilities
-    ? (mapLayers?.layers?.facilities?.items || []).map(f => ({
-        id: f.facility_key,
-        name: f.name,
-        lat: center[1],
-        lon: center[0],
-        available_beds: f.beds_available ?? 'unknown',
-      }))
-    : [];
+  const facilityList = visibleLayers.facilities ? (mapLayers?.layers?.facilities?.items || []) : [];
 
   return (
     <section className="my-4 rounded-lg border border-slate-200 bg-white p-4 shadow-sm" aria-label="Phase 5 Intelligence and Analytics">
@@ -347,6 +341,15 @@ export default function IntelligencePanel({ user, token, expire, center = [80.94
                 <option value="">All</option>
                 {['reported', 'verified', 'assigned', 'acknowledged', 'resolved', 'closed'].map(s => (
                   <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            </label>
+            <label className="text-xs font-medium text-slate-700">
+              Resource
+              <select className={`block ${inputCls}`} value={resourceType} onChange={e => setResourceType(e.target.value)}>
+                <option value="">All</option>
+                {['ambulance', 'rescue_team', 'fire_unit', 'hospital_bed_pool', 'shelter_unit', 'transport_unit', 'medical_supply'].map(rt => (
+                  <option key={rt} value={rt}>{rt}</option>
                 ))}
               </select>
             </label>
@@ -531,8 +534,20 @@ export default function IntelligencePanel({ user, token, expire, center = [80.94
             )}
           </p>
           <div className="relative h-80 overflow-hidden rounded border">
-            <MapView roadOnly regionCenter={center} incidents={mapIncidents} hospitals={mapFacilities} />
+            <MapView roadOnly regionCenter={center} incidents={mapIncidents} />
           </div>
+          {facilityList.length > 0 && (
+            <div className="rounded border bg-slate-50 p-2.5 text-xs">
+              <strong>Operator-Entered Facilities ({facilityList.length})</strong> — exact map coordinates not stored on facility records:
+              <div className="mt-1 flex flex-wrap gap-2">
+                {facilityList.map(f => (
+                  <span key={f.facility_key} className="rounded border bg-white px-2 py-0.5">
+                    {f.name} ({f.operational_status}, beds: {f.beds_available ?? 'unknown'}/{f.beds_total ?? 'unknown'})
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

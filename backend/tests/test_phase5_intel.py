@@ -201,6 +201,41 @@ def test_map_layers_privacy_and_hotspots(client):
 
 
 def test_all_22_roles_analytics_access(client):
-    for role in sorted(security.ROLES):
-        r = client.get("/intel/analytics?range=7d", headers=_hdr(f"u-{role}", role))
-        assert r.status_code == 200, f"role={role} failed with {r.status_code}: {r.text}"
+    for org in ("alpha", "beta"):
+        for role in sorted(security.ROLES):
+            r = client.get("/intel/analytics?range=7d", headers=_hdr(f"u-{org}-{role}", role, org=org))
+            assert r.status_code == 200, f"org={org} role={role} failed with {r.status_code}: {r.text}"
+
+
+def test_exact_avg_median_and_all_7_report_exports(client):
+    now = datetime.now(timezone.utc)
+    with intelligence._conn() as conn:
+        for idx, ack_mins in enumerate([10, 20, 60]):
+            inc_id = f"INC-MATH-{idx}"
+            created = (now - timedelta(hours=2)).isoformat()
+            acked = (now - timedelta(hours=2) + timedelta(minutes=ack_mins)).isoformat()
+            conn.execute(
+                """INSERT INTO ops_incidents (
+                    id, client_request_id, organization_id, region_id, facility_id,
+                    reporter_id, reporter_role, category, severity, title, description,
+                    lat, lon, status, assignee_id, created_at, updated_at
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (inc_id, f"math-{idx}", "org-a", "lucknow", "fac-1", "cit-1", "citizen", "flood", "high", f"Math {idx}", None, 26.85, 80.95, "acknowledged", "crew-1", created, acked),
+            )
+            conn.execute(
+                "INSERT INTO ops_incident_history (incident_id, actor_id, actor_role, action, from_status, to_status, note, timestamp_utc) VALUES (?,?,?,?,?,?,?,?)",
+                (inc_id, "crew-1", "field_crew", "acknowledge", "assigned", "acknowledged", "ok", acked),
+            )
+        conn.commit()
+    a = client.get("/intel/analytics?range=7d&fresh=true", headers=_hdr("gov-1", "gov_admin")).json()
+    assert a["response_time_minutes"]["avg"] == 30.0
+    assert a["response_time_minutes"]["median"] == 20.0
+    assert a["response_time_minutes"]["sample_size"] == 3
+
+    with patch.object(live_data, "_fetch_weather", new=AsyncMock(return_value=None)), \
+         patch.object(live_data, "_fetch_ndma_hazards", new=AsyncMock(return_value={"alerts": []})):
+        for rtype in sorted(intelligence.EXPORT_REPORT_TYPES):
+            c_res = client.get(f"/intel/export/{rtype}?format=csv", headers=_hdr("gov-1", "gov_admin"))
+            assert c_res.status_code == 200, f"CSV {rtype} failed: {c_res.status_code}"
+            p_res = client.get(f"/intel/export/{rtype}?format=pdf", headers=_hdr("gov-1", "gov_admin"))
+            assert p_res.status_code == 200 and p_res.content.startswith(b"%PDF-"), f"PDF {rtype} failed"

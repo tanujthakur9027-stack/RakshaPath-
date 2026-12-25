@@ -22,6 +22,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Literal, Optional, Tuple
 from uuid import uuid4
+from xml.sax.saxutils import escape as xml_escape
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -898,11 +899,21 @@ async def sync_notifications(user: Dict[str, Any] = Depends(get_current_user)):
     now_iso = ops_workflows._utc_now()
     created_count = 0
     with _conn() as conn:
+        pref_row = conn.execute(
+            "SELECT min_severity, categories_json FROM intel_notification_prefs WHERE user_id=? AND organization_id=?",
+            (user["sub"], org),
+        ).fetchone()
+        min_sev_rank = SEVERITY_ORDER.get(pref_row["min_severity"], 1) if pref_row else 1
+        allowed_cats = set(json.loads(pref_row["categories_json"])) if pref_row else None
         recs = _build_recommendations(conn, user)["recommendations"]
         for r in recs[:15]:
             dedup = f"rec:{r['id']}:{now_iso[:10]}"
             nid = f"NTF-{uuid4().hex[:10].upper()}"
             cat = "escalation" if "escalation" in r["type"] else ("capacity" if "capacity" in r["type"] else ("resource" if "resource" in r["type"] else "incident"))
+            if SEVERITY_ORDER.get(r["priority"], 1) < min_sev_rank:
+                continue
+            if allowed_cats is not None and cat not in allowed_cats:
+                continue
             cur = conn.execute(
                 """INSERT OR IGNORE INTO intel_notifications (
                     id, organization_id, region_id, facility_id, user_id, dedup_key,
@@ -1056,11 +1067,14 @@ def _render_pdf(title: str, subtitle: str, headers: List[str], rows: List[List[A
     title_style = ParagraphStyle("RPTitle", parent=styles["Heading1"], textColor=colors.HexColor("#1E3A8A"), fontSize=15)
     meta_style = ParagraphStyle("RPMeta", parent=styles["Normal"], textColor=colors.HexColor("#334155"), fontSize=8.5, spaceAfter=6)
     elements: List[Any] = [
-        Paragraph(f"RakshaPath — {title}", title_style),
-        Paragraph(subtitle, meta_style),
+        Paragraph(f"RakshaPath — {xml_escape(title)}", title_style),
+        Paragraph(xml_escape(subtitle), meta_style),
         Spacer(1, 4 * mm),
     ]
-    data = [headers] + [[str(c) if c is not None else "" for c in r] for r in rows[:100]]
+    safe_rows = [[str(c)[:55] if c is not None else "" for c in r] for r in rows[:100]]
+    if not safe_rows:
+        safe_rows = [["No records for selected period/scope."] + [""] * max(0, len(headers) - 1)]
+    data = [headers] + safe_rows
     table = Table(data, repeatRows=1)
     table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A8A")),
@@ -1072,9 +1086,9 @@ def _render_pdf(title: str, subtitle: str, headers: List[str], rows: List[List[A
     ]))
     elements.append(table)
     elements.append(Spacer(1, 5 * mm))
-    elements.append(Paragraph("<b>Limitations & Data Governance</b>", styles["Heading4"]))
+    elements.append(Paragraph("<b>Limitations &amp; Data Governance</b>", styles["Heading4"]))
     for lim in limitations:
-        elements.append(Paragraph(f"- {lim}", meta_style))
+        elements.append(Paragraph(f"- {xml_escape(lim)}", meta_style))
     doc.build(elements)
     return buf.getvalue()
 
