@@ -13,6 +13,8 @@ const groups = {
   incidents: ['dispatcher', 'district_officer', 'commander', 'gov_admin'],
   hospitals: ['hospital_admin', 'hospital_operator', 'ambulance_dispatcher'],
 };
+const companyRoles = new Set(['company_admin', 'fleet_manager', 'safety_officer', 'admin']);
+const transportRoles = new Set(['transport_officer', 'depot_manager', 'district_officer', 'commander', 'gov_admin', 'admin']);
 
 async function request(path, token, body, signal) {
   if (!base) throw Error('API unavailable');
@@ -47,20 +49,22 @@ function Snapshot({ user, token, expire }) {
   useEffect(() => {
     if (!name) return;
     let active = true, timer;
+    const controller = new AbortController();
     update(null);
-    request('/' + name, token).then(data => {
+    request('/' + name, token, undefined, controller.signal).then(data => {
       if (!active) return;
+      if (data.data_origin !== 'staging' || !Number.isFinite(data.timestamp) || !Array.isArray(data[name]) ||
+          !data[name].every(r => r && typeof r.label === 'string')) throw Error();
       const remaining = data.timestamp * 1000 + 300000 - Date.now();
-      if (data.data_origin !== 'staging' || !Array.isArray(data[name])) throw Error();
       if (!(remaining > 0 && remaining <= 300000)) throw Error('Stale snapshot');
       update(data);
       timer = setTimeout(() => update('Stale snapshot'), remaining);
     }).catch(e => {
-      if (!active) return;
+      if (!active || controller.signal.aborted) return;
       if (e.status === 401) expire();
       else update(e.message === 'Stale snapshot' ? e.message : 'Unavailable');
     });
-    return () => { active = false; clearTimeout(timer); };
+    return () => { active = false; controller.abort(); clearTimeout(timer); };
   }, [name, manual, version, token, status, expire]);
   return <section className="my-3 space-y-2">
     <p role="status">Realtime {status} | Sync events {version}</p>
@@ -131,35 +135,128 @@ function Roads({ token, expire }) {
   </section>;
 }
 
+function ReadOnlyFeeds({ user, token, expire }) {
+  const [company, setCompany] = useState(null);
+  const [transport, setTransport] = useState(null);
+  const [ops, setOps] = useState(null);
+  const [catalog, setCatalog] = useState(null);
+  const hasCompany = companyRoles.has(user.role);
+  const hasTransport = transportRoles.has(user.role);
+
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    const sig = controller.signal;
+    if (hasCompany) {
+      const org = encodeURIComponent(user.organization_id || '');
+      request(`/api/v1/company/dashboard?organization_id=${org}`, token, undefined, sig)
+        .then(d => { if (active) setCompany(d); })
+        .catch(e => {
+          if (!active || sig.aborted) return;
+          if (e.status === 401) expire();
+          else setCompany('Unavailable');
+        });
+    }
+    if (hasTransport) {
+      const reg = encodeURIComponent(user.jurisdiction_id || '');
+      request(`/api/v1/transport/dashboard?region_id=${reg}`, token, undefined, sig)
+        .then(d => { if (active) setTransport(d); })
+        .catch(e => {
+          if (!active || sig.aborted) return;
+          if (e.status === 401) expire();
+          else setTransport('Unavailable (live transport feed not configured)');
+        });
+    }
+    Promise.all([
+      request('/ops/status', token, undefined, sig),
+      request('/vehicles', token, undefined, sig),
+      request('/regions', token, undefined, sig),
+    ]).then(([opsData, vehData, regData]) => {
+      if (!active) return;
+      setOps(opsData);
+      setCatalog({
+        vehicles: Array.isArray(vehData?.profiles) ? vehData.profiles.length : 0,
+        regions: Array.isArray(regData?.regions) ? regData.regions.length : 0,
+      });
+    }).catch(() => {
+      if (active && !sig.aborted) setOps('Unavailable');
+    });
+    return () => { active = false; controller.abort(); };
+  }, [hasCompany, hasTransport, token, user.jurisdiction_id, user.organization_id, expire]);
+
+  return <section className="my-3 grid gap-2 sm:grid-cols-2" aria-label="Read-only operational feeds">
+    {hasCompany && <div className="rounded border bg-white p-3">
+      <h3 className="font-semibold">Company fleet | {user.organization_id}</h3>
+      {!company ? <p>Loading...</p> : typeof company === 'string' ? <p>{company}</p> :
+        <p>Vehicles {company.summary?.registered_vehicles ?? 0} | Drivers {company.summary?.registered_drivers ?? 0} | Active {company.summary?.active_vehicles ?? 0}</p>}
+    </div>}
+    {hasTransport && <div className="rounded border bg-white p-3">
+      <h3 className="font-semibold">Gov transport | {user.jurisdiction_id}</h3>
+      {!transport ? <p>Loading...</p> : typeof transport === 'string' ? <p>{transport}</p> :
+        <p>Depots {transport.summary?.operating_depots ?? 0} | Active buses {transport.summary?.active_buses ?? 0}</p>}
+    </div>}
+    <div className="rounded border bg-white p-3">
+      <h3 className="font-semibold">Platform status</h3>
+      {!ops ? <p>Loading...</p> : typeof ops === 'string' ? <p>{ops}</p> :
+        <p>{ops.environment} | {ops.operating_mode?.mode} | {ops.api_status} | SHA {String(ops.build_sha || '').slice(0, 7)}</p>}
+    </div>
+    <div className="rounded border bg-white p-3">
+      <h3 className="font-semibold">Reference catalog</h3>
+      {!catalog ? <p>Loading...</p> :
+        <p>Vehicle profiles {catalog.vehicles} | Regions {catalog.regions}</p>}
+    </div>
+  </section>;
+}
+
 function expire() {
   sessionStorage.removeItem('rp-session');
+  sessionStorage.removeItem('rp-refresh');
   location.reload();
 }
 
 export default function Portal() {
   const [token, setToken] = useState(() => sessionStorage.getItem('rp-session'));
+  const [refreshToken, setRefreshToken] = useState(() => sessionStorage.getItem('rp-refresh'));
   const [user, identify] = useState(null);
   const [error, warn] = useState('');
   const share = location.hash.match(/^#\/share\/([^/?]+)/);
   useEffect(() => {
     if (!token) return;
     let active = true, timer;
-    request('/auth/me', token).then(({user}) => {
+    const controller = new AbortController();
+    request('/auth/me', token, undefined, controller.signal).then(({user}) => {
       if (!active) return;
-      timer = setTimeout(expire, user.exp*1000 - Date.now());
+      timer = setTimeout(expire, Math.max(0, user.exp*1000 - Date.now()));
       identify(user);
-    }).catch(() => { if (active) { sessionStorage.removeItem('rp-session'); setToken(null); warn('Session unavailable'); } });
-    return () => { active = false; clearTimeout(timer); };
+    }).catch(() => {
+      if (active && !controller.signal.aborted) {
+        sessionStorage.removeItem('rp-session');
+        sessionStorage.removeItem('rp-refresh');
+        setToken(null); setRefreshToken(null); identify(null);
+        warn('Session unavailable');
+      }
+    });
+    return () => { active = false; controller.abort(); clearTimeout(timer); };
   }, [token]);
   async function auth(path, body) {
     try {
-      const result = await request('/auth/'+path, token, body);
+      const payload = path === 'logout' && refreshToken ? { ...body, refresh_token: refreshToken } : body;
+      const result = await request('/auth/'+path, path === 'refresh' ? null : token, payload);
       if (path === 'logout') return expire();
       sessionStorage.setItem('rp-session', result.access_token);
+      if (result.refresh_token) {
+        sessionStorage.setItem('rp-refresh', result.refresh_token);
+        setRefreshToken(result.refresh_token);
+      }
       identify(null); setToken(result.access_token); warn('');
     } catch (e) {
-      if (path === 'logout') { sessionStorage.removeItem('rp-session'); identify(null); setToken(null); warn('Local logout only. Server revocation unconfirmed.'); }
-      else warn(e.status ? e.message : 'Authentication unavailable');
+      if (path === 'logout') {
+        sessionStorage.removeItem('rp-session'); sessionStorage.removeItem('rp-refresh');
+        identify(null); setToken(null); setRefreshToken(null);
+        warn('Local logout only. Server revocation unconfirmed.');
+      } else if (path === 'refresh' && (e.status === 401 || e.status === 403)) {
+        expire();
+      } else warn(e.status ? e.message : 'Authentication unavailable');
     }
   }
   if (share) return <FamilyShareViewer token={share[1]} onBackHome={() => location.assign('/')}/>;
@@ -176,9 +273,12 @@ export default function Portal() {
       <p>{user.sub} | {user.organization_id} | {user.jurisdiction_id} | {user.facility_id}</p>
       <select aria-label="Role" value={user.role} onChange={e => auth('switch-role',{role:e.target.value})}>
         {user.roles.map(role => <option key={role}>{role}</option>)}
-      </select> <button className={button} onClick={() => auth('logout',{})}>Log out</button>
-      {staging && <Snapshot user={user} token={token} expire={expire}/>}
-      <Roads token={token} expire={expire}/>
+      </select>{' '}
+      {refreshToken && <button className={button} onClick={() => auth('refresh', { refresh_token: refreshToken })}>Refresh session</button>}{' '}
+      <button className={button} onClick={() => auth('logout',{})}>Log out</button>
+      {staging && <Snapshot key={`snap:${user.sub}:${user.role}`} user={user} token={token} expire={expire}/>}
+      <ReadOnlyFeeds key={`feeds:${user.sub}:${user.role}`} user={user} token={token} expire={expire}/>
+      <Roads key={`roads:${user.sub}:${user.role}`} token={token} expire={expire}/>
     </>}
   </div></main>;
 }

@@ -227,6 +227,7 @@ def create_refresh_token(user_id: str, role: str, ttl_hours: int = 24) -> str:
         "sub": user_id,
         "role": normalize_role(role),
         "type": "refresh",
+        "jti": uuid.uuid4().hex,
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(hours=ttl_hours)).timestamp()),
     }

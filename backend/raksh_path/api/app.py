@@ -353,11 +353,9 @@ def refresh_auth_token(payload: Dict[str, Any]):
     rec = USER_STORE.get(decoded["sub"])
     if not rec or rec.get("status") != "active":
         raise HTTPException(status_code=401, detail="Account disabled or missing")
+    if mode_manager.requires_live_only() and rec.get("is_demo", False):
+        raise HTTPException(status_code=403, detail="Demo accounts are disabled in LIVE mode")
     role = decoded.get("role", rec["roles"][0])
-    if role not in rec["roles"]:
-        raise HTTPException(status_code=403, detail="Role removed")
-    if role not in rec["roles"]:
-        raise HTTPException(status_code=403, detail="Role removed")
     if role not in rec["roles"]:
         raise HTTPException(status_code=403, detail="Role removed")
     token, claims = create_access_token(
@@ -407,6 +405,7 @@ def switch_assigned_role(
         facility_id=user.get("facility_id"),
         is_demo=bool(user.get("is_demo", False)),
     )
+    refresh_tok = create_refresh_token(user["sub"], target_role)
     append_chained_audit(
         actor_id=user["sub"],
         actor_role=target_role,
@@ -418,7 +417,7 @@ def switch_assigned_role(
         data_mode=mode_manager.mode,
         ip_address=request.client.host if request.client else None,
     )
-    return {"success": True, "access_token": token, "user": claims}
+    return {"success": True, "access_token": token, "refresh_token": refresh_tok, "user": claims}
 
 
 @app.get("/admin/users")
@@ -526,9 +525,20 @@ def get_auth_me(user: Dict[str, Any] = Depends(get_current_user)):
 
 
 @app.post("/auth/logout")
-def logout_session(user: Dict[str, Any] = Depends(get_current_user)):
-    from raksh_path.core.security import revoke_token_jti
+def logout_session(
+    payload: Optional[Dict[str, Any]] = None,
+    user: Dict[str, Any] = Depends(get_current_user),
+):
+    from raksh_path.core.security import revoke_token_jti, verify_refresh_token
     revoke_token_jti(user.get("jti"))
+    rt = (payload or {}).get("refresh_token") if isinstance(payload, dict) else None
+    if rt:
+        try:
+            decoded = verify_refresh_token(str(rt))
+            if decoded.get("sub") == user.get("sub"):
+                revoke_token_jti(decoded.get("jti"))
+        except HTTPException:
+            pass
     return {"success": True, "message": "Session revoked."}
 
 

@@ -14,8 +14,9 @@ password = secrets.token_urlsafe(32)
 
 
 @pytest.fixture(scope="module")
-def identities():
+def identities(tmp_path_factory):
     with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("RAKSHAPATH_DATA_DIR", str(tmp_path_factory.mktemp("phase1c")))
         patch.setenv("RAKSHAPATH_ENV", "staging")
         patch.setenv("RAKSHAPATH_TEST_FIXTURES", "synthetic")
         patch.setenv("RAKSHAPATH_FIXTURE_PASSWORD", password)
