@@ -177,9 +177,10 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-from raksh_path.api import road, staging
+from raksh_path.api import live_data, road, staging
 
 app.include_router(road.router)
+app.include_router(live_data.router)
 
 # Scenario-backed endpoints have no validated live provider yet.
 _SCENARIO_PATHS = {
@@ -189,6 +190,7 @@ _SCENARIO_PATHS = {
 }
 _STAGING_PATHS = {
     "/routing/road", "/routing/health",
+    "/live/weather", "/live/hazards", "/live/route-risk",
     "/", "/ops/status", "/mode", "/auth/login", "/auth/me", "/auth/logout",
     "/auth/refresh", "/auth/switch-role", "/shares", "/vehicles", "/regions",
     "/api/v1/company/dashboard", "/api/v1/transport/dashboard",

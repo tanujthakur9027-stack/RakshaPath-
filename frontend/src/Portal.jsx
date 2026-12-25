@@ -134,6 +134,56 @@ function Roads({ token, expire }) {
   </section>;
 }
 
+function LiveFeeds({ token, expire }) {
+  const [weather, setWeather] = useState(null);
+  const [hazards, setHazards] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    const sig = controller.signal;
+    request(`/live/weather?lat=${center[1]}&lon=${center[0]}`, token, undefined, sig)
+      .then(d => { if (active) setWeather(d); })
+      .catch(e => {
+        if (!active || sig.aborted) return;
+        if (e.status === 401) expire();
+        else setWeather('Unavailable');
+      });
+    request('/live/hazards', token, undefined, sig)
+      .then(d => { if (active) setHazards(d); })
+      .catch(e => {
+        if (!active || sig.aborted) return;
+        if (e.status === 401) expire();
+        else setHazards('Unavailable');
+      });
+    return () => { active = false; controller.abort(); };
+  }, [token, expire]);
+
+  return <section className="my-3 grid gap-2 sm:grid-cols-2" aria-label="Live weather and official hazards">
+    <div className="rounded border bg-white p-3">
+      <h3 className="font-semibold">Live weather | Open-Meteo (Lucknow)</h3>
+      {!weather ? <p>Loading...</p> : typeof weather === 'string' ? <p>{weather}</p> :
+        <div className="text-sm space-y-1">
+          <p>{weather.temperature_c ?? '—'} °C | Rain {weather.precipitation_mm ?? '—'} mm | Wind {weather.wind_speed_kmh ?? '—'} km/h | Vis {weather.visibility_m ?? '—'} m</p>
+          <p className="text-slate-600">Observed {weather.observed_at} | Age {weather.freshness_sec}s | Verified live</p>
+        </div>}
+    </div>
+    <div className="rounded border bg-white p-3">
+      <h3 className="font-semibold">Official alerts | NDMA SACHET (CAP)</h3>
+      {!hazards ? <p>Loading...</p> : typeof hazards === 'string' ? <p>{hazards}</p> :
+        <div className="text-sm space-y-1">
+          <p>{hazards.total_active} active sampled alert(s) | Age {hazards.freshness_sec}s</p>
+          {(hazards.alerts || []).slice(0, 3).map(a =>
+            <p key={a.identifier} className="border-t pt-1">
+              <strong>[{a.severity}]</strong> {a.event} — {a.area_desc || 'India'}
+            </p>
+          )}
+          {!hazards.alerts?.length && <p className="text-slate-600">No active alerts in sampled feed.</p>}
+        </div>}
+    </div>
+  </section>;
+}
+
 function ReadOnlyFeeds({ user, token, expire }) {
   const [company, setCompany] = useState(null);
   const [transport, setTransport] = useState(null);
@@ -276,6 +326,7 @@ export default function Portal() {
       {refreshToken && <button className={button} onClick={() => auth('refresh', { refresh_token: refreshToken })}>Refresh session</button>}{' '}
       <button className={button} onClick={() => auth('logout',{})}>Log out</button>
       {staging && <Snapshot key={`snap:${user.sub}:${user.role}`} user={user} token={token} expire={expire}/>}
+      <LiveFeeds key={`live:${user.sub}:${user.role}`} token={token} expire={expire}/>
       <ReadOnlyFeeds key={`feeds:${user.sub}:${user.role}`} user={user} token={token} expire={expire}/>
       <Roads key={`roads:${user.sub}:${user.role}`} token={token} expire={expire}/>
     </>}

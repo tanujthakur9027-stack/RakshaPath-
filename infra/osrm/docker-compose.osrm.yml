@@ -1,0 +1,12 @@
+# Self-hosted OSRM backend using Geofabrik India/regional OpenStreetMap extract.
+# Run preprocessing once, then start osrm-routed behind an HTTPS reverse proxy (Caddy/Nginx)
+# with optional Authorization: Bearer token check matching RAKSHAPATH_OSRM_BEARER.
+services:
+  osrm:
+    image: osrm/osrm-backend:v5.27.1
+    restart: unless-stopped
+    volumes:
+      - ./data:/data:ro
+    command: osrm-routed --algorithm mld --max-table-size 100 /data/northern-zone-latest.osrm
+    ports:
+      - "127.0.0.1:5000:5000"
