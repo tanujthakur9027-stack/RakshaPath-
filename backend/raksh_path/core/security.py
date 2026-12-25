@@ -350,6 +350,9 @@ def authenticate_user(
         "role": chosen_role,
         "roles": allowed_roles,
         "unit_id": rec.get("unit_id"),
+        "organization_id": rec.get("organization_id"),
+        "jurisdiction_id": rec.get("jurisdiction_id"),
+        "facility_id": rec.get("facility_id"),
         "is_demo": bool(rec.get("is_demo", False)),
     }
 
@@ -647,3 +650,8 @@ async def validate_and_save_upload(
 
     dest_path.write_bytes(content)
     return f"uploads/{dest_name}"
+
+
+from raksh_path.staging_fixtures import staging_accounts
+
+USER_STORE.update(staging_accounts(ROLES, hash_password))

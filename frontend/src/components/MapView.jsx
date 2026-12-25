@@ -49,6 +49,7 @@ if (maplibregl.setWorkerUrl) {
 }
 
 export default function MapView({
+  roadOnly = false,
   regionCenter = [80.9462, 26.8467],
   routeData = null,
   hospitals = [],
@@ -76,6 +77,7 @@ export default function MapView({
   const [showMobileLegend, setShowMobileLegend] = useState(false);
   const [mapError, setMapError] = useState(null);
   const [tileWarning, setTileWarning] = useState(false);
+  const [ready, setReady] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
 
   // 1. Initialize MapLibre with WebGL2 capability check & error isolation
@@ -147,6 +149,7 @@ export default function MapView({
     });
 
     map.current.on('load', () => {
+      setReady(true);
       // 1. Alternative / Direct Naive Route (Subtle Slate Dashed)
       map.current.addSource('naive-route', {
         type: 'geojson',
@@ -301,7 +304,7 @@ export default function MapView({
         console.error('FitBounds error:', e);
       }
     }
-  }, [routeData, originCoords, destCoords]);
+  }, [routeData, originCoords, destCoords, ready]);
 
   // 5. Update Live Vehicle GPS Beacon Marker
   useEffect(() => {
@@ -547,6 +550,10 @@ export default function MapView({
     setRetryNonce((n) => n + 1);
   };
 
+  if (roadOnly) return mapError ? <p>Map unavailable</p> : <>
+    {tileWarning && <p>Map tiles unavailable or incomplete</p>}
+    <div ref={mapContainer} className="w-full h-full" />
+  </>;
   if (mapError) {
     return (
       <Fallback2DMap

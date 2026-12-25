@@ -313,6 +313,9 @@ def login_with_credentials(payload: Dict[str, Any], request: Request):
         roles=auth_user["roles"],
         display_name=auth_user["display_name"],
         unit_id=auth_user.get("unit_id"),
+        organization_id=auth_user.get("organization_id"),
+        jurisdiction_id=auth_user.get("jurisdiction_id"),
+        facility_id=auth_user.get("facility_id"),
         is_demo=auth_user.get("is_demo", False),
     )
     refresh_tok = create_refresh_token(auth_user["user_id"], auth_user["role"])
@@ -351,12 +354,21 @@ def refresh_auth_token(payload: Dict[str, Any]):
     if not rec or rec.get("status") != "active":
         raise HTTPException(status_code=401, detail="Account disabled or missing")
     role = decoded.get("role", rec["roles"][0])
+    if role not in rec["roles"]:
+        raise HTTPException(status_code=403, detail="Role removed")
+    if role not in rec["roles"]:
+        raise HTTPException(status_code=403, detail="Role removed")
+    if role not in rec["roles"]:
+        raise HTTPException(status_code=403, detail="Role removed")
     token, claims = create_access_token(
         user_id=rec["user_id"],
         role=role,
         roles=rec["roles"],
         display_name=rec["display_name"],
         unit_id=rec.get("unit_id"),
+        organization_id=rec.get("organization_id"),
+        jurisdiction_id=rec.get("jurisdiction_id"),
+        facility_id=rec.get("facility_id"),
         is_demo=bool(rec.get("is_demo", False)),
     )
     return {"success": True, "access_token": token, "token_type": "bearer", "user": claims}
@@ -390,6 +402,9 @@ def switch_assigned_role(
         roles=assigned,
         display_name=user.get("display_name"),
         unit_id=user.get("unit_id"),
+        organization_id=user.get("organization_id"),
+        jurisdiction_id=user.get("jurisdiction_id"),
+        facility_id=user.get("facility_id"),
         is_demo=bool(user.get("is_demo", False)),
     )
     append_chained_audit(

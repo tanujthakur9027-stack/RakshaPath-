@@ -80,6 +80,7 @@ def read_snapshot(request, path):
     region = user.get("jurisdiction_id")
     org = user.get("organization_id")
     if (not org or not region or user.get("is_demo") or user["role"] not in READS[path]
+            or request.query_params.get("facility_id", user.get("facility_id")) != user.get("facility_id")
             or request.query_params.get("region_id", region) != region
             or request.query_params.get("organization_id", org) != org):
         return JSONResponse({"detail": "Outside account scope"}, 403)
@@ -96,7 +97,7 @@ def read_snapshot(request, path):
             raise ValueError
         records = [r for r in rows if r["organization_id"] == org and r["region_id"] == region
                    and r.get("facility_id") == user.get("facility_id")]
-        return JSONResponse({"success": True, "data_origin": "staging", name: records},
+        return JSONResponse({"success": True, "data_origin": "staging", "timestamp": snapshot["timestamp"], name: records},
                             headers={"Cache-Control": "no-store"})
     except (OSError, KeyError, ValueError, TypeError):
         return JSONResponse({"data_origin": "unavailable"}, 503)

@@ -24,8 +24,11 @@ class RakshaRealtimeClient {
     this.lastEventAt = null;
   }
 
-  connect({ token = null, regionId = 'prayagraj' } = {}) {
-    this.disconnect();
+  connect({ token = null, regionId = 'prayagraj' } = {}, retry = false) {
+    if (!retry) {
+      this.disconnect();
+      this.reconnectAttempts = 0;
+    }
     if (staging && !token) return;
     this.token = token;
     this.regionId = regionId || 'prayagraj';
@@ -194,7 +197,7 @@ class RakshaRealtimeClient {
     this.reconnectAttempts += 1;
     this.reconnectTimer = setTimeout(() => {
       if (!this.manualClose) {
-        this.connect({ token: this.token, regionId: this.regionId });
+        this.connect({ token: this.token, regionId: this.regionId }, true);
       }
     }, delayMs);
   }
