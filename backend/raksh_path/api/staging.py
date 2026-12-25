@@ -101,3 +101,26 @@ def read_snapshot(request, path):
                             headers={"Cache-Control": "no-store"})
     except (OSError, KeyError, ValueError, TypeError):
         return JSONResponse({"data_origin": "unavailable"}, 503)
+
+
+async def broadcast_scoped(event_type: str, organization_id: str, region_id: str, facility_id, payload: dict):
+    """Push operational updates only to matching org/region (and facility when scoped) peers."""
+    event = {
+        "event_type": event_type,
+        "event_id": uuid4().hex,
+        "region_id": region_id,
+        "organization_id": organization_id,
+        "data_origin": "operator_entered",
+        "payload": payload,
+    }
+    for peer, (key, credential) in list(_peers.items()):
+        _sub, peer_org, peer_fac, _role, peer_reg = key
+        if peer_org != organization_id or peer_reg != region_id:
+            continue
+        if facility_id and peer_fac and peer_fac != facility_id and _role not in ("district_officer", "commander", "gov_admin", "admin"):
+            continue
+        try:
+            if scope(credential, region_id) == key:
+                await asyncio.wait_for(peer.send_json(event), 2)
+        except (HTTPException, RuntimeError, OSError, WebSocketDisconnect, TimeoutError):
+            _peers.pop(peer, None)

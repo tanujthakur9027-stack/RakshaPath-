@@ -177,10 +177,11 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-from raksh_path.api import live_data, road, staging
+from raksh_path.api import live_data, ops_workflows, road, staging
 
 app.include_router(road.router)
 app.include_router(live_data.router)
+app.include_router(ops_workflows.router)
 
 # Scenario-backed endpoints have no validated live provider yet.
 _SCENARIO_PATHS = {
@@ -207,7 +208,7 @@ async def enforce_release_boundaries(request, call_next):
         return await asyncio.to_thread(staging.read_snapshot, request, path)
     if mode_manager.requires_live_only() and path in _SCENARIO_PATHS:
         return JSONResponse({"detail": "Verified live data unavailable"}, status_code=503)
-    if mode_manager.environment == "staging" and path not in _STAGING_PATHS and not path.startswith("/shares/"):
+    if mode_manager.environment == "staging" and path not in _STAGING_PATHS and not path.startswith(("/shares/", "/ops/incidents", "/ops/facilities", "/ops/audit")):
         return JSONResponse({"detail": "Disabled in isolated staging"}, status_code=403)
     return await call_next(request)
 
