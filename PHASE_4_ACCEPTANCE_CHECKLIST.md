@@ -1,12 +1,13 @@
 # RakshaPath Phase 4 Acceptance Checklist
 
-- [x] Branch `codex/phase4-emergency-coordination` created from `3e7c26537762623a80739e8c4614b6a1a7e5629d`
-- [x] Emergency SOS (consent, dedup, linked incident, ack/cancel, honest no-external-dispatch disclaimer)
-- [x] Human-supervised dispatch recommendation (straight-line distance, transparent reasons) & atomic confirm (`409` conflict)
-- [x] Resource management (create, status transition, release, maintenance, `unknown` default)
-- [x] Consent-based responder GPS tracking (stale indicator `120s`, immediate deletion on withdrawal)
-- [x] Incident-specific scoped communication & `coord.*` WebSocket broadcasts
-- [x] `CoordinationPanel.jsx` integrated into `Portal.jsx` with `0 warnings, 0 errors` in `oxlint`
-- [x] All 22 roles × 2 orgs authorization tests added (`backend/tests/test_phase4_coord.py`)
-- [ ] Phase 4 Prompt 2: deploy `codex/phase4-emergency-coordination` to isolated staging & run hosted multi-browser verification
-- [ ] Outstanding external gate: hosted OSRM routing endpoint (`INFRASTRUCTURE_DECISION_REPORT.md`)
+- [x] **PASS** — Branch `codex/phase4-emergency-coordination` verified and pushed
+- [x] **PASS** — Emergency SOS (consent `422`, dedup, ack/cancel, `409` invalid, `external_services_notified=false`)
+- [x] **PASS** — Human-supervised dispatch (straight-line distance, concurrent atomic confirm `[200, 409]`, release)
+- [x] **PASS** — Resource management (create, status transition, `unknown` default, cross-org `403`)
+- [x] **PASS** — Consent-based GPS tracking (stale `120s`, immediate deletion, auto-delete on `resolve`/`close`)
+- [x] **PASS** — Private incident messaging (same-org non-member `403`, `beta` `403`)
+- [x] **PASS** — `CoordinationPanel.jsx` integrated into `Portal.jsx` (`0 warnings, 0 errors`)
+- [x] **PASS** — All 22 roles × 2 orgs authorization verified (`276 passed, 0 failed`)
+- [x] **PASS** — Hosted staging FLOW A–G passed (incl. 5-viewport Chrome & persistence across cleanup redeploy)
+- [x] **PASS** — Temporary fixtures removed and staging JWT secret rotated cleanly
+- [ ] **BLOCKED** — Dedicated hosted OSRM routing endpoint (owner decision pending in `INFRASTRUCTURE_DECISION_REPORT.md`)
