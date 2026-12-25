@@ -63,6 +63,9 @@ def _db_path() -> Path:
 def _conn() -> sqlite3.Connection:
     conn = sqlite3.connect(str(_db_path()), timeout=15.0)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA synchronous=NORMAL;")
+    conn.execute("PRAGMA busy_timeout=15000;")
     conn.executescript(
         """
         CREATE TABLE IF NOT EXISTS ops_incidents (

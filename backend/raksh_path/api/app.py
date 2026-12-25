@@ -28,7 +28,7 @@ from fastapi import (
     Form,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from raksh_path.config import (
     SCENARIOS_CONFIG,
@@ -195,16 +195,24 @@ _STAGING_PATHS = {
     "/routing/road", "/routing/health",
     "/live/weather", "/live/hazards", "/live/route-risk",
     "/live/facilities", "/live/transport", "/live/health",
-    "/", "/ops/status", "/mode", "/auth/login", "/auth/me", "/auth/logout",
+    "/", "/healthz", "/readyz", "/ops/status", "/mode", "/auth/login", "/auth/me", "/auth/logout",
     "/auth/refresh", "/auth/switch-role", "/shares", "/vehicles", "/regions",
     "/api/v1/company/dashboard", "/api/v1/transport/dashboard",
 }
 
 
 @app.middleware("http")
-async def enforce_release_boundaries(request, call_next):
-    from fastapi.responses import JSONResponse
+async def add_security_headers(request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "geolocation=(self), camera=(), microphone=()")
+    return response
 
+
+@app.middleware("http")
+async def enforce_release_boundaries(request, call_next):
     path = request.url.path.rstrip("/") or "/"
     if mode_manager.environment == "staging" and path in staging.READS:
         return await asyncio.to_thread(staging.read_snapshot, request, path)
@@ -225,6 +233,21 @@ app.add_middleware(
 
 from raksh_path.api.v1_router import v1_router
 app.include_router(v1_router)
+
+
+@app.get("/healthz")
+def healthz():
+    return {"status": "ok", "environment": APP_ENV, "build_sha": BUILD_SHA}
+
+
+@app.get("/readyz")
+def readyz():
+    try:
+        with ops_workflows._conn() as conn:
+            conn.execute("SELECT 1").fetchone()
+        return {"status": "ready", "db": "ok", "environment": APP_ENV, "build_sha": BUILD_SHA}
+    except Exception:
+        return JSONResponse({"status": "unavailable", "db": "error"}, status_code=503)
 
 
 @app.get("/")

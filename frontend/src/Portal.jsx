@@ -1,10 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
-import MapView from './components/MapView';
-import FamilyShareViewer from './components/FamilyShareViewer';
-import OpsWorkflowPanel from './components/OpsWorkflowPanel';
-import CoordinationPanel from './components/CoordinationPanel';
-import IntelligencePanel from './components/IntelligencePanel';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { realtimeClient as socket } from './api/realtimeClient';
+
+const MapView = lazy(() => import('./components/MapView'));
+const FamilyShareViewer = lazy(() => import('./components/FamilyShareViewer'));
+const OpsWorkflowPanel = lazy(() => import('./components/OpsWorkflowPanel'));
+const CoordinationPanel = lazy(() => import('./components/CoordinationPanel'));
+const IntelligencePanel = lazy(() => import('./components/IntelligencePanel'));
+
+function PanelFallback({ label = 'Loading module...' }) {
+  return <div role="status" className="my-3 rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-600">{label}</div>;
+}
 
 const staging = import.meta.env.VITE_APP_ENV === 'staging';
 const base = import.meta.env.VITE_API_BASE_URL;
@@ -132,8 +137,8 @@ function Roads({ token, expire }) {
     </form>
     {routes.map((r,i) => <button className={i === selected ? button : 'border p-2'} key={i}
       aria-pressed={i===selected} onClick={() => select(i)}>OSRM {i+1} | {r.distance_m} m | {r.duration_s} s</button>)}
-    {route && <div className="relative h-96"><MapView roadOnly regionCenter={center}
-      routeData={{ safe_corridor: route.geometry }}/></div>}
+    {route && <div className="relative h-96"><Suspense fallback={<PanelFallback label="Loading map..." />}><MapView roadOnly regionCenter={center}
+      routeData={{ safe_corridor: route.geometry }}/></Suspense></div>}
   </section>;
 }
 
@@ -363,30 +368,45 @@ export default function Portal() {
       } else warn(e.status ? e.message : 'Authentication unavailable');
     }
   }
-  if (share) return <FamilyShareViewer token={share[1]} onBackHome={() => location.assign('/')}/>;
-  return <main className="h-screen overflow-auto bg-slate-50 text-slate-900 p-5"><div className="max-w-4xl mx-auto space-y-4">
-    <h1 className="text-2xl font-bold">RakshaPath | {staging ? 'Staging test environment' : 'Road provider only'}</h1>
-    {error && <p role="alert">{error}</p>}
-    {!token ? <form className="max-w-sm space-y-3" onSubmit={e => {
+  if (share) return <Suspense fallback={<PanelFallback label="Loading shared location..." />}><FamilyShareViewer token={share[1]} onBackHome={() => location.assign('/')}/></Suspense>;
+  return <main className="min-h-screen overflow-x-hidden bg-slate-50 text-slate-900 p-4 sm:p-6"><div className="max-w-5xl mx-auto space-y-4">
+    <header className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-sm">
+      <div>
+        <h1 className="text-xl sm:text-2xl font-bold text-slate-900">RakshaPath | {staging ? 'Staging test environment' : 'Road provider only'}</h1>
+        <p className="text-xs text-slate-600">Emergency Coordination &amp; Disaster Decision-Support Platform</p>
+      </div>
+      {user && (
+        <div className="flex flex-wrap items-center gap-2">
+          <select aria-label="Role" className="rounded border border-slate-300 bg-white px-2 py-1.5 text-sm" value={user.role} onChange={e => auth('switch-role',{role:e.target.value})}>
+            {user.roles.map(role => <option key={role}>{role}</option>)}
+          </select>
+          {refreshToken && <button className={button} onClick={() => auth('refresh', { refresh_token: refreshToken })}>Refresh session</button>}
+          <button className={button} onClick={() => auth('logout',{})}>Log out</button>
+        </div>
+      )}
+    </header>
+    {error && <p role="alert" aria-live="polite" className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
+    {!token ? <form className="max-w-sm space-y-3 rounded-lg border border-slate-200 bg-white p-5 shadow-sm" onSubmit={e => {
       e.preventDefault(); auth('login', Object.fromEntries(new FormData(e.currentTarget)));
     }}>
-      <label>User ID<input className={field} required name="user_id"/></label>
-      <label>Password<input className={field} required name="password" type="password"/></label>
+      <h2 className="text-lg font-semibold text-slate-900">Sign in</h2>
+      <label className="block text-sm font-medium text-slate-700">User ID<input className={field} required name="user_id"/></label>
+      <label className="block text-sm font-medium text-slate-700">Password<input className={field} required name="password" type="password"/></label>
       <button className={button}>Sign in</button>
-    </form> : !user ? 'Checking session...' : <>
-      <p>{user.sub} | {user.organization_id} | {user.jurisdiction_id} | {user.facility_id}</p>
-      <select aria-label="Role" value={user.role} onChange={e => auth('switch-role',{role:e.target.value})}>
-        {user.roles.map(role => <option key={role}>{role}</option>)}
-      </select>{' '}
-      {refreshToken && <button className={button} onClick={() => auth('refresh', { refresh_token: refreshToken })}>Refresh session</button>}{' '}
-      <button className={button} onClick={() => auth('logout',{})}>Log out</button>
+    </form> : !user ? <PanelFallback label="Checking session..." /> : <>
+      <nav aria-label="Dashboard sections" className="flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
+        <span className="mr-2 font-medium text-slate-600">{user.sub} | {user.organization_id} | {user.jurisdiction_id}{user.facility_id ? ` | ${user.facility_id}` : ''}</span>
+        {[['#rp-ops','Operations'],['#rp-coord','Coordination'],['#rp-intel','Intelligence'],['#rp-live','Live Feeds'],['#rp-roads','Roads']].map(([href,label]) =>
+          <a key={href} href={href} className="rounded border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600">{label}</a>
+        )}
+      </nav>
       {staging && <Snapshot key={`snap:${user.sub}:${user.role}`} user={user} token={token} expire={expire}/>}
-      <OpsWorkflowPanel key={`ops:${user.sub}:${user.role}`} user={user} token={token} expire={expire}/>
-      <CoordinationPanel key={`coord:${user.sub}:${user.role}`} user={user} token={token} expire={expire}/>
-      <IntelligencePanel key={`intel:${user.sub}:${user.role}`} user={user} token={token} expire={expire} center={center}/>
-      <LiveFeeds key={`live:${user.sub}:${user.role}`} token={token} expire={expire}/>
+      <div id="rp-ops"><Suspense fallback={<PanelFallback label="Loading operations..." />}><OpsWorkflowPanel key={`ops:${user.sub}:${user.role}`} user={user} token={token} expire={expire}/></Suspense></div>
+      <div id="rp-coord"><Suspense fallback={<PanelFallback label="Loading coordination..." />}><CoordinationPanel key={`coord:${user.sub}:${user.role}`} user={user} token={token} expire={expire}/></Suspense></div>
+      <div id="rp-intel"><Suspense fallback={<PanelFallback label="Loading intelligence..." />}><IntelligencePanel key={`intel:${user.sub}:${user.role}`} user={user} token={token} expire={expire} center={center}/></Suspense></div>
+      <div id="rp-live"><LiveFeeds key={`live:${user.sub}:${user.role}`} token={token} expire={expire}/></div>
       <ReadOnlyFeeds key={`feeds:${user.sub}:${user.role}`} user={user} token={token} expire={expire}/>
-      <Roads key={`roads:${user.sub}:${user.role}`} token={token} expire={expire}/>
+      <div id="rp-roads"><Roads key={`roads:${user.sub}:${user.role}`} token={token} expire={expire}/></div>
     </>}
   </div></main>;
 }
