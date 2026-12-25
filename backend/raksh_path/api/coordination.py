@@ -426,16 +426,26 @@ async def delete_tracking(user: Dict[str, Any] = Depends(get_current_user)):
     return {"tracking": False, "deleted": True}
 
 
+def _can_access_incident(user: Dict[str, Any], inc: sqlite3.Row) -> bool:
+    if user["role"] in COMMAND_ROLES:
+        return True
+    if inc["reporter_id"] == user["sub"]:
+        return True
+    if inc["assignee_id"] == user["sub"]:
+        return True
+    return False
+
+
 @router.post("/incidents/{incident_id}/messages")
 async def post_message(incident_id: str, payload: MessageCreate, user: Dict[str, Any] = Depends(get_current_user)):
     org, reg, fac = ops_workflows._scope(user)
     now = ops_workflows._utc_now()
     with _conn() as conn:
-        inc = conn.execute("SELECT organization_id, region_id FROM ops_incidents WHERE id=?", (incident_id,)).fetchone()
+        inc = conn.execute("SELECT organization_id, region_id, reporter_id, assignee_id FROM ops_incidents WHERE id=?", (incident_id,)).fetchone()
         if not inc:
             raise HTTPException(404, "Incident not found")
-        if inc["organization_id"] != org or inc["region_id"] != reg:
-            raise HTTPException(403, "Outside account scope")
+        if inc["organization_id"] != org or inc["region_id"] != reg or not _can_access_incident(user, inc):
+            raise HTTPException(403, "Outside incident access scope")
         cur = conn.execute(
             "INSERT INTO coord_messages (incident_id, organization_id, region_id, sender_id, sender_role, message_type, body, created_at) VALUES (?,?,?,?,?,?,?,?)",
             (incident_id, org, reg, user["sub"], user["role"], payload.message_type, payload.body.strip(), now),
@@ -450,10 +460,10 @@ async def post_message(incident_id: str, payload: MessageCreate, user: Dict[str,
 def list_messages(incident_id: str, limit: int = Query(50, ge=1, le=200), user: Dict[str, Any] = Depends(get_current_user)):
     org, reg, _ = ops_workflows._scope(user)
     with _conn() as conn:
-        inc = conn.execute("SELECT organization_id, region_id FROM ops_incidents WHERE id=?", (incident_id,)).fetchone()
+        inc = conn.execute("SELECT organization_id, region_id, reporter_id, assignee_id FROM ops_incidents WHERE id=?", (incident_id,)).fetchone()
         if not inc:
             raise HTTPException(404, "Incident not found")
-        if inc["organization_id"] != org or inc["region_id"] != reg:
-            raise HTTPException(403, "Outside account scope")
+        if inc["organization_id"] != org or inc["region_id"] != reg or not _can_access_incident(user, inc):
+            raise HTTPException(403, "Outside incident access scope")
         rows = conn.execute("SELECT * FROM coord_messages WHERE incident_id=? ORDER BY id ASC LIMIT ?", (incident_id, limit)).fetchall()
     return {"incident_id": incident_id, "messages": [dict(r) for r in rows]}

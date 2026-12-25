@@ -86,9 +86,18 @@ def test_tracking_consent_deletion_and_messages_isolation():
     assert client.get("/coord/tracking", headers=disp).json()["responders"] == []
 
     inc_id = client.post("/ops/incidents", headers=cit, json={"category": "flood", "severity": "moderate", "title": "Msg test", "lat": 26.85, "lon": 80.95}).json()["incident"]["id"]
+    other_cit = _auth("c2", "citizen")  # SAME org & region, NOT reporter/assignee/command
     assert client.post(f"/coord/incidents/{inc_id}/messages", headers=disp, json={"message_type": "instruction", "body": "Proceed carefully"}).status_code == 200
     assert client.get(f"/coord/incidents/{inc_id}/messages", headers=beta).status_code == 403
+    assert client.get(f"/coord/incidents/{inc_id}/messages", headers=other_cit).status_code == 403
+    assert client.post(f"/coord/incidents/{inc_id}/messages", headers=other_cit, json={"message_type": "chat", "body": "intrude"}).status_code == 403
     assert len(client.get(f"/coord/incidents/{inc_id}/messages", headers=cit).json()["messages"]) == 1
+
+    # Automatic tracking termination when linked incident is resolved
+    assert client.post("/coord/tracking", headers=crew, json={"lat": 26.85, "lon": 80.95, "incident_id": inc_id, "consent": True}).status_code == 200
+    assert client.post(f"/ops/incidents/{inc_id}/transition", headers=disp, json={"action": "verify"}).status_code == 200
+    assert client.post(f"/ops/incidents/{inc_id}/transition", headers=crew, json={"action": "resolve"}).status_code == 200
+    assert client.get("/coord/tracking", headers=disp).json()["responders"] == []
 
 
 @pytest.mark.parametrize("org", ["alpha", "beta"])

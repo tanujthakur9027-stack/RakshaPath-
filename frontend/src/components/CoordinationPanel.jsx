@@ -37,6 +37,9 @@ export default function CoordinationPanel({ user, token, expire }) {
   const [msg, setMsg] = useState('');
   const [sosLat, setSosLat] = useState('26.8467');
   const [sosLon, setSosLon] = useState('80.9462');
+  const [targetInc, setTargetInc] = useState('');
+  const [recs, setRecs] = useState(null);
+  const [messages, setMessages] = useState(null);
 
   const isCommand = COMMAND_ROLES.has(user.role);
   const canManageResources = RESOURCE_ROLES.has(user.role);
@@ -154,6 +157,61 @@ export default function CoordinationPanel({ user, token, expire }) {
     }
   }
 
+  async function loadRecs() {
+    if (!targetInc.trim()) return;
+    setMsg('');
+    try {
+      const d = await apiReq(`/coord/dispatch/recommend/${targetInc.trim()}`, token);
+      setRecs(d.recommendations || []);
+    } catch (err) {
+      if (err.status === 401) expire();
+      else setMsg(err.message);
+    }
+  }
+
+  async function confirmAssign(resourceId) {
+    if (!window.confirm(`Assign resource ${resourceId} to ${targetInc.trim()}?`)) return;
+    setMsg('');
+    try {
+      await apiReq('/coord/dispatch/confirm', token, 'POST', { incident_id: targetInc.trim(), resource_id: resourceId });
+      setMsg(`Assigned ${resourceId} (no external dispatch sent).`);
+      setRecs(null);
+      setRev((n) => n + 1);
+    } catch (err) {
+      if (err.status === 401) expire();
+      else setMsg(err.message);
+    }
+  }
+
+  async function loadMessages() {
+    if (!targetInc.trim()) return;
+    setMsg('');
+    try {
+      const d = await apiReq(`/coord/incidents/${targetInc.trim()}/messages`, token);
+      setMessages(d.messages || []);
+    } catch (err) {
+      if (err.status === 401) expire();
+      else setMsg(err.message);
+    }
+  }
+
+  async function sendMessage(e) {
+    e.preventDefault();
+    if (!targetInc.trim()) return;
+    const f = new FormData(e.currentTarget);
+    try {
+      await apiReq(`/coord/incidents/${targetInc.trim()}/messages`, token, 'POST', {
+        message_type: String(f.get('message_type')),
+        body: String(f.get('body')),
+      });
+      e.currentTarget.reset();
+      loadMessages();
+    } catch (err) {
+      if (err.status === 401) expire();
+      else setMsg(err.message);
+    }
+  }
+
   return (
     <section className="my-4 space-y-4 rounded border bg-white p-4" aria-label="Emergency coordination">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -216,6 +274,39 @@ export default function CoordinationPanel({ user, token, expire }) {
             {resources.map((r) => (
               <p key={r.id} className="rounded border p-2"><strong>{r.name}</strong> ({r.resource_type}) · {r.status}{r.assigned_incident_id ? ` → ${r.assigned_incident_id}` : ''}</p>
             ))}
+          </div>
+        )}
+      </div>
+
+      <div className="space-y-2 border-t pt-3 text-sm">
+        <h3 className="font-semibold">Dispatch recommendation &amp; incident messaging</h3>
+        <div className="flex flex-wrap gap-2">
+          <input value={targetInc} onChange={(e) => setTargetInc(e.target.value)} placeholder="Incident ID (INC-...)" aria-label="Target incident ID" className="rounded border px-2 py-1 text-sm" />
+          {isCommand && <button className={btnMuted} onClick={loadRecs}>Recommend dispatch</button>}
+          <button className={btnMuted} onClick={loadMessages}>Load messages</button>
+        </div>
+        {Array.isArray(recs) && (
+          <div className="space-y-1">
+            {!recs.length && <p className="text-slate-600">No available resources.</p>}
+            {recs.map((rc) => (
+              <div key={rc.resource_id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-2">
+                <span><strong>{rc.name}</strong> ({rc.resource_type}) · score {rc.score} · {rc.reasons.join('; ')}</span>
+                <button className={btn} onClick={() => confirmAssign(rc.resource_id)}>Confirm assign</button>
+              </div>
+            ))}
+          </div>
+        )}
+        {Array.isArray(messages) && (
+          <div className="space-y-2 rounded border bg-slate-50 p-2">
+            {!messages.length && <p className="text-slate-600">No messages yet.</p>}
+            {messages.map((m) => <p key={m.id} className="text-xs"><strong>{m.sender_id}</strong> [{m.message_type}]: {m.body}</p>)}
+            <form onSubmit={sendMessage} className="flex flex-wrap gap-2">
+              <select name="message_type" className="rounded border px-2 py-1 text-xs" defaultValue="update">
+                {['update', 'instruction', 'acknowledgement', 'chat'].map((t) => <option key={t}>{t}</option>)}
+              </select>
+              <input name="body" required placeholder="Message..." className="flex-1 rounded border px-2 py-1 text-xs" />
+              <button className={btn} type="submit">Send</button>
+            </form>
           </div>
         )}
       </div>

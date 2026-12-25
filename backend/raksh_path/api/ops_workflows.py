@@ -292,6 +292,10 @@ async def transition_ops_incident(incident_id: str, payload: IncidentTransition,
             (incident_id, user["sub"], user["role"], payload.action, row["status"], new_status, payload.note, now),
         )
         _record_audit(conn, user, f"incident.{payload.action}", "incident", incident_id, {"from": row["status"], "to": new_status})
+        if new_status in ("resolved", "closed"):
+            has_tracking = conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='coord_tracking'").fetchone()
+            if has_tracking:
+                conn.execute("DELETE FROM coord_tracking WHERE incident_id=?", (incident_id,))
         conn.commit()
         updated = conn.execute("SELECT * FROM ops_incidents WHERE id=?", (incident_id,)).fetchone()
     await staging.broadcast_scoped("ops.incident", org, reg, fac, {"incident_id": incident_id, "status": new_status})
