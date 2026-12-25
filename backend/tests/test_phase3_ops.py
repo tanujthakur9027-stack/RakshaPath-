@@ -55,11 +55,19 @@ def test_incident_lifecycle_dedup_history_and_isolation():
     assert client.post(f"/ops/incidents/{inc_id}/transition", headers=disp, json={"action": "close"}).status_code == 409  # invalid jump
     assert client.post(f"/ops/incidents/{inc_id}/transition", headers=disp, json={"action": "assign", "assignee_id": "crew1"}).json()["incident"]["status"] == "assigned"
     assert client.post(f"/ops/incidents/{inc_id}/transition", headers=crew, json={"action": "acknowledge"}).json()["incident"]["status"] == "acknowledged"
+    prog = client.post(f"/ops/incidents/{inc_id}/transition", headers=crew, json={"action": "progress", "note": "On scene"})
+    assert prog.status_code == 200 and prog.json()["incident"]["status"] == "acknowledged"
+    # Optimistic concurrency conflict check
+    assert client.post(f"/ops/incidents/{inc_id}/transition", headers=crew, json={"action": "resolve", "expected_updated_at": "1999-01-01T00:00:00+00:00"}).status_code == 409
     assert client.post(f"/ops/incidents/{inc_id}/transition", headers=crew, json={"action": "resolve"}).json()["incident"]["status"] == "resolved"
     assert client.post(f"/ops/incidents/{inc_id}/transition", headers=disp, json={"action": "close"}).json()["incident"]["status"] == "closed"
 
+    # Search and filter checks
+    assert len(client.get("/ops/incidents?status=closed&q=flooded", headers=disp).json()["incidents"]) == 1
+    assert client.get("/ops/incidents?status=reported", headers=disp).json()["incidents"] == []
+
     hist = client.get(f"/ops/incidents/{inc_id}/history", headers=disp).json()["history"]
-    assert [h["action"] for h in hist] == ["report", "verify", "assign", "acknowledge", "resolve", "close"]
+    assert [h["action"] for h in hist] == ["report", "verify", "assign", "acknowledge", "progress", "resolve", "close"]
 
 
 def test_facility_capacity_validation_isolation_and_audit():

@@ -39,6 +39,9 @@ export default function OpsWorkflowPanel({ user, token, expire }) {
   const [audit, setAudit] = useState(null);
   const [rev, setRev] = useState(0);
   const [msg, setMsg] = useState('');
+  const [filterStatus, setFilterStatus] = useState('');
+  const [searchQ, setSearchQ] = useState('');
+  const [openHist, setOpenHist] = useState({});
 
   const canReport = REPORT_ROLES.has(user.role);
   const isCommand = COMMAND_ROLES.has(user.role);
@@ -59,7 +62,11 @@ export default function OpsWorkflowPanel({ user, token, expire }) {
   useEffect(() => {
     let active = true;
     const ctrl = new AbortController();
-    apiReq('/ops/incidents', token, 'GET', undefined, ctrl.signal)
+    const qs = new URLSearchParams();
+    if (filterStatus) qs.set('status', filterStatus);
+    if (searchQ.trim()) qs.set('q', searchQ.trim());
+    const incPath = '/ops/incidents' + (qs.toString() ? '?' + qs.toString() : '');
+    apiReq(incPath, token, 'GET', undefined, ctrl.signal)
       .then((d) => { if (active) setIncidents(d.incidents || []); })
       .catch((e) => {
         if (!active || ctrl.signal.aborted) return;
@@ -83,7 +90,7 @@ export default function OpsWorkflowPanel({ user, token, expire }) {
         });
     }
     return () => { active = false; ctrl.abort(); };
-  }, [token, rev, canViewAudit, expire]);
+  }, [token, rev, canViewAudit, expire, filterStatus, searchQ]);
 
   async function reportIncident(e) {
     e.preventDefault();
@@ -108,15 +115,32 @@ export default function OpsWorkflowPanel({ user, token, expire }) {
     }
   }
 
-  async function transition(id, action) {
+  async function transition(id, action, expectedUpdatedAt) {
+    if (action === 'close' && !window.confirm('Close this resolved incident?')) return;
     setMsg('');
     try {
       await apiReq(`/ops/incidents/${id}/transition`, token, 'POST', {
         action,
         assignee_id: action === 'assign' ? `${user.sub}-crew` : undefined,
+        note: action === 'progress' ? 'Field progress update' : undefined,
+        expected_updated_at: expectedUpdatedAt,
       });
       setMsg(`Incident ${action} succeeded.`);
       setRev((n) => n + 1);
+    } catch (err) {
+      if (err.status === 401) expire();
+      else setMsg(err.message);
+    }
+  }
+
+  async function toggleHistory(id) {
+    if (openHist[id]) {
+      setOpenHist((prev) => ({ ...prev, [id]: null }));
+      return;
+    }
+    try {
+      const data = await apiReq(`/ops/incidents/${id}/history`, token);
+      setOpenHist((prev) => ({ ...prev, [id]: data.history || [] }));
     } catch (err) {
       if (err.status === 401) expire();
       else setMsg(err.message);
@@ -157,7 +181,16 @@ export default function OpsWorkflowPanel({ user, token, expire }) {
       {msg && <p role="status" className="rounded bg-slate-100 p-2 text-sm">{msg}</p>}
 
       <div className="space-y-2">
-        <h3 className="font-semibold">Incidents (operator-entered | {user.organization_id} / {user.jurisdiction_id})</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-semibold">Incidents (operator-entered | {user.organization_id} / {user.jurisdiction_id})</h3>
+          <div className="flex flex-wrap gap-2">
+            <input aria-label="Search incidents" placeholder="Search..." className="rounded border px-2 py-1 text-sm" value={searchQ} onChange={(e) => setSearchQ(e.target.value)} />
+            <select aria-label="Filter status" className="rounded border px-2 py-1 text-sm" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
+              <option value="">All statuses</option>
+              {['reported', 'verified', 'assigned', 'acknowledged', 'resolved', 'closed'].map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </div>
+        </div>
         {canReport && (
           <form onSubmit={reportIncident} className="grid gap-2 sm:grid-cols-3 rounded border bg-slate-50 p-3">
             <input name="title" required minLength={3} placeholder="Incident title" className={input} />
@@ -176,18 +209,27 @@ export default function OpsWorkflowPanel({ user, token, expire }) {
           <div className="space-y-2">
             {!incidents.length && <p className="text-sm text-slate-600">No operator-entered incidents in this scope.</p>}
             {incidents.map((inc) => (
-              <div key={inc.id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-2 text-sm">
-                <div>
-                  <strong>{inc.title}</strong> [{inc.status}] · {inc.severity} · {inc.category}
-                  <div className="text-xs text-slate-600">{inc.id} · {inc.updated_at}</div>
+              <div key={inc.id} className="space-y-1 rounded border p-2 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <strong>{inc.title}</strong> [{inc.status}] · {inc.severity} · {inc.category}
+                    <div className="text-xs text-slate-600">{inc.id} · {inc.updated_at}</div>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    <button className={btnMuted} onClick={() => toggleHistory(inc.id)}>History</button>
+                    {isCommand && inc.status === 'reported' && <button className={btnMuted} onClick={() => transition(inc.id, 'verify', inc.updated_at)}>Verify</button>}
+                    {isCommand && (inc.status === 'reported' || inc.status === 'verified') && <button className={btnMuted} onClick={() => transition(inc.id, 'assign', inc.updated_at)}>Assign</button>}
+                    {canAck && inc.status === 'assigned' && <button className={btnMuted} onClick={() => transition(inc.id, 'acknowledge', inc.updated_at)}>Ack</button>}
+                    {canAck && ['assigned', 'acknowledged'].includes(inc.status) && <button className={btnMuted} onClick={() => transition(inc.id, 'progress', inc.updated_at)}>Progress</button>}
+                    {canResolve && ['verified', 'assigned', 'acknowledged'].includes(inc.status) && <button className={btnMuted} onClick={() => transition(inc.id, 'resolve', inc.updated_at)}>Resolve</button>}
+                    {isCommand && inc.status === 'resolved' && <button className={btnMuted} onClick={() => transition(inc.id, 'close', inc.updated_at)}>Close</button>}
+                  </div>
                 </div>
-                <div className="flex flex-wrap gap-1">
-                  {isCommand && inc.status === 'reported' && <button className={btnMuted} onClick={() => transition(inc.id, 'verify')}>Verify</button>}
-                  {isCommand && (inc.status === 'reported' || inc.status === 'verified') && <button className={btnMuted} onClick={() => transition(inc.id, 'assign')}>Assign</button>}
-                  {canAck && inc.status === 'assigned' && <button className={btnMuted} onClick={() => transition(inc.id, 'acknowledge')}>Ack</button>}
-                  {canResolve && ['verified', 'assigned', 'acknowledged'].includes(inc.status) && <button className={btnMuted} onClick={() => transition(inc.id, 'resolve')}>Resolve</button>}
-                  {isCommand && inc.status === 'resolved' && <button className={btnMuted} onClick={() => transition(inc.id, 'close')}>Close</button>}
-                </div>
+                {Array.isArray(openHist[inc.id]) && (
+                  <div className="border-t pt-1 text-xs text-slate-700 space-y-0.5">
+                    {openHist[inc.id].map((h) => <div key={h.id}>{h.timestamp_utc} · {h.actor_id} ({h.actor_role}) · {h.action} → {h.to_status}</div>)}
+                  </div>
+                )}
               </div>
             ))}
           </div>

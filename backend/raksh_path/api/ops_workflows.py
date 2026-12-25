@@ -39,6 +39,7 @@ TRANSITIONS = {
     "verify": ({"reported"}, "verified", COMMAND_ROLES),
     "assign": ({"reported", "verified"}, "assigned", COMMAND_ROLES),
     "acknowledge": ({"assigned"}, "acknowledged", ACK_ROLES),
+    "progress": ({"assigned", "acknowledged"}, None, ACK_ROLES),
     "resolve": ({"verified", "assigned", "acknowledged"}, "resolved", RESOLVE_ROLES),
     "close": ({"resolved"}, "closed", COMMAND_ROLES),
 }
@@ -168,9 +169,10 @@ class IncidentCreate(BaseModel):
 
 class IncidentTransition(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["verify", "assign", "acknowledge", "resolve", "close"]
+    action: Literal["verify", "assign", "acknowledge", "progress", "resolve", "close"]
     assignee_id: Optional[str] = Field(default=None, max_length=80)
     note: Optional[str] = Field(default=None, max_length=500)
+    expected_updated_at: Optional[str] = Field(default=None, max_length=64)
 
 
 class FacilityUpdate(BaseModel):
@@ -187,12 +189,36 @@ class FacilityUpdate(BaseModel):
 
 
 @router.get("/incidents")
-def list_ops_incidents(user: Dict[str, Any] = Depends(get_current_user)):
+def list_ops_incidents(
+    status: Optional[str] = Query(default=None),
+    severity: Optional[str] = Query(default=None),
+    category: Optional[str] = Query(default=None),
+    q: Optional[str] = Query(default=None, max_length=100),
+    limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user: Dict[str, Any] = Depends(get_current_user),
+):
     org, reg, _ = _scope(user)
+    clauses = ["organization_id=?", "region_id=?"]
+    params: List[Any] = [org, reg]
+    if status:
+        clauses.append("status=?")
+        params.append(status)
+    if severity:
+        clauses.append("severity=?")
+        params.append(severity)
+    if category:
+        clauses.append("category=?")
+        params.append(category)
+    if q and q.strip():
+        clauses.append("(title LIKE ? OR COALESCE(description,'') LIKE ?)")
+        like = f"%{q.strip()}%"
+        params.extend([like, like])
+    where = " AND ".join(clauses)
     with _conn() as conn:
         rows = conn.execute(
-            "SELECT * FROM ops_incidents WHERE organization_id=? AND region_id=? ORDER BY updated_at DESC LIMIT 200",
-            (org, reg),
+            f"SELECT * FROM ops_incidents WHERE {where} ORDER BY updated_at DESC LIMIT ? OFFSET ?",
+            (*params, limit, offset),
         ).fetchall()
     return {"data_origin": "operator_entered", "organization_id": org, "region_id": reg, "incidents": [dict(r) for r in rows]}
 
@@ -253,19 +279,22 @@ async def transition_ops_incident(incident_id: str, payload: IncidentTransition,
             raise HTTPException(403, "Outside account scope")
         if row["status"] not in allowed_from:
             raise HTTPException(409, f"Cannot '{payload.action}' incident in status '{row['status']}'")
+        if payload.expected_updated_at and row["updated_at"] != payload.expected_updated_at:
+            raise HTTPException(409, "Incident was modified concurrently; please refresh")
+        new_status = target_status if target_status is not None else row["status"]
         assignee = payload.assignee_id.strip() if payload.action == "assign" else row["assignee_id"]
         conn.execute(
             "UPDATE ops_incidents SET status=?, assignee_id=?, updated_at=? WHERE id=?",
-            (target_status, assignee, now, incident_id),
+            (new_status, assignee, now, incident_id),
         )
         conn.execute(
             "INSERT INTO ops_incident_history (incident_id, actor_id, actor_role, action, from_status, to_status, note, timestamp_utc) VALUES (?,?,?,?,?,?,?,?)",
-            (incident_id, user["sub"], user["role"], payload.action, row["status"], target_status, payload.note, now),
+            (incident_id, user["sub"], user["role"], payload.action, row["status"], new_status, payload.note, now),
         )
-        _record_audit(conn, user, f"incident.{payload.action}", "incident", incident_id, {"from": row["status"], "to": target_status})
+        _record_audit(conn, user, f"incident.{payload.action}", "incident", incident_id, {"from": row["status"], "to": new_status})
         conn.commit()
         updated = conn.execute("SELECT * FROM ops_incidents WHERE id=?", (incident_id,)).fetchone()
-    await staging.broadcast_scoped("ops.incident", org, reg, fac, {"incident_id": incident_id, "status": target_status})
+    await staging.broadcast_scoped("ops.incident", org, reg, fac, {"incident_id": incident_id, "status": new_status})
     return {"incident": dict(updated)}
 
 
