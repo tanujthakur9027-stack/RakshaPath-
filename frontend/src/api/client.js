@@ -242,6 +242,7 @@ export const api = {
         beds_general_avail: h.general_beds_available ?? h.beds_general_avail ?? 60,
       }));
     } catch {
+      if (!DEMO_FALLBACKS_ENABLED) return [];
       const preset = CITY_PRESETS.find((p) => p.id === region) || CITY_PRESETS[2];
       const SEED_CAPACITIES = {
         UP_AGRA_HOSP: { trauma: 24, icu: 28, general: 128 },
@@ -277,6 +278,7 @@ export const api = {
       const data = await apiFetch(`/shelters${q}`, {}, 1500);
       return data.shelters || [];
     } catch {
+      if (!DEMO_FALLBACKS_ENABLED) return [];
       const preset = CITY_PRESETS.find((p) => p.id === regionId) || null;
       if (!preset) return [];
       return Object.entries(NETWORK_NODES)
@@ -309,6 +311,7 @@ export const api = {
       const data = await apiFetch(`/fleet?region_id=${region}`, {}, 1200);
       return Array.isArray(data) ? data : (data.fleet || []);
     } catch {
+      if (!DEMO_FALLBACKS_ENABLED) return [];
       const preset = CITY_PRESETS.find((p) => p.id === region) || CITY_PRESETS[1];
       return INITIAL_RESCUE_FLEET.filter((u) => u.state === preset.state || u.district === preset.district).map((u) => ({
         ...u,
@@ -326,6 +329,7 @@ export const api = {
       const data = await apiFetch(`/incidents?region_id=${region}&disaster_type=${disasterType}`, {}, 1500);
       return Array.isArray(data) ? data : (data.incidents || []);
     } catch {
+      if (!DEMO_FALLBACKS_ENABLED) return [];
       const preset = CITY_PRESETS.find((p) => p.id === region);
       if (!preset) return [];
       return dynamicIncidents.filter(
@@ -351,6 +355,7 @@ export const api = {
       });
       return data.incident || data;
     } catch {
+      if (!DEMO_FALLBACKS_ENABLED) throw new Error('Incident submission unavailable.');
       const newInc = {
         id: `LOC-${dynamicIncidents.length + 1}`,
         ...incidentData,

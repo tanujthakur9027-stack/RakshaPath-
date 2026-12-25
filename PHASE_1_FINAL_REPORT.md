@@ -6,6 +6,8 @@ Reviewed 9c54e25, dedf9ef and 1d0c1ff and the Phase 1 section of docs/superpower
 
 ## 1. Completed requirements
 
+With demo fallbacks disabled, failed hospital, shelter, fleet and incident reads now return empty lists and failed incident creation throws. The Chrome rerun verified the missing false badge. Other data paths still require review.
+
 | Requirement | Result | Evidence |
 |---|---|---|
 | Startup and local API availability | VERIFIED | Python 3.11 Uvicorn responded before and after restart |
@@ -18,7 +20,7 @@ Reviewed 9c54e25, dedf9ef and 1d0c1ff and the Phase 1 section of docs/superpower
 
 | Requirement | Result | Evidence or gap |
 |---|---|---|
-| 1.1 Header and modal count agreement | FAILED | App.jsx uses selectAlerts but Chrome displayed 1 with incidents forbidden. Modal uses different inputs. Count cannot be trusted |
+| 1.1 Header and modal count agreement | PARTIALLY COMPLETE | Chrome initially displayed 1 after incidents returned 403. After the fix the badge disappeared and Alerts opened. Agreement with nonempty data remains unverified |
 | 1.2 Citizen safety wording and depth presentation | PARTIALLY COMPLETE | Old Safe (Verified) and All segments clear strings absent in search. All depth displays not exercised |
 | 1.3 GPS radius, hospital reception and 108/112 distinctions | PARTIALLY COMPLETE | Alerts opened with hospitals, shelters and 112. No verified nearby feed or full GPS test |
 | 1.4 Empty route, Report pin, SOS GPS and Alerts vs Nearby | PARTIALLY COMPLETE | Alerts opened. Pin handling and empty route UI unverified |
@@ -39,7 +41,7 @@ Default Python 3.14 stopped at collection with 15 errors including missing Light
 
 `npm.cmd --prefix frontend run build` passed with a chunk size warning. `npm.cmd --prefix frontend run lint` returned 0 errors and 150 warnings. Built with VITE_ENABLE_DEMO_FALLBACKS=false and loopback API.
 
-One Playwright Chrome smoke run served dist on port 5173 and API on 8123. External requests were blocked. Opened Alerts in the UI. Used browser fetch for API probes and share lifecycle. No uncaught page exception observed. Stopping Uvicorn produced Failed to fetch on /ops/status. HTTP failures below remain relevant even without a page exception.
+Two Playwright Chrome smoke runs served dist on port 5173 and API on 8123. External requests were blocked. Opened Alerts in the UI. Used browser fetch for API probes and share lifecycle. No uncaught page exception observed. Stopping Uvicorn produced Failed to fetch on /ops/status. HTTP failures below remain relevant even without a page exception.
 
 ## 4. Local HTTP results
 
@@ -71,7 +73,7 @@ Keep staging isolated. The allowlist in backend/raksh_path/api/app.py restricts 
 
 ## 8. Bugs and dependencies
 
-Resolve the alert count on failed loads, validate data provenance throughout the UI, provide live routing and hazard sources, and test upstream timeouts. Review staging read permissions before enabling additional endpoints. Verify authorized dashboard accounts and family access with synthetic fixtures. Keep release blocked until these checks pass.
+Distinguish unavailable feeds from empty results, investigate repeated /ws 403 responses, validate data provenance throughout the UI, provide live routing and hazard sources, and test upstream timeouts. Review staging read permissions before enabling additional endpoints. Verify authorized dashboard accounts and family access with synthetic fixtures. Keep release blocked until these checks pass.
 
 ## 9. Deployment and rollback
 
