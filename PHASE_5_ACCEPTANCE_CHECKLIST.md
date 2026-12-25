@@ -13,7 +13,8 @@
 | P5-09 | Audit summary export restricted to `AUDIT_VIEW_ROLES` | PASS (local) | `citizen` → `403`, `gov_admin` → `200` |
 | P5-10 | Map layers exclude individual SOS & live GPS tracking trails | PASS (local) | `test_map_layers_privacy_and_hotspots` |
 | P5-11 | All 22 roles scoped access on `/intel/analytics` | PASS (local) | `test_all_22_roles_analytics_access` |
-| P5-12 | Frontend `oxlint` & staging Vite build clean | PASS (local) | `0 warnings, 0 errors`, build `1.83s` |
-| P5-13 | Local Chrome regression + 5-viewport responsive check | PASS (local) | `phase1c.py` PASS; `overflow=0` at `360/390/768/1280/1440px` |
-| P5-14 | Hosted staging deployment & acceptance | PENDING (Prompt 2) | Deferred by prompt scope |
-| P5-15 | Dedicated OSRM routing / road ETA | BLOCKED (External) | Railway free plan 2/2 used; owner approval needed for paid VPS |
+| P5-12 | Frontend `oxlint` & staging Vite build clean | PASS | `0 warnings, 0 errors`, build `1.85s` |
+| P5-13 | Local Chrome regression + 5-viewport responsive check | PASS | `PHASE5_FLOW_A_TO_I_PASS`; `overflow=0` at `360/390/768/1280/1440px` |
+| P5-14 | Hosted staging deployment, smoke & public security | PASS | Railway `5859ada8` (`aa0eb2d`), Vercel `dpl_BjE3LzE36pHRtn8p84Rx6kM1vVZf`, `staging_smoke.py` PASS, `HOSTED_PUBLIC_SECURITY_CHECKS_PASS` |
+| P5-15 | Hosted authenticated FLOW A–G (live credentials) | UNTESTED | Staging `RAKSHAPATH_FIXTURE_PASSWORD` not printed/rotated to avoid secret exposure; local isolated FLOW A–I all PASS |
+| P5-16 | Dedicated OSRM routing / road ETA | BLOCKED (External) | Railway free plan 2/2 used; owner approval needed for paid VPS |
