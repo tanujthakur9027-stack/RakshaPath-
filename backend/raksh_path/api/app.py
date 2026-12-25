@@ -128,6 +128,8 @@ _WORKER_STATUS: Dict[str, Any] = {
 
 
 async def _background_sensor_sync_loop() -> None:
+    if mode_manager.environment == "staging":
+        return
     _WORKER_STATUS["running"] = True
     try:
         while True:
@@ -171,6 +173,31 @@ app = FastAPI(
     version="3.0.0",
     lifespan=lifespan,
 )
+
+# Scenario-backed endpoints have no validated live provider yet.
+_SCENARIO_PATHS = {
+    "/routes", "/api/route", "/api/v1/mountain/trails", "/api/v1/coastal/evacuation",
+    "/api/v1/routes/risk", "/api/v1/routes/alternatives", "/api/v1/vehicles/accessibility",
+    "/api/v1/zones/risk", "/api/v1/transport/route-assessment", "/simulation/results",
+}
+_STAGING_PATHS = {
+    "/", "/ops/status", "/mode", "/auth/login", "/auth/me", "/auth/logout",
+    "/auth/refresh", "/auth/switch-role", "/shares", "/vehicles", "/regions",
+    "/api/v1/company/dashboard", "/api/v1/transport/dashboard",
+}
+
+
+@app.middleware("http")
+async def enforce_release_boundaries(request, call_next):
+    from fastapi.responses import JSONResponse
+
+    path = request.url.path.rstrip("/") or "/"
+    if mode_manager.requires_live_only() and path in _SCENARIO_PATHS:
+        return JSONResponse({"detail": "Verified live data unavailable"}, status_code=503)
+    if mode_manager.environment == "staging" and path not in _STAGING_PATHS and not path.startswith("/shares/"):
+        return JSONResponse({"detail": "Disabled in isolated staging"}, status_code=403)
+    return await call_next(request)
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -696,6 +723,9 @@ async def websocket_endpoint(
     token: Optional[str] = Query(default=None),
     region_id: Optional[str] = Query(default=None),
 ):
+    if mode_manager.environment == "staging":
+        await websocket.close(code=1008)
+        return
     try:
         conn = await ws_manager.connect(websocket, token=token, region_id=region_id)
     except HTTPException:
@@ -2229,7 +2259,16 @@ def create_family_trip_share(payload: Dict[str, Any]):
     lon = payload.get("lon")
     if lat is None or lon is None:
         raise HTTPException(status_code=400, detail="lat and lon are required")
-    duration_min = max(5, min(240, int(payload.get("duration_minutes") or 60)))
+    try:
+        lat, lon = float(lat), float(lon)
+        accuracy = float(payload["accuracy_m"]) if payload.get("accuracy_m") is not None else None
+        duration_min = max(5, min(240, int(payload.get("duration_minutes") or 60)))
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(status_code=422, detail="Invalid share parameters")
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180) or (
+        accuracy is not None and not 0 <= accuracy < float("inf")
+    ):
+        raise HTTPException(status_code=422, detail="Invalid position")
     now = datetime.now(timezone.utc)
     token = secrets.token_urlsafe(24)
     record = upsert_location_share({
@@ -2237,7 +2276,7 @@ def create_family_trip_share(payload: Dict[str, Any]):
         "sos_id": None,
         "lat": float(lat),
         "lon": float(lon),
-        "accuracy_m": float(payload["accuracy_m"]) if payload.get("accuracy_m") is not None else None,
+        "accuracy_m": accuracy,
         "authorized_contacts": payload.get("contacts") or [],
         "active": True,
         "updated_at": now.isoformat(),
@@ -2277,8 +2316,7 @@ def get_family_trip_share(share_id: str):
 
 @app.patch("/shares/{share_id}")
 def update_family_trip_share(share_id: str, req: LocationShareUpdateRequest):
-    share = emergency_services.get_live_share(share_id)
-    if not share or not share.get("active"):
+    if not isinstance(get_family_trip_share(share_id), dict):
         raise HTTPException(status_code=410, detail="Share link has been stopped or expired")
     updated = emergency_services.update_live_share(
         token=share_id, lat=req.lat, lon=req.lon, accuracy_m=req.accuracy_m, active=req.active

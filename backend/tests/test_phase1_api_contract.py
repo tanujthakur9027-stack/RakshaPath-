@@ -35,3 +35,22 @@ def test_operational_status_exposes_deployment_identity():
     response = client.get("/ops/status")
     assert response.status_code == 200
     assert {"version", "environment", "build_sha"} <= response.json().keys()
+
+
+def test_staging_isolation(monkeypatch):
+    from raksh_path.core.operating_mode import mode_manager
+
+    monkeypatch.setattr(mode_manager, "environment", "staging")
+    monkeypatch.setattr(mode_manager, "mode", "live")
+    for path in ("/api/route", "/routes", "/api/v1/routes/alternatives"):
+        assert client.post(path, json={}).status_code == 503
+    for path in CRITICAL_PATHS[1:3]:
+        assert client.get(path).status_code == 503
+    for path in ("/reports", "/civilian/sos", "/reports/field", "/sensors/sync"):
+        assert client.post(path, json={}).status_code == 403
+    assert client.get("/ops/status").status_code == 200
+
+
+def test_invalid_share_input():
+    for invalid in ({"lat": 91}, {"lon": "nan"}, {"accuracy_m": -1}, {"duration_minutes": "bad"}):
+        assert client.post("/shares", json={"lat": 0, "lon": 0, **invalid}).status_code == 422
