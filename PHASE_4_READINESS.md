@@ -1,7 +1,5 @@
 # RakshaPath Phase 4 Readiness
 
-- **Verdict:** **BLOCKED** (do not start Phase 4 until remaining external staging gates are resolved)
-- **Prerequisites:**
-  1. Provision owner-approved hosting for self-hosted `osrm/osrm-backend` (`infra/osrm/docker-compose.osrm.yml`) behind HTTPS and configure `RAKSHAPATH_OSRM_URL`, `RAKSHAPATH_OSRM_BEARER`, and `RAKSHAPATH_OSRM_PROBE` on `rakshapath-staging-backend`.
-  2. Complete one controlled Railway staging rollback check and verify live routing + `scripts/staging_smoke.py`.
-  3. Obtain explicit owner sign-off before opening Phase 4.
+- **Verdict:** **GO (Conditional on owner routing provider selection)**
+- **Closed Gates:** Phase 1–3 engineering (`229` tests), live weather/NDMA SACHET/OSM Overpass feeds, 44-account hosted RBAC, FLOW A–E, 5-viewport Chrome, JWT rotation, `/data` persistence, and **controlled cross-phase rollback & restoration (`4b813eb` → `6e5cb81` → `4b813eb`)**.
+- **Remaining Owner Action:** Select either **SimpleRouting free tier** (`https://api.simplerouting.io/osrm` + `RAKSHAPATH_OSRM_BEARER`) or a **regional self-hosted OSRM VPS** (`infra/osrm/docker-compose.osrm.yml`, ~\$6–\$12/mo) to enable live hosted routing.

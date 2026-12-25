@@ -10,5 +10,5 @@
 - [x] Deployed `codex/phase3-operational-dashboards` (`4b813eb`) to isolated Railway + Vercel staging
 - [x] Hosted FLOW A–E acceptance passed (`ops.incident`/`ops.facility`, WSS isolation, share persistence `200`/`410`, 5-viewport Chrome)
 - [x] Temporary fixtures cleared and staging JWT secret rotated cleanly
-- [ ] Outstanding external gate: self-hosted OSRM deployment & live hosted routing check
-- [ ] Outstanding external gate: controlled staging rollback test
+- [x] Controlled cross-phase staging rollback & restore verified (`4b813eb` → `6e5cb81` → `4b813eb`, share `200` → `DELETE 200` → `410`)
+- [ ] Outstanding external gate: dedicated hosted OSRM routing endpoint (`INFRASTRUCTURE_DECISION_REPORT.md`)
