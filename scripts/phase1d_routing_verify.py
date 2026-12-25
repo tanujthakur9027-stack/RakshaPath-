@@ -119,17 +119,27 @@ def main():
         else:
             h_status, h_body = api_call("/routing/health", token=tok)
             assert h_status == 200 and h_body.get("available") is True and h_body.get("hazard_verified") is False, h_body
+            print(f"LIVE /routing/health: status={h_status} body={h_body}")
+            time.sleep(2.5)
             probe = json.loads(os.environ["RAKSHAPATH_OSRM_PROBE"])
             r_status, r_body = api_call("/routing/road", "POST", token=tok, body=probe)
-            assert r_status == 200 and r_body.get("data_origin") == "road_provider" and r_body.get("hazard_verified") is False
+            assert r_status == 200 and r_body.get("data_origin") == "road_provider" and r_body.get("hazard_verified") is False, r_body
             routes = r_body["routes"]
             assert 1 <= len(routes) <= 3
+            crow = metres(probe["start"]["lat"], probe["start"]["lon"], probe["end"]["lat"], probe["end"]["lon"])
+            print(f"LIVE straight_line_m={crow:.1f} routes_returned={len(routes)}")
             for idx, r in enumerate(routes):
                 coords = r["geometry"]["coordinates"]
                 d0 = metres(probe["start"]["lat"], probe["start"]["lon"], coords[0][1], coords[0][0])
                 d1 = metres(probe["end"]["lat"], probe["end"]["lon"], coords[-1][1], coords[-1][0])
-                print(f"LIVE route {idx+1}: distance_m={r['distance_m']} duration_s={r['duration_s']} points={len(coords)} start_offset_m={d0:.1f} end_offset_m={d1:.1f}")
+                avg_kmh = (r["distance_m"] / r["duration_s"]) * 3.6
+                print(
+                    f"LIVE route {idx+1}: distance_m={r['distance_m']} duration_s={r['duration_s']} "
+                    f"avg_kmh={avg_kmh:.1f} points={len(coords)} start_offset_m={d0:.1f} end_offset_m={d1:.1f} "
+                    f"first_coord={coords[0]} last_coord={coords[-1]}"
+                )
             print("PASS live /routing/health and POST /routing/road")
+            time.sleep(2.5)
 
         # 2. Browser UI checks (note: Portal.jsx uses build-time VITE_API_BASE_URL; for controlled checks we intercept only API host if needed)
         with sync_playwright() as pw:

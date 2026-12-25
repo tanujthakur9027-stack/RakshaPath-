@@ -50,7 +50,6 @@ function Snapshot({ user, token, expire }) {
     if (!name) return;
     let active = true, timer;
     const controller = new AbortController();
-    update(null);
     request('/' + name, token, undefined, controller.signal).then(data => {
       if (!active) return;
       if (data.data_origin !== 'staging' || !Number.isFinite(data.timestamp) || !Array.isArray(data[name]) ||
@@ -70,7 +69,7 @@ function Snapshot({ user, token, expire }) {
     <p role="status">Realtime {status} | Sync events {version}</p>
     <button className={button} disabled={status !== 'connected'}
       onClick={() => socket.ws?.send(JSON.stringify({ type: 'sync' }))}>Sync sessions</button>
-    <button className={button} onClick={() => reload(n => n + 1)}>Reload snapshot</button>
+    <button className={button} onClick={() => { update(null); reload(n => n + 1); }}>Reload snapshot</button>
     {name ? <><h2>Staging test data | {name}</h2>
       {!snapshot ? 'Loading...' : typeof snapshot === 'string' ? snapshot :
         <><time>{new Date(snapshot.timestamp * 1000).toISOString()}</time>
