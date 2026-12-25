@@ -8,7 +8,8 @@
 | P6-04 | `/healthz` and `/readyz` endpoints | PASS | `test_healthz_and_readyz_and_security_headers` |
 | P6-05 | SQLite WAL mode enabled | PASS | `test_sqlite_wal_mode_enabled` |
 | P6-06 | Fresh full pytest suite | PASS | **288 passed, 0 failed, 1 warning** (`66.18s`) |
-| P6-07 | 6-viewport Chrome verification (`360–1440px`) | PASS | `PHASE6_BROWSER_6_VIEWPORT_PASS` (`overflow=0`) |
+| P6-07 | 8-viewport Chrome verification (`320–1920px`) | PASS | `PHASE6_8_VIEWPORT_PASS` (`overflow=0`) |
 | P6-08 | Backup & recovery guide documented | PASS | `BACKUP_AND_RECOVERY_GUIDE.md` |
-| P6-09 | Hosted staging deployment of Phase 6 | PENDING (Prompt 2) | Deferred by prompt scope |
-| P6-10 | Dedicated hosted OSRM routing | BLOCKED (External) | Owner infrastructure/cost approval required |
+| P6-09 | Hosted staging deployment of Phase 6 | PASS | Railway `79da3999` (`d0a6199`), Vercel `dpl_3PGJFgSYQE1pxkFmvR5SAAeweacC`, `staging_smoke.py` PASS, `HOSTED_PHASE6_VERIFICATION_PASS` |
+| P6-10 | Hosted authenticated live-credential FLOW A–G | UNTESTED | Staging fixture password not printed/rotated |
+| P6-11 | Dedicated hosted OSRM routing | BLOCKED (External) | Owner infrastructure/cost approval required |
