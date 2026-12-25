@@ -65,7 +65,7 @@ export default function NationalAlertTicker({ currentRegion = 'lucknow', disaste
             </>
           ) : (
             <span className="text-[#E87532] truncate">
-              Backend telemetry unreachable — operating in local simulation fallback.
+              Backend telemetry unreachable — current alerts unavailable.
             </span>
           )}
         </div>

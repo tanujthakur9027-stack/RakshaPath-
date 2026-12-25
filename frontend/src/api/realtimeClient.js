@@ -1,9 +1,10 @@
 /**
  * RakshaPath 3.0 Real-Time WebSocket Client (Module 2)
  * Handles JWT token auth, exponential backoff auto-reconnection, heartbeat ping/pong,
- * event_id deduplication, and BroadcastChannel multi-tab fallback when backend is offline.
+ * event_id deduplication, and bounded retries.
  */
 
+const staging = import.meta.env.VITE_APP_ENV === 'staging';
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 const WS_BASE = API_BASE.replace(/^http/i, 'ws');
 
@@ -21,23 +22,18 @@ class RakshaRealtimeClient {
     this.token = null;
     this.manualClose = false;
     this.lastEventAt = null;
-    this.channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('rakshapath-realtime') : null;
-
-    if (this.channel) {
-      this.channel.onmessage = (e) => {
-        if (e?.data) this._dispatchIncoming(e.data);
-      };
-    }
   }
 
   connect({ token = null, regionId = 'prayagraj' } = {}) {
+    this.disconnect();
+    if (staging && !token) return;
     this.token = token;
     this.regionId = regionId || 'prayagraj';
     this.manualClose = false;
     this._cleanupSocket();
 
     const params = new URLSearchParams();
-    if (this.token) params.set('token', this.token);
+    if (!staging && this.token) params.set('token', this.token);
     if (this.regionId) params.set('region_id', this.regionId);
 
     const url = `${WS_BASE}/ws?${params.toString()}`;
@@ -50,6 +46,10 @@ class RakshaRealtimeClient {
     }
 
     this.ws.onopen = () => {
+      if (staging) {
+        this.ws.send(JSON.stringify({ token }));
+        return;
+      }
       this.reconnectAttempts = 0;
       this._setStatus('connected');
       this._startHeartbeat();
@@ -58,6 +58,12 @@ class RakshaRealtimeClient {
     this.ws.onmessage = (evt) => {
       try {
         const msg = JSON.parse(evt.data);
+        if (staging && msg.type === 'ready') {
+          this.reconnectAttempts = 0;
+          this._setStatus('connected');
+          this._startHeartbeat();
+        }
+        if (msg.type === 'pong') this.waiting = false;
         this._dispatchIncoming(msg);
       } catch {
         // Ignore malformed frames
@@ -71,7 +77,8 @@ class RakshaRealtimeClient {
       }
     };
 
-    this.ws.onclose = () => {
+    this.ws.onclose = ({ code }) => {
+      if ([1008, 4401, 4403].includes(code)) return this.disconnect();
       this._stopHeartbeat();
       if (!this.manualClose) {
         this._setStatus(this.reconnectAttempts > 1 ? 'fallback_offline' : 'reconnecting');
@@ -84,6 +91,8 @@ class RakshaRealtimeClient {
 
   disconnect() {
     this.manualClose = true;
+    this.token = null;
+    this.waiting = false;
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -94,6 +103,7 @@ class RakshaRealtimeClient {
   }
 
   switchRegion(regionId) {
+    if (staging) return this.connect({ token: this.token, regionId });
     this.regionId = regionId;
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify({ type: 'subscribe_region', region_id: regionId }));
@@ -101,6 +111,7 @@ class RakshaRealtimeClient {
   }
 
   publishLocalFallback(eventType, payload, regionId = null) {
+    if (staging || import.meta.env.VITE_ENABLE_DEMO_FALLBACKS !== 'true') return;
     const evt = {
       event_id: `LOC-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       event_type: eventType,
@@ -110,13 +121,6 @@ class RakshaRealtimeClient {
       payload,
     };
     this._dispatchIncoming(evt);
-    if (this.channel) {
-      try {
-        this.channel.postMessage(evt);
-      } catch {
-        // ignore
-      }
-    }
   }
 
   subscribe(callback) {
@@ -154,6 +158,8 @@ class RakshaRealtimeClient {
     this._stopHeartbeat();
     this.heartbeatTimer = setInterval(() => {
       if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        if (staging && this.waiting) return this.ws.close();
+        this.waiting = true;
         this.ws.send(JSON.stringify({ type: 'ping' }));
       }
     }, 20000);
@@ -182,6 +188,7 @@ class RakshaRealtimeClient {
   }
 
   _scheduleReconnect() {
+    if (this.reconnectAttempts >= 6) return this.disconnect();
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     const delayMs = Math.min(30000, 1500 * Math.pow(1.6, this.reconnectAttempts));
     this.reconnectAttempts += 1;

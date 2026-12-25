@@ -166,7 +166,7 @@ export default function App() {
   const [disasterType, setDisasterType] = useState('auto');
   const [isCivilianMode, setIsCivilianMode] = useState(false);
   const [wsStatus, setWsStatus] = useState('disconnected');
-  const [operatingMode, setOperatingMode] = useState('hybrid');
+  const [operatingMode, setOperatingMode] = useState('live');
   const [realtimeTick, setRealtimeTick] = useState(0);
   const [liveCrewDispatch, setLiveCrewDispatch] = useState(null);
 

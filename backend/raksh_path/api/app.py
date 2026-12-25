@@ -150,6 +150,9 @@ async def _background_sensor_sync_loop() -> None:
 async def lifespan(application: FastAPI):
     validate_runtime_config()
     init_db()
+    if mode_manager.environment == "staging":
+        yield
+        return
     iot_registry.ensure_seeded()
     emergency_services.ensure_shelters_seeded()
     if not flood_model.load() and mode_manager.synthetic_scenarios_active:
@@ -174,6 +177,10 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+from raksh_path.api import road, staging
+
+app.include_router(road.router)
+
 # Scenario-backed endpoints have no validated live provider yet.
 _SCENARIO_PATHS = {
     "/routes", "/api/route", "/api/v1/mountain/trails", "/api/v1/coastal/evacuation",
@@ -181,6 +188,7 @@ _SCENARIO_PATHS = {
     "/api/v1/zones/risk", "/api/v1/transport/route-assessment", "/simulation/results",
 }
 _STAGING_PATHS = {
+    "/routing/road", "/routing/health",
     "/", "/ops/status", "/mode", "/auth/login", "/auth/me", "/auth/logout",
     "/auth/refresh", "/auth/switch-role", "/shares", "/vehicles", "/regions",
     "/api/v1/company/dashboard", "/api/v1/transport/dashboard",
@@ -192,6 +200,8 @@ async def enforce_release_boundaries(request, call_next):
     from fastapi.responses import JSONResponse
 
     path = request.url.path.rstrip("/") or "/"
+    if mode_manager.environment == "staging" and path in staging.READS:
+        return await asyncio.to_thread(staging.read_snapshot, request, path)
     if mode_manager.requires_live_only() and path in _SCENARIO_PATHS:
         return JSONResponse({"detail": "Verified live data unavailable"}, status_code=503)
     if mode_manager.environment == "staging" and path not in _STAGING_PATHS and not path.startswith("/shares/"):
@@ -724,8 +734,7 @@ async def websocket_endpoint(
     region_id: Optional[str] = Query(default=None),
 ):
     if mode_manager.environment == "staging":
-        await websocket.close(code=1008)
-        return
+        return await staging.socket(websocket, region_id, CORS_ORIGINS)
     try:
         conn = await ws_manager.connect(websocket, token=token, region_id=region_id)
     except HTTPException:

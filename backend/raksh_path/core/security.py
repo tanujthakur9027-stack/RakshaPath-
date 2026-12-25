@@ -234,7 +234,7 @@ def create_refresh_token(user_id: str, role: str, ttl_hours: int = 24) -> str:
 
 
 def verify_refresh_token(token: str) -> Dict[str, Any]:
-    decoded = verify_access_token(token)
+    decoded = _decode_token(token)
     if decoded.get("type") != "refresh":
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token")
     return decoded
@@ -430,6 +430,13 @@ def revoke_token_jti(jti: Optional[str]) -> None:
 
 
 def verify_access_token(token: str) -> Dict[str, Any]:
+    claims = _decode_token(token)
+    if not claims.get("jti") or claims.get("type") == "refresh" or not claims.get("exp"):
+        raise HTTPException(401, "Access token required")
+    return claims
+
+
+def _decode_token(token: str) -> Dict[str, Any]:
     try:
         decoded = jwt.decode(token, _DEFAULT_DEV_SECRET, algorithms=[JWT_ALGORITHM])
         jti = decoded.get("jti")

@@ -39,6 +39,10 @@ class ErrorBoundary extends Component {
 
 createRoot(document.getElementById('root')).render(
   <ErrorBoundary>
+    {import.meta.env.VITE_APP_ENV === 'staging' &&
+      <div role="status" style={{position:'fixed', bottom:0, left:0, zIndex:2147483647, background:'#422006', color:'white', pointerEvents:'none'}}>
+        STAGING TEST ONLY | Safety guidance unavailable | Dispatch disabled
+      </div>}
     <App />
   </ErrorBoundary>
 );
