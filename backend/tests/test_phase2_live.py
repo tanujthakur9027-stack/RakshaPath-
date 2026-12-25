@@ -144,3 +144,73 @@ def test_route_risk_comparison_and_never_safe(monkeypatch):
     assert body["routes"][0]["risk_level"] == "elevated"
     assert body["routes"][1]["risk_level"] == "unknown"  # NEVER "safe"
     assert "safe" not in body["routes"][1]["risk_level"].lower()
+
+
+def test_segment_crossing_cancelled_alert_and_unknown_coverage(monkeypatch):
+    # Route starts and ends OUTSIDE polygon, but crosses straight through it
+    poly = {"type": "Polygon", "coordinates": [[[80.92, 26.82], [80.96, 26.82], [80.96, 26.86], [80.92, 26.86], [80.92, 26.82]]]}
+    assert live_data._route_hits_alert([[80.90, 26.84], [80.98, 26.84]], {"polygon": poly}) is True
+    assert live_data._route_hits_alert([[80.90, 26.90], [80.98, 26.90]], {"polygon": poly}) is False
+
+    cancelled_xml = """<cap:alert xmlns:cap="urn:oasis:names:tc:emergency:cap:1.2">
+      <cap:identifier>IN-CANCEL-1</cap:identifier>
+      <cap:msgType>Cancel</cap:msgType>
+      <cap:status>Actual</cap:status>
+      <cap:info><cap:language>en-IN</cap:language><cap:event>Flood</cap:event></cap:info>
+    </cap:alert>"""
+    assert live_data.parse_cap_alert_xml(cancelled_xml, "https://example.invalid") is None
+
+    async def mock_road(journey):
+        return {
+            "provider": "osrm", "data_origin": "road_provider", "hazard_verified": False,
+            "routes": [{"distance_m": 2000, "duration_s": 150, "geometry": {"type": "LineString", "coordinates": [[80.9, 26.8], [80.92, 26.82]]}}],
+        }
+
+    async def fail_hazards():
+        raise httpx.ReadTimeout("down")
+
+    monkeypatch.setattr(road, "road", mock_road)
+    monkeypatch.setattr(live_data, "_fetch_ndma_hazards", fail_hazards)
+    res = client.post("/live/route-risk", headers=_auth(), json={"start": {"lat": 26.8, "lon": 80.9}, "end": {"lat": 26.82, "lon": 80.92}})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["hazard_coverage"] == "unavailable"
+    assert body["lowest_known_risk_index"] is None  # Never rank unknown coverage as lower risk
+    assert body["routes"][0]["risk_level"] == "unknown"
+
+
+def test_facilities_transport_and_health_endpoints(monkeypatch):
+    assert client.get("/live/facilities?lat=26.84&lon=80.94").status_code == 401
+    assert client.get("/live/transport?lat=26.84&lon=80.94").status_code == 401
+    assert client.get("/live/health").status_code == 401
+
+    headers = _auth()
+    assert client.get("/live/facilities?lat=26.84&lon=80.94&category=invalid", headers=headers).status_code == 422
+
+    async def mock_post(self, url, data=None):
+        q = (data or {}).get("data", "")
+        if "bus_stop" in q:
+            return httpx.Response(200, request=httpx.Request("POST", url), json={"elements": [
+                {"type": "node", "id": 10, "lat": 26.847, "lon": 80.947, "tags": {"highway": "bus_stop", "name": "Hazratganj Stop"}},
+            ]})
+        return httpx.Response(200, request=httpx.Request("POST", url), json={"elements": [
+            {"type": "node", "id": 1, "lat": 26.85, "lon": 80.95, "tags": {"amenity": "hospital", "name": "Far Hospital"}},
+            {"type": "node", "id": 2, "lat": 26.8468, "lon": 80.9463, "tags": {"amenity": "police", "name": "Near Police"}},
+            {"type": "node", "id": 2, "lat": 26.8468, "lon": 80.9463, "tags": {"amenity": "police", "name": "Near Police"}},  # dup
+        ]})
+
+    live_data._FACILITY_CACHE.clear()
+    live_data._TRANSPORT_CACHE.clear()
+    monkeypatch.setattr(httpx.AsyncClient, "post", mock_post)
+
+    rf = client.get("/live/facilities?lat=26.8467&lon=80.9462", headers=headers)
+    assert rf.status_code == 200
+    facs = rf.json()["facilities"]
+    assert len(facs) == 2 and facs[0]["name"] == "Near Police"  # deduplicated & sorted by distance
+    assert facs[0]["availability"] == "unknown"
+
+    rt = client.get("/live/transport?lat=26.8467&lon=80.9462", headers=headers)
+    assert rt.status_code == 200 and rt.json()["live_tracking"] is False and rt.json()["data_class"] == "static_infrastructure"
+
+    rh = client.get("/live/health", headers=headers)
+    assert rh.status_code == 200 and "osrm_routing" in rh.json()["providers"]

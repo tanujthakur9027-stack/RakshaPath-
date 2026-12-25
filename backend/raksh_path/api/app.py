@@ -191,6 +191,7 @@ _SCENARIO_PATHS = {
 _STAGING_PATHS = {
     "/routing/road", "/routing/health",
     "/live/weather", "/live/hazards", "/live/route-risk",
+    "/live/facilities", "/live/transport", "/live/health",
     "/", "/ops/status", "/mode", "/auth/login", "/auth/me", "/auth/logout",
     "/auth/refresh", "/auth/switch-role", "/shares", "/vehicles", "/regions",
     "/api/v1/company/dashboard", "/api/v1/transport/dashboard",

@@ -137,6 +137,9 @@ function Roads({ token, expire }) {
 function LiveFeeds({ token, expire }) {
   const [weather, setWeather] = useState(null);
   const [hazards, setHazards] = useState(null);
+  const [facCat, setFacCat] = useState('all');
+  const [facilities, setFacilities] = useState(null);
+  const [transport, setTransport] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -156,10 +159,31 @@ function LiveFeeds({ token, expire }) {
         if (e.status === 401) expire();
         else setHazards('Unavailable');
       });
+    request(`/live/transport?lat=${center[1]}&lon=${center[0]}`, token, undefined, sig)
+      .then(d => { if (active) setTransport(d); })
+      .catch(e => {
+        if (!active || sig.aborted) return;
+        if (e.status === 401) expire();
+        else setTransport('Unavailable');
+      });
     return () => { active = false; controller.abort(); };
   }, [token, expire]);
 
-  return <section className="my-3 grid gap-2 sm:grid-cols-2" aria-label="Live weather and official hazards">
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    const sig = controller.signal;
+    request(`/live/facilities?lat=${center[1]}&lon=${center[0]}&category=${facCat}`, token, undefined, sig)
+      .then(d => { if (active) setFacilities(d); })
+      .catch(e => {
+        if (!active || sig.aborted) return;
+        if (e.status === 401) expire();
+        else setFacilities('Unavailable');
+      });
+    return () => { active = false; controller.abort(); };
+  }, [facCat, token, expire]);
+
+  return <section className="my-3 grid gap-2 sm:grid-cols-2" aria-label="Live weather, hazards, facilities and transport">
     <div className="rounded border bg-white p-3">
       <h3 className="font-semibold">Live weather | Open-Meteo (Lucknow)</h3>
       {!weather ? <p>Loading...</p> : typeof weather === 'string' ? <p>{weather}</p> :
@@ -179,6 +203,34 @@ function LiveFeeds({ token, expire }) {
             </p>
           )}
           {!hazards.alerts?.length && <p className="text-slate-600">No active alerts in sampled feed.</p>}
+        </div>}
+    </div>
+    <div className="rounded border bg-white p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-semibold">Emergency facilities | OSM</h3>
+        <select aria-label="Facility category" className="rounded border px-2 py-1 text-sm" value={facCat}
+          onChange={e => { setFacilities(null); setFacCat(e.target.value); }}>
+          {['all', 'hospital', 'police', 'fire_station', 'shelter'].map(c => <option key={c}>{c}</option>)}
+        </select>
+      </div>
+      {!facilities ? <p>Loading...</p> : typeof facilities === 'string' ? <p>{facilities}</p> :
+        <div className="text-sm space-y-1 mt-1">
+          <p className="text-slate-600">{facilities.total} mapped | Availability unknown | {facilities.attribution}</p>
+          {(facilities.facilities || []).slice(0, 3).map(f =>
+            <p key={f.id} className="border-t pt-1">{f.name} ({f.category}) — {f.distance_m} m</p>
+          )}
+          {!facilities.facilities?.length && <p>No mapped facilities found.</p>}
+        </div>}
+    </div>
+    <div className="rounded border bg-white p-3">
+      <h3 className="font-semibold">Transport infrastructure | OSM</h3>
+      {!transport ? <p>Loading...</p> : typeof transport === 'string' ? <p>{transport}</p> :
+        <div className="text-sm space-y-1 mt-1">
+          <p className="text-slate-600">{transport.total} stop(s) | Static only — no live tracking | {transport.attribution}</p>
+          {(transport.stops || []).slice(0, 3).map(s =>
+            <p key={s.id} className="border-t pt-1">{s.name} ({s.category}) — {s.distance_m} m</p>
+          )}
+          {!transport.stops?.length && <p>No mapped transport stops found.</p>}
         </div>}
     </div>
   </section>;
