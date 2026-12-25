@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import MapView from './components/MapView';
 import FamilyShareViewer from './components/FamilyShareViewer';
 import OpsWorkflowPanel from './components/OpsWorkflowPanel';
+import CoordinationPanel from './components/CoordinationPanel';
 import { realtimeClient as socket } from './api/realtimeClient';
 
 const staging = import.meta.env.VITE_APP_ENV === 'staging';
@@ -380,6 +381,7 @@ export default function Portal() {
       <button className={button} onClick={() => auth('logout',{})}>Log out</button>
       {staging && <Snapshot key={`snap:${user.sub}:${user.role}`} user={user} token={token} expire={expire}/>}
       <OpsWorkflowPanel key={`ops:${user.sub}:${user.role}`} user={user} token={token} expire={expire}/>
+      <CoordinationPanel key={`coord:${user.sub}:${user.role}`} user={user} token={token} expire={expire}/>
       <LiveFeeds key={`live:${user.sub}:${user.role}`} token={token} expire={expire}/>
       <ReadOnlyFeeds key={`feeds:${user.sub}:${user.role}`} user={user} token={token} expire={expire}/>
       <Roads key={`roads:${user.sub}:${user.role}`} token={token} expire={expire}/>
