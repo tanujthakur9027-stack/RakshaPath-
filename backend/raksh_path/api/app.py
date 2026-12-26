@@ -679,13 +679,13 @@ def logout_session(
     user: Dict[str, Any] = Depends(get_current_user),
 ):
     from raksh_path.core.security import revoke_token_jti, verify_refresh_token
-    revoke_token_jti(user.get("jti"))
+    revoke_token_jti(user.get("jti"), expires_at=user.get("exp"))
     rt = (payload or {}).get("refresh_token") if isinstance(payload, dict) else None
     if rt:
         try:
             decoded = verify_refresh_token(str(rt))
             if decoded.get("sub") == user.get("sub"):
-                revoke_token_jti(decoded.get("jti"))
+                revoke_token_jti(decoded.get("jti"), expires_at=decoded.get("exp"))
         except HTTPException:
             pass
     return {"success": True, "message": "Session revoked."}

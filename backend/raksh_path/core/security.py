@@ -10,6 +10,7 @@ import json
 import hmac
 import hashlib
 import logging
+import sqlite3
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from collections import defaultdict, deque
@@ -18,7 +19,7 @@ from typing import Dict, Any, List, Optional, Tuple, Set
 import jwt
 from fastapi import Depends, HTTPException, Header, Request, UploadFile, status
 
-from raksh_path.config import DATA_DIR
+from raksh_path.config import DATA_DIR, DB_PATH
 
 logger = logging.getLogger("raksh_path.security")
 
@@ -428,9 +429,69 @@ def verify_audit_chain() -> Dict[str, Any]:
 REVOKED_JTIS: Set[str] = set()
 
 
-def revoke_token_jti(jti: Optional[str]) -> None:
-    if jti:
-        REVOKED_JTIS.add(jti)
+def _revocation_db_path() -> Path:
+    custom = os.getenv("RAKSHAPATH_DB_PATH")
+    if custom:
+        p = Path(custom).expanduser().resolve()
+    else:
+        data_dir = os.getenv("RAKSHAPATH_DATA_DIR")
+        p = (Path(data_dir).expanduser().resolve() / "raksh_path.db") if data_dir else DB_PATH
+    p.parent.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def _revocation_conn() -> sqlite3.Connection:
+    conn = sqlite3.connect(str(_revocation_db_path()), timeout=15.0)
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA busy_timeout=15000;")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS revoked_tokens (
+            jti TEXT PRIMARY KEY,
+            expires_at INTEGER NOT NULL
+        )
+        """
+    )
+    return conn
+
+
+def prune_expired_revocations(now_ts: Optional[int] = None) -> int:
+    cutoff = int(time.time()) if now_ts is None else int(now_ts)
+    with _revocation_conn() as conn:
+        cur = conn.execute("DELETE FROM revoked_tokens WHERE expires_at <= ?", (cutoff,))
+        conn.commit()
+        return cur.rowcount or 0
+
+
+def revoke_token_jti(jti: Optional[str], expires_at: Optional[int] = None) -> None:
+    if not jti:
+        return
+    now_ts = int(time.time())
+    exp_ts = int(expires_at) if expires_at is not None else (now_ts + 24 * 3600)
+    REVOKED_JTIS.add(jti)
+    with _revocation_conn() as conn:
+        conn.execute("DELETE FROM revoked_tokens WHERE expires_at <= ?", (now_ts,))
+        conn.execute(
+            "INSERT OR REPLACE INTO revoked_tokens (jti, expires_at) VALUES (?, ?)",
+            (jti, exp_ts),
+        )
+        conn.commit()
+
+
+def is_jti_revoked(jti: str) -> bool:
+    if not jti:
+        return False
+    if jti in REVOKED_JTIS:
+        return True
+    now_ts = int(time.time())
+    with _revocation_conn() as conn:
+        conn.execute("DELETE FROM revoked_tokens WHERE expires_at <= ?", (now_ts,))
+        row = conn.execute(
+            "SELECT 1 FROM revoked_tokens WHERE jti = ? AND expires_at > ?",
+            (jti, now_ts),
+        ).fetchone()
+        conn.commit()
+        return row is not None
 
 
 def verify_access_token(token: str) -> Dict[str, Any]:
@@ -444,7 +505,7 @@ def _decode_token(token: str) -> Dict[str, Any]:
     try:
         decoded = jwt.decode(token, _DEFAULT_DEV_SECRET, algorithms=[JWT_ALGORITHM])
         jti = decoded.get("jti")
-        if jti and jti in REVOKED_JTIS:
+        if jti and is_jti_revoked(jti):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Authentication session has been revoked",
