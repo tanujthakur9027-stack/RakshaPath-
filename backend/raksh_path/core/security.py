@@ -442,8 +442,12 @@ def _revocation_db_path() -> Path:
 
 def _revocation_conn() -> sqlite3.Connection:
     conn = sqlite3.connect(str(_revocation_db_path()), timeout=15.0)
-    conn.execute("PRAGMA journal_mode=WAL;")
     conn.execute("PRAGMA busy_timeout=15000;")
+    return conn
+
+
+def _ensure_revoked_tokens_table(conn: sqlite3.Connection) -> None:
+    conn.execute("PRAGMA journal_mode=WAL;")
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS revoked_tokens (
@@ -452,15 +456,18 @@ def _revocation_conn() -> sqlite3.Connection:
         )
         """
     )
-    return conn
 
 
 def prune_expired_revocations(now_ts: Optional[int] = None) -> int:
     cutoff = int(time.time()) if now_ts is None else int(now_ts)
-    with _revocation_conn() as conn:
+    conn = _revocation_conn()
+    try:
+        _ensure_revoked_tokens_table(conn)
         cur = conn.execute("DELETE FROM revoked_tokens WHERE expires_at <= ?", (cutoff,))
         conn.commit()
         return cur.rowcount or 0
+    finally:
+        conn.close()
 
 
 def revoke_token_jti(jti: Optional[str], expires_at: Optional[int] = None) -> None:
@@ -469,13 +476,17 @@ def revoke_token_jti(jti: Optional[str], expires_at: Optional[int] = None) -> No
     now_ts = int(time.time())
     exp_ts = int(expires_at) if expires_at is not None else (now_ts + 24 * 3600)
     REVOKED_JTIS.add(jti)
-    with _revocation_conn() as conn:
+    conn = _revocation_conn()
+    try:
+        _ensure_revoked_tokens_table(conn)
         conn.execute("DELETE FROM revoked_tokens WHERE expires_at <= ?", (now_ts,))
         conn.execute(
             "INSERT OR REPLACE INTO revoked_tokens (jti, expires_at) VALUES (?, ?)",
             (jti, exp_ts),
         )
         conn.commit()
+    finally:
+        conn.close()
 
 
 def is_jti_revoked(jti: str) -> bool:
@@ -484,14 +495,20 @@ def is_jti_revoked(jti: str) -> bool:
     if jti in REVOKED_JTIS:
         return True
     now_ts = int(time.time())
-    with _revocation_conn() as conn:
-        conn.execute("DELETE FROM revoked_tokens WHERE expires_at <= ?", (now_ts,))
+    db_path = _revocation_db_path()
+    if not db_path.exists():
+        return False
+    conn = _revocation_conn()
+    try:
         row = conn.execute(
             "SELECT 1 FROM revoked_tokens WHERE jti = ? AND expires_at > ?",
             (jti, now_ts),
         ).fetchone()
-        conn.commit()
         return row is not None
+    except sqlite3.OperationalError:
+        return False
+    finally:
+        conn.close()
 
 
 def verify_access_token(token: str) -> Dict[str, Any]:

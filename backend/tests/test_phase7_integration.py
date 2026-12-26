@@ -1,8 +1,10 @@
 """Phase 7 final integration, E2E workflow, facility coords, and 22-role security tests."""
+import time
 import pytest
 from fastapi.testclient import TestClient
 
 from raksh_path.api import app as app_mod
+from raksh_path.core import security
 from raksh_path.core.security import ROLES, create_access_token
 
 
@@ -21,7 +23,17 @@ def _hdr(user_id: str, role: str, org: str = "alpha", reg: str = "lucknow", fac:
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("RAKSHAPATH_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("RAKSHAPATH_DB_PATH", str(tmp_path / "phase7.db"))
-    return TestClient(app_mod.app)
+    security.rate_limiter._buckets.clear()
+    before_users = set(security.USER_STORE.keys())
+    before_revoked = set(security.REVOKED_JTIS)
+    try:
+        yield TestClient(app_mod.app)
+    finally:
+        for uid in set(security.USER_STORE.keys()) - before_users:
+            security.USER_STORE.pop(uid, None)
+        security.REVOKED_JTIS.clear()
+        security.REVOKED_JTIS.update(before_revoked)
+        security.rate_limiter._buckets.clear()
 
 
 def test_phase7_full_e2e_workflow_including_ambulance_crew_resolve(client):
@@ -200,4 +212,90 @@ def test_phase7_citizen_self_registration(client):
     lg = client.post("/auth/login", json={"user_id": "newuser_1", "password": "secure-password-123"})
     assert lg.status_code == 200
     assert lg.json()["user"]["role"] == "citizen"
+
+
+def test_logout_revocation_persists_across_restart_and_rejects_refresh(client):
+    reg = client.post(
+        "/auth/register",
+        json={
+            "user_id": "revoke_cit_1",
+            "password": "secure-password-123",
+            "display_name": "Revoke Citizen",
+            "region": "lucknow",
+        },
+    )
+    assert reg.status_code == 200
+    lg = client.post("/auth/login", json={"user_id": "revoke_cit_1", "password": "secure-password-123"})
+    assert lg.status_code == 200
+    access_tok = lg.json()["access_token"]
+    refresh_tok = lg.json()["refresh_token"]
+
+    out = client.post(
+        "/auth/logout",
+        headers={"Authorization": f"Bearer {access_tok}"},
+        json={"refresh_token": refresh_tok},
+    )
+    assert out.status_code == 200
+
+    # Simulate process restart: clear all in-memory auth state
+    security.REVOKED_JTIS.clear()
+    security.USER_STORE.pop("revoke_cit_1", None)
+
+    me = client.get("/auth/me", headers={"Authorization": f"Bearer {access_tok}"})
+    assert me.status_code == 401
+    assert "revoked" in me.json()["detail"].lower()
+
+    ref = client.post("/auth/refresh", json={"refresh_token": refresh_tok})
+    assert ref.status_code == 401
+    assert "revoked" in ref.json()["detail"].lower()
+
+
+def test_expired_revoked_jtis_are_pruned(client):
+    now = int(time.time())
+    security.revoke_token_jti("expired-jti-test", expires_at=now - 10)
+    security.revoke_token_jti("active-jti-test", expires_at=now + 3600)
+
+    # Simulate restart
+    security.REVOKED_JTIS.clear()
+
+    assert security.is_jti_revoked("expired-jti-test") is False
+    assert security.is_jti_revoked("active-jti-test") is True
+
+    # Ensure expired row is physically deleted on prune/write
+    security.revoke_token_jti("another-active-jti", expires_at=now + 3600)
+    with security._revocation_conn() as conn:
+        rows = {r[0] for r in conn.execute("SELECT jti FROM revoked_tokens").fetchall()}
+    assert "expired-jti-test" not in rows
+    assert "active-jti-test" in rows
+    assert "another-active-jti" in rows
+
+
+def test_registered_citizen_refresh_survives_restart(client):
+    reg = client.post(
+        "/auth/register",
+        json={
+            "user_id": "restart_cit_1",
+            "password": "secure-password-123",
+            "display_name": "Restart Citizen",
+            "region": "lucknow",
+        },
+    )
+    assert reg.status_code == 200
+    lg = client.post("/auth/login", json={"user_id": "restart_cit_1", "password": "secure-password-123"})
+    assert lg.status_code == 200
+    refresh_tok = lg.json()["refresh_token"]
+
+    # Simulate process restart: wipe in-memory USER_STORE entry
+    security.USER_STORE.pop("restart_cit_1", None)
+    assert "restart_cit_1" not in security.USER_STORE
+
+    ref = client.post("/auth/refresh", json={"refresh_token": refresh_tok})
+    assert ref.status_code == 200
+    body = ref.json()
+    assert body["user"]["role"] == "citizen"
+    assert body["user"]["jurisdiction_id"] == "lucknow"
+
+    me = client.get("/auth/me", headers={"Authorization": f"Bearer {body['access_token']}"})
+    assert me.status_code == 200
+    assert me.json()["user"]["sub"] == "restart_cit_1"
 
