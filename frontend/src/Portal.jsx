@@ -148,6 +148,7 @@ function LiveFeeds({ token, expire }) {
   const [facCat, setFacCat] = useState('all');
   const [facilities, setFacilities] = useState(null);
   const [transport, setTransport] = useState(null);
+  const [rev, setRev] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -175,7 +176,7 @@ function LiveFeeds({ token, expire }) {
         else setTransport('Unavailable');
       });
     return () => { active = false; controller.abort(); };
-  }, [token, expire]);
+  }, [token, expire, rev]);
 
   useEffect(() => {
     let active = true;
@@ -189,9 +190,16 @@ function LiveFeeds({ token, expire }) {
         else setFacilities('Unavailable');
       });
     return () => { active = false; controller.abort(); };
-  }, [facCat, token, expire]);
+  }, [facCat, token, expire, rev]);
 
-  return <section className="my-3 grid gap-2 sm:grid-cols-2" aria-label="Live weather, hazards, facilities and transport">
+  return <section className="my-3 space-y-2" aria-label="Live weather, hazards, facilities and transport">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 className="text-lg font-bold">Live feeds &amp; public infrastructure</h2>
+      <button className="rounded border bg-white px-3 py-1 text-sm hover:bg-slate-100" onClick={() => {
+        setWeather(null); setHazards(null); setFacilities(null); setTransport(null); setRev(n => n + 1);
+      }}>Refresh feeds</button>
+    </div>
+    <div className="grid gap-2 sm:grid-cols-2">
     <div className="rounded border bg-white p-3">
       <h3 className="font-semibold">Live weather | Open-Meteo (Lucknow)</h3>
       {!weather ? <p>Loading...</p> : typeof weather === 'string' ? <p>{weather}</p> :
@@ -240,6 +248,7 @@ function LiveFeeds({ token, expire }) {
           )}
           {!transport.stops?.length && <p>No mapped transport stops found.</p>}
         </div>}
+    </div>
     </div>
   </section>;
 }
@@ -328,6 +337,7 @@ export default function Portal() {
   const [refreshToken, setRefreshToken] = useState(() => sessionStorage.getItem('rp-refresh'));
   const [user, identify] = useState(null);
   const [error, warn] = useState('');
+  const [selectedIncidentId, setSelectedIncidentId] = useState('');
   const share = location.hash.match(/^#\/share\/([^/?]+)/);
   useEffect(() => {
     if (!token) return;
@@ -401,8 +411,11 @@ export default function Portal() {
         )}
       </nav>
       {staging && <Snapshot key={`snap:${user.sub}:${user.role}`} user={user} token={token} expire={expire}/>}
-      <div id="rp-ops"><Suspense fallback={<PanelFallback label="Loading operations..." />}><OpsWorkflowPanel key={`ops:${user.sub}:${user.role}`} user={user} token={token} expire={expire}/></Suspense></div>
-      <div id="rp-coord"><Suspense fallback={<PanelFallback label="Loading coordination..." />}><CoordinationPanel key={`coord:${user.sub}:${user.role}`} user={user} token={token} expire={expire}/></Suspense></div>
+      <div id="rp-ops"><Suspense fallback={<PanelFallback label="Loading operations..." />}><OpsWorkflowPanel key={`ops:${user.sub}:${user.role}`} user={user} token={token} expire={expire} onSelectIncident={(id) => {
+        setSelectedIncidentId(id);
+        document.getElementById('rp-coord')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }}/></Suspense></div>
+      <div id="rp-coord"><Suspense fallback={<PanelFallback label="Loading coordination..." />}><CoordinationPanel key={`coord:${user.sub}:${user.role}`} user={user} token={token} expire={expire} selectedIncidentId={selectedIncidentId} onSelectIncidentId={setSelectedIncidentId}/></Suspense></div>
       <div id="rp-intel"><Suspense fallback={<PanelFallback label="Loading intelligence..." />}><IntelligencePanel key={`intel:${user.sub}:${user.role}`} user={user} token={token} expire={expire} center={center}/></Suspense></div>
       <div id="rp-live"><LiveFeeds key={`live:${user.sub}:${user.role}`} token={token} expire={expire}/></div>
       <ReadOnlyFeeds key={`feeds:${user.sub}:${user.role}`} user={user} token={token} expire={expire}/>

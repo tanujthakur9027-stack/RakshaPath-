@@ -29,7 +29,7 @@ async function apiReq(path, token, method = 'GET', body = undefined, signal = un
   return data;
 }
 
-export default function CoordinationPanel({ user, token, expire }) {
+export default function CoordinationPanel({ user, token, expire, selectedIncidentId = '', onSelectIncidentId }) {
   const [sosList, setSosList] = useState(null);
   const [resources, setResources] = useState(null);
   const [responders, setResponders] = useState(null);
@@ -37,9 +37,12 @@ export default function CoordinationPanel({ user, token, expire }) {
   const [msg, setMsg] = useState('');
   const [sosLat, setSosLat] = useState('26.8467');
   const [sosLon, setSosLon] = useState('80.9462');
-  const [targetInc, setTargetInc] = useState('');
+  const [localInc, setLocalInc] = useState('');
   const [recs, setRecs] = useState(null);
   const [messages, setMessages] = useState(null);
+
+  const targetInc = onSelectIncidentId ? selectedIncidentId : localInc;
+  const setTargetInc = onSelectIncidentId || setLocalInc;
 
   const isCommand = COMMAND_ROLES.has(user.role);
   const canManageResources = RESOURCE_ROLES.has(user.role);
@@ -116,6 +119,18 @@ export default function CoordinationPanel({ user, token, expire }) {
       });
       e.currentTarget.reset();
       setMsg('Resource saved (operator-entered).');
+      setRev((n) => n + 1);
+    } catch (err) {
+      if (err.status === 401) expire();
+      else setMsg(err.message);
+    }
+  }
+
+  async function updateResourceStatus(resourceId, status) {
+    setMsg('');
+    try {
+      await apiReq(`/coord/resources/${resourceId}/status`, token, 'POST', { status });
+      setMsg(`Resource ${resourceId} updated to ${status}.`);
       setRev((n) => n + 1);
     } catch (err) {
       if (err.status === 401) expire();
@@ -256,7 +271,7 @@ export default function CoordinationPanel({ user, token, expire }) {
       <div className="space-y-2 border-t pt-3">
         <h3 className="font-semibold">Resources (operator-entered — straight-line dispatch only when OSRM unavailable)</h3>
         {canManageResources && (
-          <form onSubmit={addResource} className="grid gap-2 sm:grid-cols-5 rounded border bg-slate-50 p-3">
+          <form onSubmit={addResource} className="grid gap-2 sm:grid-cols-6 rounded border bg-slate-50 p-3">
             <input name="name" required placeholder="Unit name" className={input} />
             <select name="resource_type" className={input} defaultValue="ambulance">
               {['ambulance', 'rescue_team', 'fire_unit', 'hospital_bed_pool', 'shelter_unit', 'transport_unit', 'medical_supply'].map((t) => <option key={t}>{t}</option>)}
@@ -264,7 +279,8 @@ export default function CoordinationPanel({ user, token, expire }) {
             <select name="status" className={input} defaultValue="available">
               {['available', 'reserved', 'assigned', 'maintenance', 'unknown'].map((st) => <option key={st}>{st}</option>)}
             </select>
-            <input name="lat" type="number" step="any" placeholder="Lat (optional)" className={input} />
+            <input name="lat" type="number" step="any" min={-90} max={90} placeholder="Lat (opt.)" aria-label="Resource latitude" className={input} />
+            <input name="lon" type="number" step="any" min={-180} max={180} placeholder="Lon (opt.)" aria-label="Resource longitude" className={input} />
             <button className={btn} type="submit">Add resource</button>
           </form>
         )}
@@ -272,7 +288,14 @@ export default function CoordinationPanel({ user, token, expire }) {
           <div className="space-y-1 text-sm">
             {!resources.length && <p className="text-slate-600">No operator-entered resources.</p>}
             {resources.map((r) => (
-              <p key={r.id} className="rounded border p-2"><strong>{r.name}</strong> ({r.resource_type}) · {r.status}{r.assigned_incident_id ? ` → ${r.assigned_incident_id}` : ''}</p>
+              <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-2">
+                <span><strong>{r.name}</strong> ({r.resource_type}) · {r.status}{r.assigned_incident_id ? ` → ${r.assigned_incident_id}` : ''}{r.lat != null && r.lon != null ? ` · (${r.lat.toFixed(4)}, ${r.lon.toFixed(4)})` : ''}</span>
+                {canManageResources && (
+                  <select aria-label={`Status for ${r.name}`} className="rounded border px-2 py-1 text-xs" value={r.status} onChange={(e) => updateResourceStatus(r.id, e.target.value)}>
+                    {['available', 'reserved', 'assigned', 'maintenance', 'unknown'].map((st) => <option key={st} value={st}>{st}</option>)}
+                  </select>
+                )}
+              </div>
             ))}
           </div>
         )}

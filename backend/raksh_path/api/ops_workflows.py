@@ -28,7 +28,7 @@ REPORT_ROLES = {
 }
 COMMAND_ROLES = {"dispatcher", "district_officer", "commander", "gov_admin", "admin"}
 ACK_ROLES = {"field_crew", "ambulance_crew", "ambulance_dispatcher", "dispatcher", "district_officer", "commander", "gov_admin", "admin"}
-RESOLVE_ROLES = {"field_crew", "dispatcher", "district_officer", "commander", "gov_admin", "admin"}
+RESOLVE_ROLES = {"field_crew", "ambulance_crew", "dispatcher", "district_officer", "commander", "gov_admin", "admin"}
 FACILITY_EDIT_ROLES = {
     "hospital_admin", "hospital_operator", "ambulance_dispatcher",
     "depot_manager", "transport_officer", "district_officer", "commander", "gov_admin", "admin",
@@ -115,7 +115,9 @@ def _conn() -> sqlite3.Connection:
             operational_status TEXT NOT NULL,
             data_origin TEXT NOT NULL,
             updated_by TEXT NOT NULL,
-            updated_at TEXT NOT NULL
+            updated_at TEXT NOT NULL,
+            lat REAL,
+            lon REAL
         );
         CREATE TABLE IF NOT EXISTS ops_facility_history (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -140,6 +142,11 @@ def _conn() -> sqlite3.Connection:
         );
         """
     )
+    fac_cols = {row[1] for row in conn.execute("PRAGMA table_info(ops_facilities)").fetchall()}
+    if "lat" not in fac_cols:
+        conn.execute("ALTER TABLE ops_facilities ADD COLUMN lat REAL")
+    if "lon" not in fac_cols:
+        conn.execute("ALTER TABLE ops_facilities ADD COLUMN lon REAL")
     return conn
 
 
@@ -189,6 +196,8 @@ class FacilityUpdate(BaseModel):
     ambulances_available: Optional[int] = Field(default=None, ge=0, le=5000)
     resource_notes: Optional[str] = Field(default=None, max_length=500)
     operational_status: Literal["operational", "limited", "full", "closed", "unknown"] = "unknown"
+    lat: Optional[float] = Field(default=None, ge=-90, le=90)
+    lon: Optional[float] = Field(default=None, ge=-180, le=180)
 
 
 @router.get("/incidents")
@@ -359,19 +368,20 @@ async def upsert_ops_facility(facility_key: str, payload: FacilityUpdate, user: 
                 facility_key, organization_id, region_id, facility_id, facility_type, name,
                 beds_total, beds_available, shelter_capacity, shelter_occupied,
                 ambulances_available, resource_notes, operational_status, data_origin,
-                updated_by, updated_at
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                updated_by, updated_at, lat, lon
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(facility_key) DO UPDATE SET
                 facility_type=excluded.facility_type, name=excluded.name,
                 beds_total=excluded.beds_total, beds_available=excluded.beds_available,
                 shelter_capacity=excluded.shelter_capacity, shelter_occupied=excluded.shelter_occupied,
                 ambulances_available=excluded.ambulances_available, resource_notes=excluded.resource_notes,
-                operational_status=excluded.operational_status, updated_by=excluded.updated_by, updated_at=excluded.updated_at""",
+                operational_status=excluded.operational_status, updated_by=excluded.updated_by, updated_at=excluded.updated_at,
+                lat=excluded.lat, lon=excluded.lon""",
             (
                 scoped_key, org, reg, fac, payload.facility_type, payload.name.strip(),
                 payload.beds_total, payload.beds_available, payload.shelter_capacity, payload.shelter_occupied,
                 payload.ambulances_available, payload.resource_notes, payload.operational_status,
-                "operator_entered", user["sub"], now,
+                "operator_entered", user["sub"], now, payload.lat, payload.lon,
             ),
         )
         conn.execute(

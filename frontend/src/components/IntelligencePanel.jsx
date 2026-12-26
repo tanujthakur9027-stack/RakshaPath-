@@ -266,8 +266,36 @@ export default function IntelligencePanel({ user, token, expire, center = [80.94
         });
       }
     }
+    if (visibleLayers.resources) {
+      for (const r of mapLayers.layers.resources?.items || []) {
+        if (r.lat != null && r.lon != null) {
+          mapIncidents.push({
+            id: r.id,
+            type: `resource:${r.resource_type}`,
+            severity: 'low',
+            title: `${r.name} (${r.status})`,
+            lat: r.lat,
+            lon: r.lon,
+          });
+        }
+      }
+    }
+    if (visibleLayers.facilities) {
+      for (const f of mapLayers.layers.facilities?.items || []) {
+        if (f.lat != null && f.lon != null) {
+          mapIncidents.push({
+            id: `fac-${f.facility_key}`,
+            type: `facility:${f.facility_type}`,
+            severity: 'low',
+            title: `${f.name} (${f.operational_status})`,
+            lat: f.lat,
+            lon: f.lon,
+          });
+        }
+      }
+    }
   }
-  const facilityList = visibleLayers.facilities ? (mapLayers?.layers?.facilities?.items || []) : [];
+  const facilityList = visibleLayers.facilities ? (mapLayers?.layers?.facilities?.items || []).filter(f => f.lat == null || f.lon == null) : [];
 
   return (
     <section className="my-4 rounded-lg border border-slate-200 bg-white p-4 shadow-sm" aria-label="Phase 5 Intelligence and Analytics">

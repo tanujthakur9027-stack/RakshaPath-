@@ -12,7 +12,7 @@ const REPORT_ROLES = new Set([
 ]);
 const COMMAND_ROLES = new Set(['dispatcher', 'district_officer', 'commander', 'gov_admin', 'admin']);
 const ACK_ROLES = new Set(['field_crew', 'ambulance_crew', 'ambulance_dispatcher', 'dispatcher', 'district_officer', 'commander', 'gov_admin', 'admin']);
-const RESOLVE_ROLES = new Set(['field_crew', 'dispatcher', 'district_officer', 'commander', 'gov_admin', 'admin']);
+const RESOLVE_ROLES = new Set(['field_crew', 'ambulance_crew', 'dispatcher', 'district_officer', 'commander', 'gov_admin', 'admin']);
 const FACILITY_EDIT_ROLES = new Set([
   'hospital_admin', 'hospital_operator', 'ambulance_dispatcher',
   'depot_manager', 'transport_officer', 'district_officer', 'commander', 'gov_admin', 'admin',
@@ -33,7 +33,7 @@ async function apiReq(path, token, method = 'GET', body = undefined, signal = un
   return data;
 }
 
-export default function OpsWorkflowPanel({ user, token, expire }) {
+export default function OpsWorkflowPanel({ user, token, expire, onSelectIncident }) {
   const [incidents, setIncidents] = useState(null);
   const [facilities, setFacilities] = useState(null);
   const [audit, setAudit] = useState(null);
@@ -163,6 +163,8 @@ export default function OpsWorkflowPanel({ user, token, expire }) {
         shelter_occupied: num('shelter_occupied'),
         ambulances_available: num('ambulances_available'),
         operational_status: String(f.get('operational_status')),
+        lat: num('lat'),
+        lon: num('lon'),
       });
       setMsg('Facility operational record saved.');
       setRev((n) => n + 1);
@@ -202,7 +204,8 @@ export default function OpsWorkflowPanel({ user, token, expire }) {
             </select>
             <input name="lat" type="number" step="any" required defaultValue="26.8467" aria-label="Incident latitude" className={input} />
             <input name="lon" type="number" step="any" required defaultValue="80.9462" aria-label="Incident longitude" className={input} />
-            <button className={btn} type="submit">Report incident</button>
+            <input name="description" placeholder="Optional details" aria-label="Incident description" className={input} />
+            <button className={`${btn} sm:col-span-3`} type="submit">Report incident</button>
           </form>
         )}
         {!incidents ? <p className="text-sm">Loading...</p> : typeof incidents === 'string' ? <p className="text-sm">{incidents}</p> : (
@@ -213,9 +216,10 @@ export default function OpsWorkflowPanel({ user, token, expire }) {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <strong>{inc.title}</strong> [{inc.status}] · {inc.severity} · {inc.category}
-                    <div className="text-xs text-slate-600">{inc.id} · {inc.updated_at}</div>
+                    <div className="text-xs text-slate-600">{inc.id} · {inc.updated_at}{inc.assignee_id ? ` · Assigned: ${inc.assignee_id}` : ''}</div>
                   </div>
                   <div className="flex flex-wrap gap-1">
+                    {onSelectIncident && <button className={btnMuted} onClick={() => onSelectIncident(inc.id)}>Coordinate</button>}
                     <button className={btnMuted} onClick={() => toggleHistory(inc.id)}>History</button>
                     {isCommand && inc.status === 'reported' && <button className={btnMuted} onClick={() => transition(inc.id, 'verify', inc.updated_at)}>Verify</button>}
                     {isCommand && (inc.status === 'reported' || inc.status === 'verified') && <button className={btnMuted} onClick={() => transition(inc.id, 'assign', inc.updated_at)}>Assign</button>}
@@ -250,7 +254,11 @@ export default function OpsWorkflowPanel({ user, token, expire }) {
             </select>
             <input name="beds_total" type="number" min={0} placeholder="Beds total" className={input} />
             <input name="beds_available" type="number" min={0} placeholder="Beds available" className={input} />
+            <input name="shelter_capacity" type="number" min={0} placeholder="Shelter capacity" className={input} />
+            <input name="shelter_occupied" type="number" min={0} placeholder="Shelter occupied" className={input} />
             <input name="ambulances_available" type="number" min={0} placeholder="Ambulances avail." className={input} />
+            <input name="lat" type="number" step="any" min={-90} max={90} placeholder="Lat (optional)" aria-label="Facility latitude" className={input} />
+            <input name="lon" type="number" step="any" min={-180} max={180} placeholder="Lon (optional)" aria-label="Facility longitude" className={input} />
             <button className={btn} type="submit">Save capacity</button>
           </form>
         )}
@@ -259,7 +267,7 @@ export default function OpsWorkflowPanel({ user, token, expire }) {
             {!facilities.length && <p className="text-slate-600">No operator-entered facility records (availability remains unknown).</p>}
             {facilities.map((f) => (
               <p key={f.facility_key} className="rounded border p-2">
-                <strong>{f.name}</strong> ({f.facility_type}) · Status: {f.operational_status} · Beds: {f.beds_available ?? 'Unknown'}/{f.beds_total ?? 'Unknown'} · Ambulances: {f.ambulances_available ?? 'Unknown'} · Updated {f.updated_at}
+                <strong>{f.name}</strong> ({f.facility_type}) · Status: {f.operational_status} · Beds: {f.beds_available ?? 'Unknown'}/{f.beds_total ?? 'Unknown'} · Shelter: {f.shelter_occupied ?? 'Unknown'}/{f.shelter_capacity ?? 'Unknown'} · Ambulances: {f.ambulances_available ?? 'Unknown'}{f.lat != null && f.lon != null ? ` · (${f.lat.toFixed(4)}, ${f.lon.toFixed(4)})` : ''} · Updated {f.updated_at}
               </p>
             ))}
           </div>
