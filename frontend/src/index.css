@@ -3,22 +3,24 @@
 @tailwind utilities;
 
 :root {
-  --bg-primary: #FFF9F5;
+  --bg-primary: #F1F5F9;
   --bg-secondary: #FFFFFF;
-  --bg-peach: #FCE9DD;
-  --accent-light: #F6B17A;
-  --accent-primary: #F28C45;
-  --accent-dark: #E87532;
-  --text-primary: #202124;
-  --text-secondary: #737373;
-  --border-warm: #F0E5DD;
+  --navy: #0F2341;
+  --navy-hover: #17325B;
+  --accent-primary: #1D4ED8;
+  --accent-dark: #1E40AF;
+  --accent-soft: #DBEAFE;
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --border-subtle: #CBD5E1;
+  --danger: #DC2626;
 }
 
 @layer base {
   html,
   body {
-    background-color: #FFF9F5;
-    color: #202124;
+    background-color: #F1F5F9;
+    color: #0F172A;
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
     overflow-x: hidden;
   }
@@ -26,61 +28,77 @@
   h1, h2, h3 {
     font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
   }
+
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #1D4ED8;
+    outline-offset: 2px;
+  }
 }
 
 .raksha-card {
   background-color: #FFFFFF;
-  border: 1px solid #F0E5DD;
-  border-radius: 1.25rem;
-  box-shadow: 0 4px 20px -4px rgba(32, 33, 36, 0.06);
+  border: 1px solid #E2E8F0;
+  border-radius: 1rem;
+  box-shadow: 0 2px 12px -4px rgba(15, 35, 65, 0.08);
+}
+
+.raksha-navy-banner {
+  background: linear-gradient(135deg, #0F2341 0%, #1E3A8A 100%);
+  color: #FFFFFF;
+  border: 1px solid #1E3A8A;
 }
 
 .raksha-peach-banner {
-  background: linear-gradient(135deg, #FCE9DD 0%, #FFF9F5 100%);
-  border: 1px solid #F0E5DD;
+  background: linear-gradient(135deg, #0F2341 0%, #1D4ED8 100%);
+  color: #FFFFFF;
+  border: 1px solid #1E3A8A;
 }
 
 .raksha-btn-primary {
-  background: linear-gradient(135deg, #F28C45 0%, #E87532 100%);
+  background: #1D4ED8;
   color: #FFFFFF;
-  transition: transform 0.15s ease, box-shadow 0.2s ease, opacity 0.2s ease;
-  box-shadow: 0 8px 20px -6px rgba(232, 117, 50, 0.48);
+  transition: background-color 0.15s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+  box-shadow: 0 4px 12px -4px rgba(29, 78, 216, 0.45);
 }
 
 .raksha-btn-primary:hover:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow: 0 10px 24px -6px rgba(232, 117, 50, 0.58);
+  background: #1E40AF;
+  box-shadow: 0 6px 16px -4px rgba(30, 64, 175, 0.5);
 }
 
-.raksha-btn-primary:active:not(:disabled) {
-  transform: translateY(0);
+.raksha-btn-danger {
+  background: #DC2626;
+  color: #FFFFFF;
+  transition: background-color 0.15s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+  box-shadow: 0 4px 12px -4px rgba(220, 38, 38, 0.45);
 }
 
-/* Warm clean scrollbar */
+.raksha-btn-danger:hover:not(:disabled) {
+  background: #B91C1C;
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #FFF9F5;
+  background: #F1F5F9;
 }
 ::-webkit-scrollbar-thumb {
-  background: #E7D5C8;
+  background: #94A3B8;
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #F6B17A;
+  background: #1D4ED8;
 }
 
 @keyframes splashFadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(10px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 @keyframes pulse-ring {
