@@ -123,7 +123,8 @@ export default function OpsWorkflowPanel({ user, token, expire, onSelectIncident
   async function reportIncident(e) {
     e.preventDefault();
     setMsg('');
-    const f = new FormData(e.currentTarget);
+    const form = e.currentTarget;
+    const f = new FormData(form);
     try {
       await apiReq('/ops/incidents', token, 'POST', {
         title: String(f.get('title')),
@@ -134,7 +135,7 @@ export default function OpsWorkflowPanel({ user, token, expire, onSelectIncident
         description: String(f.get('description') || '') || null,
         client_request_id: crypto.randomUUID(),
       });
-      e.currentTarget.reset();
+      form.reset();
       setIncLat('');
       setIncLon('');
       setMsg('Incident recorded (no external dispatch sent).');

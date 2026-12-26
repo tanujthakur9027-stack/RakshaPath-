@@ -85,7 +85,8 @@ export default function CoordinationPanel({ user, token, expire, selectedInciden
     e.preventDefault();
     if (!window.confirm('Submit simulated/staging SOS? Real emergency services will NOT be contacted.')) return;
     setMsg('');
-    const f = new FormData(e.currentTarget);
+    const form = e.currentTarget;
+    const f = new FormData(form);
     try {
       const res = await apiReq('/coord/sos', token, 'POST', {
         category: String(f.get('category')),
@@ -96,7 +97,9 @@ export default function CoordinationPanel({ user, token, expire, selectedInciden
         client_request_id: crypto.randomUUID(),
       });
       setMsg(`SOS ${res.sos.id} recorded. Real emergency services were NOT contacted.`);
-      e.currentTarget.reset();
+      form.reset();
+      setSosLat('');
+      setSosLon('');
       setRev((n) => n + 1);
     } catch (err) {
       if (err.status === 401) expire();
@@ -119,7 +122,8 @@ export default function CoordinationPanel({ user, token, expire, selectedInciden
   async function addResource(e) {
     e.preventDefault();
     setMsg('');
-    const f = new FormData(e.currentTarget);
+    const form = e.currentTarget;
+    const f = new FormData(form);
     try {
       await apiReq('/coord/resources', token, 'POST', {
         name: String(f.get('name')),
@@ -128,7 +132,7 @@ export default function CoordinationPanel({ user, token, expire, selectedInciden
         lat: String(f.get('lat') || '').trim() ? Number(f.get('lat')) : null,
         lon: String(f.get('lon') || '').trim() ? Number(f.get('lon')) : null,
       });
-      e.currentTarget.reset();
+      form.reset();
       setMsg('Resource saved (operator-entered).');
       setRev((n) => n + 1);
     } catch (err) {
@@ -224,13 +228,14 @@ export default function CoordinationPanel({ user, token, expire, selectedInciden
   async function sendMessage(e) {
     e.preventDefault();
     if (!targetInc.trim()) return;
-    const f = new FormData(e.currentTarget);
+    const form = e.currentTarget;
+    const f = new FormData(form);
     try {
       await apiReq(`/coord/incidents/${targetInc.trim()}/messages`, token, 'POST', {
         message_type: String(f.get('message_type')),
         body: String(f.get('body')),
       });
-      e.currentTarget.reset();
+      form.reset();
       loadMessages();
     } catch (err) {
       if (err.status === 401) expire();

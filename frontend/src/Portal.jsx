@@ -377,7 +377,7 @@ function LiveFeeds({ token, expire, regionCenter = null, regionLabel = 'Location
       </form>
 
       <div className="grid gap-3 md:grid-cols-2">
-        <div className="raksha-card p-4 space-y-2">
+        <div className="raksha-card min-w-0 overflow-hidden p-4 space-y-2">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-50 text-sky-700">
               <CloudSun className="h-5 w-5" />
@@ -412,9 +412,9 @@ function LiveFeeds({ token, expire, regionCenter = null, regionLabel = 'Location
           )}
         </div>
 
-        <div className="raksha-card p-4 space-y-2">
+        <div className="raksha-card min-w-0 overflow-hidden p-4 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-50 text-red-700">
                 <AlertTriangle className="h-5 w-5" />
               </div>
@@ -444,9 +444,9 @@ function LiveFeeds({ token, expire, regionCenter = null, regionLabel = 'Location
           )}
         </div>
 
-        <div className="raksha-card p-4 space-y-2">
+        <div className="raksha-card min-w-0 overflow-hidden p-4 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
                 <Building2 className="h-5 w-5" />
               </div>
@@ -475,9 +475,9 @@ function LiveFeeds({ token, expire, regionCenter = null, regionLabel = 'Location
           )}
         </div>
 
-        <div className="raksha-card p-4 space-y-2">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-700">
+        <div className="raksha-card min-w-0 overflow-hidden p-4 space-y-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-700">
               <Bus className="h-5 w-5" />
             </div>
             <div>
