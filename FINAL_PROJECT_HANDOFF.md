@@ -4,26 +4,25 @@
 - **Branch:** `codex/phase7-final-integration`
 - **Application Code Commit:** `a53b2490540baa31dee2ed45006aebb58d9a2163`
 - **Previous Phase 7 Docs Commit:** `15e0d1225631f145683ae0ec6be835fa86a5061d`
-- **Live Staging Code Commit:** `d0a61997091fc2b369d10dc54fca9abb2454a4d6`
+- **Live Staging Code Commit:** `87958a4ed483ffa82e3c6ca764b8deb06fe082fa`
 - **Production / `main`:** Untouched (`main`, `raksha-path`, `rakshapath-api`).
 - **Untracked Artifact Preserved:** `RakshaPath_5min_Demo.mp4`
 
 ## 1. Release Verdict
 - **Local Engineering / Test Suite Verdict:** **GO**
-- **Hosted Staging Verification (Live `d0a6199`):** **PASS (public/smoke/security/headers/CORS/5-viewport UI)** / **UNTESTED** for authenticated hosted FLOW A–I & 44-account browser checks.
-- **Phase 7 Staging Redeploy (`a53b249`):** **BLOCKED (Access)** — `rakshapath-staging-backend` is not visible in the session's `railway_mcp` account.
-- **Production Release Verdict:** **NO-GO** (`NOT AUTHORIZED`) — pending Railway staging promotion of `a53b249`, authenticated hosted acceptance, and owner decisions on external dependencies.
+- **Hosted Staging Verification (Live `87958a4`):** **PASS (deployment/smoke/security/headers/CORS/5-viewport UI)** / **UNTESTED** for authenticated hosted FLOW A–I & 44-account browser checks (`RAKSHAPATH_FIXTURE_PASSWORD` not set locally; Railway MCP denies `list-variables`/`set-variables` on `a43840b4-2078-42a1-b551-e616a5d60f3e`).
+- **Production Release Verdict:** **NO-GO** (`NOT AUTHORIZED` — requires explicit production release instruction, plus owner decisions on external dependencies).
 
-## 2. Live Staging URLs & Deployment IDs (`d0a6199`)
+## 2. Live Staging URLs & Deployment IDs (`87958a4`)
 - **Frontend (Vercel):** `https://rakshapath-staging-frontend.vercel.app`
   - Project: `rakshapath-staging-frontend` (`prj_zIrFeP8EHvfkzfOVjl9W2Ht4NkFZ`)
-  - Deployment: `dpl_3PGJFgSYQE1pxkFmvR5SAAeweacC` (`READY`, `isRollbackCandidate: true`, entry JS `242,374` B)
+  - Deployment: `dpl_uxdpbEpucSUyoso6Vn52T4KQiiS4` (`READY`, entry JS `/assets/index-8e2vXcrv.js` `242,975` B)
 - **Backend (Railway):** `https://rakshapath-staging-backend-production.up.railway.app`
-  - Service: `rakshapath-staging-backend`
-  - Deployment: `79da3999-69dc-46b0-8424-9e5d1cf35520` (`staging`, `healthy`, `/readyz` `db: ok`, `/data` persistent volume)
+  - Project: `d1373297-2091-4e44-ad93-054833c33124` (UI name `agentic-dermaguard-api`)
+  - Service: `rakshapath-staging-backend` (`a43840b4-2078-42a1-b551-e616a5d60f3e`) — `staging`, `healthy`, `/readyz` `db: ok`, `build_sha: 87958a4ed483ffa82e3c6ca764b8deb06fe082fa`
 
-## 3. Verified Test Results (Reused Fresh Phase 7 Evidence — No Code Changed Since `a53b249`)
-- **Full Repo-Root `pytest` (`py -3.11 -m pytest -q`):** **`291 passed, 0 failed, 1 warning`** (`47.80s`)
+## 3. Verified Test Results (Fresh Phase 7 Evidence)
+- **Full Repo-Root `pytest` (`py -3.11 -m pytest -q` on `a53b249`):** **`291 passed, 0 failed, 1 warning`** (`47.80s`)
   - Covers Phases 1–7, 22-role × 2-org RBAC (`44/44`), E2E citizen report → `ambulance_crew` resolve → close → history → analytics → audit, SOS, atomic dispatch (`[200, 409]`), optional facility `lat`/`lon` validation, WebSockets, SQLite WAL, `/healthz`, `/readyz`, security headers, CSV/PDF exports.
 - **Frontend Lint (`oxlint`):**
   - Modified Phase 7 files (`Portal.jsx`, `OpsWorkflowPanel.jsx`, `CoordinationPanel.jsx`, `IntelligencePanel.jsx`): **`0 warnings, 0 errors`**
@@ -31,15 +30,16 @@
 - **Staging Build (`VITE_APP_ENV=staging`):** **PASS** (`925ms`), entry JS **`242.97 kB`** (`76.28 kB` gzip).
 - **Responsive Browser Verification (Chromium):**
   - Local `a53b249`: **`RESPONSIVE_5_VIEWPORT_PASS`** (`360×800`, `390×844`, `768×1024`, `1280×800`, `1440×900`, `overflow=0`, `0` page errors).
-  - Hosted `d0a6199`: **`HOSTED_5_VIEWPORT_PASS`** (`360×740`, `390×844`, `768×1024`, `1280×800`, `1440×900`, `overflow=0`, `0` prod requests, `0` page errors).
-- **Live Staging Smoke & Security (`d0a6199`):**
+  - Hosted `87958a4`: **`HOSTED_5_VIEWPORT_PASS`** (`360×740`, `390×844`, `768×1024`, `1280×800`, `1440×900`, `overflow=0`, `0` prod requests, `0` page errors).
+- **Live Staging Smoke & Security (`87958a4`):**
   - `scripts/staging_smoke.py`: **PASS**
-  - `/healthz`: `200` (`702.2 ms`) with `nosniff`, `DENY`, `strict-origin-when-cross-origin`, `geolocation=(self), camera=(), microphone=()`
-  - `/readyz`: `200` (`882.3 ms`, `db: ok`)
-  - `/ops/status`: `200` (`1,200.6 ms`)
+  - `/healthz`: `200` (`700.2 ms`) with `nosniff`, `DENY`, `strict-origin-when-cross-origin`, `geolocation=(self), camera=(), microphone=()`
+  - `/readyz`: `200` (`620.1 ms`, `db: ok`)
+  - `/ops/status`: `200` (`692.1 ms`)
   - CORS: staging origin allowed, `https://evil.example.com` rejected
   - Anonymous `401`: **12/12** protected endpoints enforced
   - Boundaries: `/routes` `503`, `/api/v1/mountain/trails` `503`, `/reports` `403`, `/civilian/sos` `403`
+  - Frontend `/`: `200` (`575.3 ms`, `1,235` B); `/assets/index-8e2vXcrv.js`: `200` (`602.5 ms`, `242,975` B)
 
 ## 4. Known Limitations & Owner-Dependent External Dependencies
 1. **Dedicated OSRM Road Routing & ETA:** Deferred (`HTTP 503`, `road_eta_available: false`); requires approved regional VPS or managed OSRM instance (`RAKSHAPATH_OSRM_URL`).
