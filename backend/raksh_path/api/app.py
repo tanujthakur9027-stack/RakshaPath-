@@ -499,7 +499,10 @@ def login_with_credentials(payload: Dict[str, Any], request: Request):
 def refresh_auth_token(payload: Dict[str, Any]):
     rt = str(payload.get("refresh_token") or "")
     decoded = verify_refresh_token(rt)
-    rec = USER_STORE.get(decoded["sub"])
+    sub = str(decoded.get("sub") or "")
+    _load_registered_user(sub.lower())
+    _load_registered_user(sub)
+    rec = USER_STORE.get(sub) or USER_STORE.get(sub.lower())
     if not rec or rec.get("status") != "active":
         raise HTTPException(status_code=401, detail="Account disabled or missing")
     if mode_manager.requires_live_only() and rec.get("is_demo", False):
