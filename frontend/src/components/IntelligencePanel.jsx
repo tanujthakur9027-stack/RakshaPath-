@@ -55,7 +55,7 @@ async function apiJson(path, token, opts = {}, signal) {
   return data;
 }
 
-export default function IntelligencePanel({ user, token, expire, center = [80.9462, 26.8467] }) {
+export default function IntelligencePanel({ user, token, expire, center = null }) {
   const [tab, setTab] = useState('analytics');
   const [range, setRange] = useState('7d');
   const [startDate, setStartDate] = useState('');
@@ -100,6 +100,10 @@ export default function IntelligencePanel({ user, token, expire, center = [80.94
   }, [range, startDate, endDate, category, statusFilter, resourceType, token, expire]);
 
   const loadRisk = useCallback(async (signal) => {
+    if (!center) {
+      setRisk(null);
+      return;
+    }
     try {
       const data = await apiJson(`/intel/risk?lat=${center[1]}&lon=${center[0]}`, token, {}, signal);
       setRisk(data);
@@ -134,6 +138,10 @@ export default function IntelligencePanel({ user, token, expire, center = [80.94
   }, [notifSeverity, token, expire]);
 
   const loadMapLayers = useCallback(async (signal) => {
+    if (!center) {
+      setMapLayers(null);
+      return;
+    }
     try {
       const data = await apiJson(`/intel/map-layers?lat=${center[1]}&lon=${center[0]}`, token, {}, signal);
       setMapLayers(data);
@@ -557,7 +565,13 @@ export default function IntelligencePanel({ user, token, expire, center = [80.94
             )}
           </p>
           <div className="relative h-80 overflow-hidden rounded-2xl border border-[#F0E5DD]">
-            <MapView roadOnly regionCenter={center} incidents={mapIncidents} />
+            {center ? (
+              <MapView roadOnly regionCenter={center} incidents={mapIncidents} />
+            ) : (
+              <div className="flex h-full items-center justify-center bg-[#FFF9F5] p-6 text-center text-xs text-[#737373]">
+                Map center unavailable: no coordinates defined for your region.
+              </div>
+            )}
           </div>
           {facilityList.length > 0 && (
             <div className="rounded-2xl border border-[#F0E5DD] bg-[#FFF9F5] p-3 text-xs">

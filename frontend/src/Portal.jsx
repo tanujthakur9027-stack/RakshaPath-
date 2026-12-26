@@ -35,7 +35,20 @@ function PanelFallback({ label = 'Loading module...' }) {
 
 const staging = import.meta.env.VITE_APP_ENV === 'staging';
 const base = import.meta.env.VITE_API_BASE_URL;
-const center = [80.9462, 26.8467];
+
+function resolveRegionInfo(jurisdictionId, regions) {
+  const id = String(jurisdictionId || '').trim().toLowerCase();
+  if (!id || !Array.isArray(regions)) {
+    return { center: null, label: id || 'Location unavailable', defined: false };
+  }
+  const match = regions.find(r => String(r.id || '').toLowerCase() === id);
+  const lat = Number(match?.center?.lat ?? match?.center_lat);
+  const lon = Number(match?.center?.lon ?? match?.center_lon);
+  if (match && Number.isFinite(lat) && Number.isFinite(lon)) {
+    return { center: [lon, lat], label: match.name || match.id, defined: true };
+  }
+  return { center: null, label: id, defined: false };
+}
 const button = 'raksha-btn-primary inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-50 cursor-pointer';
 const buttonMuted = 'inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#E7D5C8] bg-white px-3.5 py-2 text-sm font-medium text-[#202124] hover:bg-[#FCE9DD]/50 transition-colors disabled:opacity-50 cursor-pointer';
 const field = 'w-full rounded-xl border border-[#E7D5C8] bg-white px-3.5 py-2.5 text-sm text-[#202124] placeholder:text-[#9A8F87] focus:border-[#F28C45] focus:outline-none focus:ring-2 focus:ring-[#F28C45]/25 transition-all';
@@ -159,7 +172,7 @@ function Snapshot({ user, token, expire }) {
   );
 }
 
-function Roads({ token, expire }) {
+function Roads({ token, expire, regionCenter = null }) {
   const current = useRef();
   const [routes, show] = useState([]);
   const [selected, select] = useState(0);
@@ -214,7 +227,8 @@ function Roads({ token, expire }) {
           return (
             <label key={k + coord} className="block text-xs font-semibold uppercase tracking-wide text-[#737373]">
               {k} {coord}
-              <input className={`mt-1 ${field}`} type="number" step="any" placeholder={coord === 'lat' ? '26.8467' : '80.9462'}
+              <input className={`mt-1 ${field}`} type="number" step="any"
+                placeholder={regionCenter ? String(coord === 'lat' ? regionCenter[1] : regionCenter[0]) : (coord === 'lat' ? 'Latitude' : 'Longitude')}
                 required min={-bound} max={bound} name={k + coord} />
             </label>
           );
@@ -240,7 +254,7 @@ function Roads({ token, expire }) {
       {route && (
         <div className="relative h-96 overflow-hidden rounded-2xl border border-[#F0E5DD]">
           <Suspense fallback={<PanelFallback label="Loading map..." />}>
-            <MapView roadOnly regionCenter={center} routeData={{ safe_corridor: route.geometry }} />
+            <MapView roadOnly regionCenter={regionCenter || route.geometry.coordinates[0]} routeData={{ safe_corridor: route.geometry }} />
           </Suspense>
         </div>
       )}
@@ -248,7 +262,7 @@ function Roads({ token, expire }) {
   );
 }
 
-function LiveFeeds({ token, expire }) {
+function LiveFeeds({ token, expire, regionCenter = null, regionLabel = 'Location unavailable' }) {
   const [weather, setWeather] = useState(null);
   const [hazards, setHazards] = useState(null);
   const [facCat, setFacCat] = useState('all');
@@ -260,13 +274,6 @@ function LiveFeeds({ token, expire }) {
     let active = true;
     const controller = new AbortController();
     const sig = controller.signal;
-    request(`/live/weather?lat=${center[1]}&lon=${center[0]}`, token, undefined, sig)
-      .then(d => { if (active) setWeather(d); })
-      .catch(e => {
-        if (!active || sig.aborted) return;
-        if (e.status === 401) expire();
-        else setWeather('Unavailable');
-      });
     request('/live/hazards', token, undefined, sig)
       .then(d => { if (active) setHazards(d); })
       .catch(e => {
@@ -274,7 +281,17 @@ function LiveFeeds({ token, expire }) {
         if (e.status === 401) expire();
         else setHazards('Unavailable');
       });
-    request(`/live/transport?lat=${center[1]}&lon=${center[0]}`, token, undefined, sig)
+    if (!regionCenter) {
+      return () => { active = false; controller.abort(); };
+    }
+    request(`/live/weather?lat=${regionCenter[1]}&lon=${regionCenter[0]}`, token, undefined, sig)
+      .then(d => { if (active) setWeather(d); })
+      .catch(e => {
+        if (!active || sig.aborted) return;
+        if (e.status === 401) expire();
+        else setWeather('Unavailable');
+      });
+    request(`/live/transport?lat=${regionCenter[1]}&lon=${regionCenter[0]}`, token, undefined, sig)
       .then(d => { if (active) setTransport(d); })
       .catch(e => {
         if (!active || sig.aborted) return;
@@ -282,13 +299,16 @@ function LiveFeeds({ token, expire }) {
         else setTransport('Unavailable');
       });
     return () => { active = false; controller.abort(); };
-  }, [token, expire, rev]);
+  }, [token, expire, rev, regionCenter]);
 
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
     const sig = controller.signal;
-    request(`/live/facilities?lat=${center[1]}&lon=${center[0]}&category=${facCat}`, token, undefined, sig)
+    if (!regionCenter) {
+      return () => { active = false; controller.abort(); };
+    }
+    request(`/live/facilities?lat=${regionCenter[1]}&lon=${regionCenter[0]}&category=${facCat}`, token, undefined, sig)
       .then(d => { if (active) setFacilities(d); })
       .catch(e => {
         if (!active || sig.aborted) return;
@@ -296,7 +316,12 @@ function LiveFeeds({ token, expire }) {
         else setFacilities('Unavailable');
       });
     return () => { active = false; controller.abort(); };
-  }, [facCat, token, expire, rev]);
+  }, [facCat, token, expire, rev, regionCenter]);
+
+  const unavailableMsg = !regionCenter ? 'Unavailable (no coordinates defined for this region)' : null;
+  const shownWeather = unavailableMsg ?? weather;
+  const shownFacilities = unavailableMsg ?? facilities;
+  const shownTransport = unavailableMsg ?? transport;
 
   return (
     <section className="space-y-3" aria-label="Live weather, hazards, facilities and transport">
@@ -318,31 +343,31 @@ function LiveFeeds({ token, expire }) {
               <CloudSun className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-[#202124]">Live Weather · Lucknow</h3>
+              <h3 className="text-sm font-bold text-[#202124]">Live Weather · {regionLabel}</h3>
               <p className="text-[11px] text-[#737373]">Open-Meteo verified public feed</p>
             </div>
           </div>
-          {!weather ? <p className="text-xs text-[#737373]">Loading live weather…</p> : typeof weather === 'string' ? <p className="text-xs text-amber-800">{weather}</p> : (
+          {!shownWeather ? <p className="text-xs text-[#737373]">Loading live weather…</p> : typeof shownWeather === 'string' ? <p className="text-xs text-amber-800">{shownWeather}</p> : (
             <div className="space-y-2 pt-1">
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <div className="rounded-xl bg-[#FFF9F5] p-2 text-center border border-[#F0E5DD]">
                   <div className="text-[10px] uppercase text-[#737373]">Temp</div>
-                  <div className="text-sm font-bold text-[#202124]">{weather.temperature_c ?? '—'}°C</div>
+                  <div className="text-sm font-bold text-[#202124]">{shownWeather.temperature_c ?? '—'}°C</div>
                 </div>
                 <div className="rounded-xl bg-[#FFF9F5] p-2 text-center border border-[#F0E5DD]">
                   <div className="text-[10px] uppercase text-[#737373]">Rain</div>
-                  <div className="text-sm font-bold text-[#202124]">{weather.precipitation_mm ?? '—'} mm</div>
+                  <div className="text-sm font-bold text-[#202124]">{shownWeather.precipitation_mm ?? '—'} mm</div>
                 </div>
                 <div className="rounded-xl bg-[#FFF9F5] p-2 text-center border border-[#F0E5DD]">
                   <div className="text-[10px] uppercase text-[#737373]">Wind</div>
-                  <div className="text-sm font-bold text-[#202124]">{weather.wind_speed_kmh ?? '—'} km/h</div>
+                  <div className="text-sm font-bold text-[#202124]">{shownWeather.wind_speed_kmh ?? '—'} km/h</div>
                 </div>
                 <div className="rounded-xl bg-[#FFF9F5] p-2 text-center border border-[#F0E5DD]">
                   <div className="text-[10px] uppercase text-[#737373]">Vis</div>
-                  <div className="text-sm font-bold text-[#202124]">{weather.visibility_m ?? '—'} m</div>
+                  <div className="text-sm font-bold text-[#202124]">{shownWeather.visibility_m ?? '—'} m</div>
                 </div>
               </div>
-              <p className="text-[11px] text-[#737373]">Observed {weather.observed_at} · Age {weather.freshness_sec}s</p>
+              <p className="text-[11px] text-[#737373]">Observed {shownWeather.observed_at} · Age {shownWeather.freshness_sec}s</p>
             </div>
           )}
         </div>
@@ -395,16 +420,16 @@ function LiveFeeds({ token, expire }) {
               {['all', 'hospital', 'police', 'fire_station', 'shelter'].map(c => <option key={c}>{c}</option>)}
             </select>
           </div>
-          {!facilities ? <p className="text-xs text-[#737373]">Loading facilities…</p> : typeof facilities === 'string' ? <p className="text-xs text-amber-800">{facilities}</p> : (
+          {!shownFacilities ? <p className="text-xs text-[#737373]">Loading facilities…</p> : typeof shownFacilities === 'string' ? <p className="text-xs text-amber-800">{shownFacilities}</p> : (
             <div className="space-y-1.5 pt-1 text-xs">
-              <p className="font-medium text-[#737373]">{facilities.total} mapped · {facilities.attribution}</p>
-              {(facilities.facilities || []).slice(0, 3).map(f => (
+              <p className="font-medium text-[#737373]">{shownFacilities.total} mapped · {shownFacilities.attribution}</p>
+              {(shownFacilities.facilities || []).slice(0, 3).map(f => (
                 <div key={f.id} className="flex items-center justify-between gap-2 rounded-xl border border-[#F0E5DD] bg-[#FFF9F5] px-2.5 py-1.5">
                   <span className="truncate font-medium text-[#202124]">{f.name} <span className="text-[#737373]">({f.category})</span></span>
                   <span className="shrink-0 font-semibold text-emerald-700">{f.distance_m} m</span>
                 </div>
               ))}
-              {!facilities.facilities?.length && <p className="text-[#737373]">No mapped facilities found.</p>}
+              {!shownFacilities.facilities?.length && <p className="text-[#737373]">No mapped facilities found.</p>}
             </div>
           )}
         </div>
@@ -419,16 +444,16 @@ function LiveFeeds({ token, expire }) {
               <p className="text-[11px] text-[#737373]">Static stops only — no live tracking</p>
             </div>
           </div>
-          {!transport ? <p className="text-xs text-[#737373]">Loading transport stops…</p> : typeof transport === 'string' ? <p className="text-xs text-amber-800">{transport}</p> : (
+          {!shownTransport ? <p className="text-xs text-[#737373]">Loading transport stops…</p> : typeof shownTransport === 'string' ? <p className="text-xs text-amber-800">{shownTransport}</p> : (
             <div className="space-y-1.5 pt-1 text-xs">
-              <p className="font-medium text-[#737373]">{transport.total} stop(s) · {transport.attribution}</p>
-              {(transport.stops || []).slice(0, 3).map(s => (
+              <p className="font-medium text-[#737373]">{shownTransport.total} stop(s) · {shownTransport.attribution}</p>
+              {(shownTransport.stops || []).slice(0, 3).map(s => (
                 <div key={s.id} className="flex items-center justify-between gap-2 rounded-xl border border-[#F0E5DD] bg-[#FFF9F5] px-2.5 py-1.5">
                   <span className="truncate font-medium text-[#202124]">{s.name} <span className="text-[#737373]">({s.category})</span></span>
                   <span className="shrink-0 font-semibold text-indigo-700">{s.distance_m} m</span>
                 </div>
               ))}
-              {!transport.stops?.length && <p className="text-[#737373]">No mapped transport stops found.</p>}
+              {!shownTransport.stops?.length && <p className="text-[#737373]">No mapped transport stops found.</p>}
             </div>
           )}
         </div>
@@ -543,7 +568,19 @@ export default function Portal() {
   const [error, warn] = useState('');
   const [authMode, setAuthMode] = useState('login');
   const [selectedIncidentId, setSelectedIncidentId] = useState('');
+  const [regions, setRegions] = useState([]);
   const share = location.hash.match(/^#\/share\/([^/?]+)/);
+
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    request('/regions', null, undefined, controller.signal)
+      .then(d => { if (active && Array.isArray(d.regions)) setRegions(d.regions); })
+      .catch(() => {});
+    return () => { active = false; controller.abort(); };
+  }, []);
+
+  const regionInfo = resolveRegionInfo(user?.jurisdiction_id, regions);
 
   useEffect(() => {
     if (!token) return;
@@ -764,6 +801,7 @@ export default function Portal() {
             <div id="rp-ops" className="scroll-mt-20">
               <Suspense fallback={<PanelFallback label="Loading operations..." />}>
                 <OpsWorkflowPanel key={`ops:${user.sub}:${user.role}`} user={user} token={token} expire={expire}
+                  regionCenter={regionInfo.center}
                   onSelectIncident={(id) => {
                     setSelectedIncidentId(id);
                     document.getElementById('rp-coord')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -774,24 +812,26 @@ export default function Portal() {
             <div id="rp-coord" className="scroll-mt-20">
               <Suspense fallback={<PanelFallback label="Loading coordination..." />}>
                 <CoordinationPanel key={`coord:${user.sub}:${user.role}`} user={user} token={token} expire={expire}
+                  regionCenter={regionInfo.center}
                   selectedIncidentId={selectedIncidentId} onSelectIncidentId={setSelectedIncidentId} />
               </Suspense>
             </div>
 
             <div id="rp-intel" className="scroll-mt-20">
               <Suspense fallback={<PanelFallback label="Loading intelligence..." />}>
-                <IntelligencePanel key={`intel:${user.sub}:${user.role}`} user={user} token={token} expire={expire} center={center} />
+                <IntelligencePanel key={`intel:${user.sub}:${user.role}`} user={user} token={token} expire={expire} center={regionInfo.center} />
               </Suspense>
             </div>
 
             <div id="rp-live" className="scroll-mt-20">
-              <LiveFeeds key={`live:${user.sub}:${user.role}`} token={token} expire={expire} />
+              <LiveFeeds key={`live:${user.sub}:${user.role}`} token={token} expire={expire}
+                regionCenter={regionInfo.center} regionLabel={regionInfo.label} />
             </div>
 
             <ReadOnlyFeeds key={`feeds:${user.sub}:${user.role}`} user={user} token={token} expire={expire} />
 
             <div id="rp-roads" className="scroll-mt-20">
-              <Roads key={`roads:${user.sub}:${user.role}`} token={token} expire={expire} />
+              <Roads key={`roads:${user.sub}:${user.role}`} token={token} expire={expire} regionCenter={regionInfo.center} />
             </div>
           </>
         )}

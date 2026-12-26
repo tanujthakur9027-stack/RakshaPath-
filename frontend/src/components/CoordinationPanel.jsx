@@ -39,14 +39,14 @@ async function apiReq(path, token, method = 'GET', body = undefined, signal = un
   return data;
 }
 
-export default function CoordinationPanel({ user, token, expire, selectedIncidentId = '', onSelectIncidentId }) {
+export default function CoordinationPanel({ user, token, expire, regionCenter = null, selectedIncidentId = '', onSelectIncidentId }) {
   const [sosList, setSosList] = useState(null);
   const [resources, setResources] = useState(null);
   const [responders, setResponders] = useState(null);
   const [rev, setRev] = useState(0);
   const [msg, setMsg] = useState('');
-  const [sosLat, setSosLat] = useState('26.8467');
-  const [sosLon, setSosLon] = useState('80.9462');
+  const [sosLat, setSosLat] = useState(() => (regionCenter ? String(regionCenter[1]) : ''));
+  const [sosLon, setSosLon] = useState(() => (regionCenter ? String(regionCenter[0]) : ''));
   const [localInc, setLocalInc] = useState('');
   const [recs, setRecs] = useState(null);
   const [messages, setMessages] = useState(null);

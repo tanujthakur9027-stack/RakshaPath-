@@ -58,7 +58,7 @@ async function apiReq(path, token, method = 'GET', body = undefined, signal = un
   return data;
 }
 
-export default function OpsWorkflowPanel({ user, token, expire, onSelectIncident }) {
+export default function OpsWorkflowPanel({ user, token, expire, regionCenter = null, onSelectIncident }) {
   const [incidents, setIncidents] = useState(null);
   const [facilities, setFacilities] = useState(null);
   const [audit, setAudit] = useState(null);
@@ -246,8 +246,8 @@ export default function OpsWorkflowPanel({ user, token, expire, onSelectIncident
             <select name="severity" className={input} defaultValue="moderate">
               {['low', 'moderate', 'high', 'critical'].map((s) => <option key={s}>{s}</option>)}
             </select>
-            <input name="lat" type="number" step="any" required defaultValue="26.8467" aria-label="Incident latitude" className={input} />
-            <input name="lon" type="number" step="any" required defaultValue="80.9462" aria-label="Incident longitude" className={input} />
+            <input name="lat" type="number" step="any" required defaultValue={regionCenter ? String(regionCenter[1]) : ''} placeholder="Latitude" aria-label="Incident latitude" className={input} />
+            <input name="lon" type="number" step="any" required defaultValue={regionCenter ? String(regionCenter[0]) : ''} placeholder="Longitude" aria-label="Incident longitude" className={input} />
             <input name="description" placeholder="Optional details" aria-label="Incident description" className={input} />
             <div className="sm:col-span-3">
               <button className={btn} type="submit"><Plus className="h-3.5 w-3.5" /> Report incident</button>
