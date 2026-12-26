@@ -1,19 +1,29 @@
 import { useCallback, useEffect, useState } from 'react';
+import {
+  Layers,
+  RefreshCw,
+  Download,
+  Bell,
+  ShieldAlert,
+  BarChart3,
+  Map as MapIcon,
+  Compass,
+} from 'lucide-react';
 import MapView from './MapView';
 import { realtimeClient as socket } from '../api/realtimeClient';
 
 const base = import.meta.env.VITE_API_BASE_URL;
-const btn = 'rounded bg-blue-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-50';
-const btnMuted = 'rounded border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-800 hover:bg-slate-50 disabled:opacity-50';
-const inputCls = 'rounded border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900';
+const btn = 'raksha-btn-primary inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold disabled:opacity-50 cursor-pointer';
+const btnMuted = 'inline-flex items-center justify-center gap-1 rounded-xl border border-[#E7D5C8] bg-white px-3 py-1.5 text-xs font-medium text-[#202124] hover:bg-[#FCE9DD]/60 disabled:opacity-50 cursor-pointer transition-colors';
+const inputCls = 'rounded-xl border border-[#E7D5C8] bg-white px-3 py-1.5 text-xs text-[#202124] focus:border-[#F28C45] focus:outline-none';
 
 const SEV_BADGE = {
-  critical: 'bg-red-100 text-red-800 border-red-300',
-  high: 'bg-orange-100 text-orange-800 border-orange-300',
-  moderate: 'bg-amber-100 text-amber-800 border-amber-300',
-  low: 'bg-slate-100 text-slate-700 border-slate-300',
-  elevated_baseline: 'bg-blue-50 text-blue-800 border-blue-200',
-  unknown: 'bg-slate-100 text-slate-600 border-slate-300',
+  critical: 'bg-red-100 text-red-800 border-red-200',
+  high: 'bg-orange-100 text-orange-800 border-orange-200',
+  moderate: 'bg-amber-100 text-amber-800 border-amber-200',
+  low: 'bg-slate-100 text-slate-700 border-slate-200',
+  elevated_baseline: 'bg-sky-50 text-sky-800 border-sky-200',
+  unknown: 'bg-slate-100 text-slate-600 border-slate-200',
 };
 
 const AUDIT_ROLES = new Set(['gov_admin', 'commander', 'district_officer', 'company_admin', 'hospital_admin', 'admin']);
@@ -297,45 +307,44 @@ export default function IntelligencePanel({ user, token, expire, center = [80.94
   }
   const facilityList = visibleLayers.facilities ? (mapLayers?.layers?.facilities?.items || []).filter(f => f.lat == null || f.lon == null) : [];
 
+  const tabs = [
+    ['analytics', 'Analytics', BarChart3],
+    ['risk', 'Risk', ShieldAlert],
+    ['recommendations', `Decisions (${recs?.recommendations?.length ?? 0})`, Compass],
+    ['map', 'Intel Map', MapIcon],
+    ['notifications', `Alerts (${notifs.unread_count})`, Bell],
+    ['reports', 'Exports', Download],
+  ];
+
   return (
-    <section className="my-4 rounded-lg border border-slate-200 bg-white p-4 shadow-sm" aria-label="Phase 5 Intelligence and Analytics">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900">Intelligence, Analytics & Decision Support</h2>
-          <p className="text-xs text-slate-600">
-            Explainable heuristics & verified operational records | UTC stored, IST reported | Road ETA unavailable (OSRM deferred)
-          </p>
+    <section className="raksha-card space-y-4 p-5" aria-label="Phase 5 Intelligence and Analytics">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F0E5DD] pb-3.5">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FCE9DD] text-[#E87532]">
+            <Layers className="h-5 w-5" />
+          </div>
+          <div>
+            <h2 className="text-lg font-bold text-[#202124]">Intelligence, Analytics &amp; Decision Support</h2>
+            <p className="text-xs text-[#737373]">Explainable heuristics &amp; verified records · UTC stored, IST reported</p>
+          </div>
         </div>
         <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Intelligence views">
-          {[
-            ['analytics', 'Analytics'],
-            ['risk', 'Risk'],
-            ['recommendations', `Decisions (${recs?.recommendations?.length ?? 0})`],
-            ['map', 'Intel Map'],
-            ['notifications', `Alerts (${notifs.unread_count})`],
-            ['reports', 'Exports'],
-          ].map(([key, label]) => (
-            <button
-              key={key}
-              role="tab"
-              aria-selected={tab === key}
-              onClick={() => setTab(key)}
-              className={tab === key ? btn : btnMuted}
-            >
-              {label}
+          {tabs.map(([key, label, Icon]) => (
+            <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={tab === key ? btn : btnMuted}>
+              <Icon className="h-3.5 w-3.5" /> {label}
             </button>
           ))}
         </div>
       </div>
 
-      {msg && <p role="status" className="mt-2 rounded bg-blue-50 px-3 py-1.5 text-sm text-blue-900">{msg}</p>}
+      {msg && <p role="status" className="rounded-xl border border-[#F6B17A]/60 bg-[#FCE9DD]/60 px-3.5 py-2 text-xs font-medium text-[#9A3412]">{msg}</p>}
 
       {tab === 'analytics' && (
-        <div className="mt-3 space-y-3">
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="text-xs font-medium text-slate-700">
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-end gap-2.5 rounded-2xl border border-[#F0E5DD] bg-[#FFF9F5] p-3.5">
+            <label className="text-[11px] font-semibold uppercase tracking-wide text-[#737373]">
               Period
-              <select className={`block ${inputCls}`} value={range} onChange={e => setRange(e.target.value)}>
+              <select className={`mt-1 block ${inputCls}`} value={range} onChange={e => setRange(e.target.value)}>
                 <option value="today">Today (IST)</option>
                 <option value="7d">Last 7 days</option>
                 <option value="30d">Last 30 days</option>
@@ -344,132 +353,120 @@ export default function IntelligencePanel({ user, token, expire, center = [80.94
             </label>
             {range === 'custom' && (
               <>
-                <label className="text-xs font-medium text-slate-700">
+                <label className="text-[11px] font-semibold uppercase tracking-wide text-[#737373]">
                   Start
-                  <input type="date" className={`block ${inputCls}`} value={startDate} onChange={e => setStartDate(e.target.value)} />
+                  <input type="date" className={`mt-1 block ${inputCls}`} value={startDate} onChange={e => setStartDate(e.target.value)} />
                 </label>
-                <label className="text-xs font-medium text-slate-700">
+                <label className="text-[11px] font-semibold uppercase tracking-wide text-[#737373]">
                   End
-                  <input type="date" className={`block ${inputCls}`} value={endDate} onChange={e => setEndDate(e.target.value)} />
+                  <input type="date" className={`mt-1 block ${inputCls}`} value={endDate} onChange={e => setEndDate(e.target.value)} />
                 </label>
               </>
             )}
-            <label className="text-xs font-medium text-slate-700">
+            <label className="text-[11px] font-semibold uppercase tracking-wide text-[#737373]">
               Category
-              <select className={`block ${inputCls}`} value={category} onChange={e => setCategory(e.target.value)}>
+              <select className={`mt-1 block ${inputCls}`} value={category} onChange={e => setCategory(e.target.value)}>
                 <option value="">All</option>
                 {['flood', 'waterlogging', 'road_blockage', 'landslide', 'medical', 'fire', 'cyclone', 'other'].map(c => (
                   <option key={c} value={c}>{c}</option>
                 ))}
               </select>
             </label>
-            <label className="text-xs font-medium text-slate-700">
+            <label className="text-[11px] font-semibold uppercase tracking-wide text-[#737373]">
               Status
-              <select className={`block ${inputCls}`} value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+              <select className={`mt-1 block ${inputCls}`} value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
                 <option value="">All</option>
                 {['reported', 'verified', 'assigned', 'acknowledged', 'resolved', 'closed'].map(s => (
                   <option key={s} value={s}>{s}</option>
                 ))}
               </select>
             </label>
-            <label className="text-xs font-medium text-slate-700">
+            <label className="text-[11px] font-semibold uppercase tracking-wide text-[#737373]">
               Resource
-              <select className={`block ${inputCls}`} value={resourceType} onChange={e => setResourceType(e.target.value)}>
+              <select className={`mt-1 block ${inputCls}`} value={resourceType} onChange={e => setResourceType(e.target.value)}>
                 <option value="">All</option>
                 {['ambulance', 'rescue_team', 'fire_unit', 'hospital_bed_pool', 'shelter_unit', 'transport_unit', 'medical_supply'].map(rt => (
                   <option key={rt} value={rt}>{rt}</option>
                 ))}
               </select>
             </label>
-            <button className={btnMuted} onClick={() => loadAnalytics()}>Refresh</button>
+            <button className={btnMuted} onClick={() => loadAnalytics()}><RefreshCw className="h-3.5 w-3.5" /> Refresh</button>
           </div>
 
-          {!analytics ? <p className="text-sm text-slate-600">Loading analytics...</p> : analytics.error ? (
-            <p className="text-sm text-red-700">Unavailable: {analytics.error}</p>
+          {!analytics ? <p className="text-xs text-[#737373]">Loading analytics…</p> : analytics.error ? (
+            <p className="text-xs text-red-700">Unavailable: {analytics.error}</p>
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <div className="rounded border p-2.5">
-                  <div className="text-xs text-slate-500">Total Incidents</div>
-                  <div className="text-xl font-bold">{analytics.summary.total_incidents}</div>
-                  <div className="text-xs text-slate-500">Prev: {analytics.summary.previous_period_incidents}</div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="rounded-2xl border border-[#F0E5DD] bg-[#FFF9F5] p-3.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-[#737373]">Total Incidents</div>
+                  <div className="mt-1 text-2xl font-extrabold text-[#202124]">{analytics.summary.total_incidents}</div>
+                  <div className="text-[11px] text-[#737373]">Previous period: {analytics.summary.previous_period_incidents}</div>
                 </div>
-                <div className="rounded border p-2.5">
-                  <div className="text-xs text-slate-500">Open / Resolved</div>
-                  <div className="text-xl font-bold">{analytics.summary.open_incidents} / {analytics.summary.resolved_incidents}</div>
-                  <div className="text-xs text-slate-500">Pending SOS: {analytics.summary.pending_sos}</div>
+                <div className="rounded-2xl border border-[#F0E5DD] bg-[#FFF9F5] p-3.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-[#737373]">Open / Resolved</div>
+                  <div className="mt-1 text-2xl font-extrabold text-[#202124]">{analytics.summary.open_incidents} / {analytics.summary.resolved_incidents}</div>
+                  <div className="text-[11px] text-[#737373]">Pending SOS: {analytics.summary.pending_sos}</div>
                 </div>
-                <div className="rounded border p-2.5">
-                  <div className="text-xs text-slate-500">Response Time (min)</div>
-                  <div className="text-lg font-bold">
-                    {analytics.response_time_minutes.avg ?? 'Insufficient data'}
-                  </div>
-                  <div className="text-xs text-slate-500">
-                    Med: {analytics.response_time_minutes.median ?? '—'} (n={analytics.response_time_minutes.sample_size})
-                  </div>
+                <div className="rounded-2xl border border-[#F0E5DD] bg-[#FFF9F5] p-3.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-[#737373]">Response Time (min)</div>
+                  <div className="mt-1 text-lg font-extrabold text-[#E87532]">{analytics.response_time_minutes.avg ?? 'Insufficient data'}</div>
+                  <div className="text-[11px] text-[#737373]">Med: {analytics.response_time_minutes.median ?? '—'} (n={analytics.response_time_minutes.sample_size})</div>
                 </div>
-                <div className="rounded border p-2.5">
-                  <div className="text-xs text-slate-500">Resource Utilization</div>
-                  <div className="text-lg font-bold">
+                <div className="rounded-2xl border border-[#F0E5DD] bg-[#FFF9F5] p-3.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-[#737373]">Resource Utilization</div>
+                  <div className="mt-1 text-lg font-extrabold text-[#202124]">
                     {analytics.resources.utilization_pct !== null ? `${analytics.resources.utilization_pct}%` : 'Unknown'}
                   </div>
-                  <div className="text-xs text-slate-500">Total resources: {analytics.resources.total}</div>
+                  <div className="text-[11px] text-[#737373]">Total resources: {analytics.resources.total}</div>
                 </div>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
-                <div className="rounded border p-3">
-                  <h3 className="text-sm font-semibold">Daily Incident Trend (IST)</h3>
+                <div className="rounded-2xl border border-[#F0E5DD] bg-white p-4">
+                  <h3 className="text-sm font-bold text-[#202124]">Daily Incident Trend (IST)</h3>
                   {!analytics.trends?.length ? (
-                    <p className="mt-2 text-xs text-slate-500">Insufficient historical data for selected period.</p>
+                    <p className="mt-2 text-xs text-[#737373]">Insufficient historical data for selected period.</p>
                   ) : (
-                    <div className="mt-2 flex h-28 items-end gap-1" role="img" aria-label="Daily incident bar chart">
+                    <div className="mt-3 flex h-28 items-end gap-1.5" role="img" aria-label="Daily incident bar chart">
                       {analytics.trends.map(t => (
                         <div key={t.date_ist} className="flex flex-1 flex-col items-center">
                           <div
-                            className="w-full rounded-t bg-blue-600"
-                            style={{ height: `${Math.max(6, Math.round((t.count / maxTrend) * 80))}px` }}
+                            className="w-full rounded-t-lg bg-gradient-to-t from-[#E87532] to-[#F6B17A]"
+                            style={{ height: `${Math.max(8, Math.round((t.count / maxTrend) * 80))}px` }}
                             title={`${t.date_ist}: ${t.count} (3d avg ${t.rolling_3d_avg})`}
                           />
-                          <span className="mt-1 text-[10px] text-slate-600">{t.date_ist.slice(5)}</span>
+                          <span className="mt-1 text-[10px] font-medium text-[#737373]">{t.date_ist.slice(5)}</span>
                         </div>
                       ))}
                     </div>
                   )}
                 </div>
-                <div className="rounded border p-3">
-                  <h3 className="text-sm font-semibold">Facility Capacity (Operator-Entered)</h3>
-                  <p className="mt-1 text-xs text-slate-600">
-                    Hospital Beds: {analytics.facilities.beds_available ?? 'Unknown'} / {analytics.facilities.beds_total ?? 'Unknown'}
-                  </p>
-                  <p className="text-xs text-slate-600">
-                    Shelter Occupancy: {analytics.facilities.shelter_occupied ?? 'Unknown'} / {analytics.facilities.shelter_capacity ?? 'Unknown'}
-                  </p>
-                  <p className="text-xs text-slate-600">
-                    Ambulances Reported: {analytics.facilities.ambulances_available_reported ?? 'Unknown'}
-                  </p>
-                  <p className="mt-2 text-xs font-medium text-amber-800">
-                    Forecast: {analytics.forecast_readiness.status}
-                  </p>
+                <div className="rounded-2xl border border-[#F0E5DD] bg-white p-4 space-y-1.5">
+                  <h3 className="text-sm font-bold text-[#202124]">Facility Capacity (Operator-Entered)</h3>
+                  <p className="text-xs text-[#5F5550]">Hospital Beds: <strong>{analytics.facilities.beds_available ?? 'Unknown'}</strong> / {analytics.facilities.beds_total ?? 'Unknown'}</p>
+                  <p className="text-xs text-[#5F5550]">Shelter Occupancy: <strong>{analytics.facilities.shelter_occupied ?? 'Unknown'}</strong> / {analytics.facilities.shelter_capacity ?? 'Unknown'}</p>
+                  <p className="text-xs text-[#5F5550]">Ambulances Reported: <strong>{analytics.facilities.ambulances_available_reported ?? 'Unknown'}</strong></p>
+                  <p className="pt-1 text-xs font-semibold text-amber-800">Forecast: {analytics.forecast_readiness.status}</p>
                 </div>
               </div>
 
               {analytics.dispatcher_workload?.length > 0 && (
-                <div className="rounded border p-3">
-                  <h3 className="text-sm font-semibold">Dispatcher / Assignee Open Workload</h3>
-                  <div className="mt-1 flex flex-wrap gap-2 text-xs">
+                <div className="rounded-2xl border border-[#F0E5DD] bg-[#FFF9F5] p-3.5">
+                  <h3 className="text-xs font-bold uppercase tracking-wide text-[#737373]">Open Workload by Assignee</h3>
+                  <div className="mt-2 flex flex-wrap gap-2 text-xs">
                     {analytics.dispatcher_workload.map(w => (
-                      <span key={w.assignee_id} className="rounded bg-slate-100 px-2 py-1">{w.assignee_id}: {w.open_assigned}</span>
+                      <span key={w.assignee_id} className="rounded-full border border-[#E7D5C8] bg-white px-3 py-1 font-medium">{w.assignee_id}: <strong>{w.open_assigned}</strong></span>
                     ))}
                   </div>
                 </div>
               )}
 
-              <details className="rounded border bg-slate-50 p-2 text-xs text-slate-700">
-                <summary className="cursor-pointer font-semibold">Metric Definitions & Limitations</summary>
-                <ul className="mt-1 list-disc space-y-0.5 pl-4">
+              <details className="rounded-2xl border border-[#F0E5DD] bg-[#FFF9F5] p-3 text-xs text-[#5F5550]">
+                <summary className="cursor-pointer font-semibold text-[#202124]">Metric Definitions &amp; Limitations</summary>
+                <ul className="mt-2 list-disc space-y-1 pl-4">
                   {Object.entries(analytics.definitions || {}).map(([k, v]) => (
-                    <li key={k}><strong>{k}:</strong> {v}</li>
+                    <li key={k}><strong className="text-[#202124]">{k}:</strong> {v}</li>
                   ))}
                 </ul>
               </details>
@@ -479,36 +476,36 @@ export default function IntelligencePanel({ user, token, expire, center = [80.94
       )}
 
       {tab === 'risk' && (
-        <div className="mt-3 space-y-3">
-          {!risk ? <p className="text-sm text-slate-600">Loading risk assessment...</p> : risk.error ? (
-            <p className="text-sm text-red-700">Risk assessment unavailable: {risk.error}</p>
+        <div className="space-y-3">
+          {!risk ? <p className="text-xs text-[#737373]">Loading risk assessment…</p> : risk.error ? (
+            <p className="text-xs text-red-700">Risk assessment unavailable: {risk.error}</p>
           ) : (
             <>
               <div className="grid gap-3 sm:grid-cols-2">
                 {[['Environmental Hazard', risk.environmental_hazard], ['Operational Resource Pressure', risk.operational_resource_pressure]].map(([title, sec]) => (
-                  <div key={title} className="rounded border p-3">
+                  <div key={title} className="rounded-2xl border border-[#F0E5DD] bg-white p-4 shadow-sm">
                     <div className="flex items-center justify-between gap-2">
-                      <h3 className="font-semibold text-slate-900">{title}</h3>
-                      <span className={`rounded border px-2 py-0.5 text-xs font-semibold ${SEV_BADGE[sec.classification] || SEV_BADGE.unknown}`}>
+                      <h3 className="text-sm font-bold text-[#202124]">{title}</h3>
+                      <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase ${SEV_BADGE[sec.classification] || SEV_BADGE.unknown}`}>
                         {sec.classification} {sec.score !== null ? `(${sec.score}/100)` : ''}
                       </span>
                     </div>
-                    <p className="mt-1 text-xs text-slate-500">{sec.coverage}</p>
-                    <ul className="mt-2 space-y-1 text-xs">
-                      {sec.contributing_factors.length === 0 && <li className="text-slate-500">No verified inputs available (treated as unknown).</li>}
+                    <p className="mt-1 text-[11px] text-[#737373]">{sec.coverage}</p>
+                    <ul className="mt-3 space-y-1.5 text-xs">
+                      {sec.contributing_factors.length === 0 && <li className="text-[#737373]">No verified inputs available (treated as unknown).</li>}
                       {sec.contributing_factors.map((f, idx) => (
-                        <li key={idx} className="border-t pt-1">
-                          <strong>{f.factor}</strong>: {f.value} {f.unit} (rule: {f.threshold}) — <em>{f.source}</em>
+                        <li key={idx} className="rounded-xl border border-[#F0E5DD] bg-[#FFF9F5] p-2">
+                          <strong className="text-[#202124]">{f.factor}</strong>: {f.value} {f.unit} (rule: {f.threshold}) — <em className="text-[#737373]">{f.source}</em>
                         </li>
                       ))}
                     </ul>
                   </div>
                 ))}
               </div>
-              <div className="rounded border bg-amber-50 p-3 text-xs text-amber-900">
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 space-y-1">
                 <p><strong>Data Completeness:</strong> {Math.round(risk.data_completeness * 100)}% {risk.missing_sources?.length ? `(Missing: ${risk.missing_sources.join(', ')})` : ''}</p>
-                <p className="mt-1"><strong>Recommended Human Actions:</strong> {(risk.recommended_actions || []).join(' ')}</p>
-                <p className="mt-1 text-slate-700">{(risk.limitations || []).join(' ')}</p>
+                <p><strong>Recommended Human Actions:</strong> {(risk.recommended_actions || []).join(' ')}</p>
+                <p className="text-amber-800/80">{(risk.limitations || []).join(' ')}</p>
               </div>
             </>
           )}
@@ -516,60 +513,58 @@ export default function IntelligencePanel({ user, token, expire, center = [80.94
       )}
 
       {tab === 'recommendations' && (
-        <div className="mt-3 space-y-2">
-          <p className="text-xs text-slate-600">All recommendations require human confirmation. Road ETA unavailable — straight-line distances only.</p>
-          {!recs ? <p className="text-sm text-slate-600">Loading recommendations...</p> : recs.error ? (
-            <p className="text-sm text-red-700">Unavailable: {recs.error}</p>
+        <div className="space-y-2.5">
+          <p className="text-xs text-[#737373]">All recommendations require human confirmation. Road ETA unavailable — straight-line distances only.</p>
+          {!recs ? <p className="text-xs text-[#737373]">Loading recommendations…</p> : recs.error ? (
+            <p className="text-xs text-red-700">Unavailable: {recs.error}</p>
           ) : !recs.recommendations?.length ? (
-            <p className="text-sm text-slate-600">No active decision-support recommendations for your scope.</p>
+            <div className="rounded-2xl border border-dashed border-[#E7D5C8] bg-[#FFF9F5] p-6 text-center text-xs text-[#737373]">
+              No active decision-support recommendations for your scope.
+            </div>
           ) : recs.recommendations.map(r => (
-            <div key={r.id} className="rounded border p-3 text-sm">
+            <div key={r.id} className="rounded-2xl border border-[#F0E5DD] bg-white p-4 text-xs shadow-sm space-y-1">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <strong>{r.type.replace(/_/g, ' ')}</strong>
-                <span className={`rounded border px-2 py-0.5 text-xs font-semibold ${SEV_BADGE[r.priority] || SEV_BADGE.low}`}>
-                  {r.priority}
-                </span>
+                <strong className="text-sm capitalize text-[#202124]">{r.type.replace(/_/g, ' ')}</strong>
+                <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${SEV_BADGE[r.priority] || SEV_BADGE.low}`}>{r.priority}</span>
               </div>
-              <p className="mt-1 text-slate-800">{r.reason}</p>
-              <p className="mt-1 text-xs text-slate-600">Suggested action: {r.suggested_action}</p>
+              <p className="text-[#202124]">{r.reason}</p>
+              <p className="text-[#737373]">Suggested action: {r.suggested_action}</p>
               {r.supporting_data?.straight_line_km != null && (
-                <p className="text-xs text-blue-800">Nearest compatible: {r.supporting_data.nearest_resource_name} ({r.supporting_data.straight_line_km} km straight-line — no road ETA)</p>
+                <p className="font-semibold text-[#E87532]">Nearest compatible: {r.supporting_data.nearest_resource_name} ({r.supporting_data.straight_line_km} km straight-line — no road ETA)</p>
               )}
-              <p className="mt-0.5 text-[11px] text-slate-500">{r.limitations}</p>
+              <p className="text-[11px] text-[#9A8F87]">{r.limitations}</p>
             </div>
           ))}
         </div>
       )}
 
       {tab === 'map' && (
-        <div className="mt-3 space-y-2">
+        <div className="space-y-3">
           <div className="flex flex-wrap gap-2 text-xs">
             {Object.keys(visibleLayers).map(k => (
-              <label key={k} className="flex items-center gap-1 rounded border px-2 py-1">
-                <input
-                  type="checkbox"
-                  checked={visibleLayers[k]}
-                  onChange={e => setVisibleLayers(prev => ({ ...prev, [k]: e.target.checked }))}
-                />
-                {k} ({mapLayers?.layers?.[k]?.count ?? (k === 'weather' && mapLayers?.layers?.weather?.available ? 'live' : 0)})
+              <label key={k} className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#E7D5C8] bg-[#FFF9F5] px-3 py-1 font-medium text-[#202124] hover:bg-[#FCE9DD]/60">
+                <input type="checkbox" className="accent-[#E87532]" checked={visibleLayers[k]}
+                  onChange={e => setVisibleLayers(prev => ({ ...prev, [k]: e.target.checked }))} />
+                <span className="capitalize">{k}</span>
+                <span className="text-[#737373]">({mapLayers?.layers?.[k]?.count ?? (k === 'weather' && mapLayers?.layers?.weather?.available ? 'live' : 0)})</span>
               </label>
             ))}
           </div>
-          <p className="text-xs text-slate-600">
+          <p className="text-xs text-[#737373]">
             {mapLayers?.privacy_notice || 'Loading authorized layers...'}
             {visibleLayers.weather && mapLayers?.layers?.weather?.data && (
-              <> | Weather: {mapLayers.layers.weather.data.temperature_c ?? '—'} °C, rain {mapLayers.layers.weather.data.precipitation_mm ?? '—'} mm</>
+              <> · Weather: <strong>{mapLayers.layers.weather.data.temperature_c ?? '—'} °C</strong>, rain {mapLayers.layers.weather.data.precipitation_mm ?? '—'} mm</>
             )}
           </p>
-          <div className="relative h-80 overflow-hidden rounded border">
+          <div className="relative h-80 overflow-hidden rounded-2xl border border-[#F0E5DD]">
             <MapView roadOnly regionCenter={center} incidents={mapIncidents} />
           </div>
           {facilityList.length > 0 && (
-            <div className="rounded border bg-slate-50 p-2.5 text-xs">
-              <strong>Operator-Entered Facilities ({facilityList.length})</strong> — exact map coordinates not stored on facility records:
-              <div className="mt-1 flex flex-wrap gap-2">
+            <div className="rounded-2xl border border-[#F0E5DD] bg-[#FFF9F5] p-3 text-xs">
+              <strong className="text-[#202124]">Operator-Entered Facilities ({facilityList.length})</strong> — exact map coordinates not stored on facility records:
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {facilityList.map(f => (
-                  <span key={f.facility_key} className="rounded border bg-white px-2 py-0.5">
+                  <span key={f.facility_key} className="rounded-lg border border-[#E7D5C8] bg-white px-2.5 py-1">
                     {f.name} ({f.operational_status}, beds: {f.beds_available ?? 'unknown'}/{f.beds_total ?? 'unknown'})
                   </span>
                 ))}
@@ -580,36 +575,38 @@ export default function IntelligencePanel({ user, token, expire, center = [80.94
       )}
 
       {tab === 'notifications' && (
-        <div className="mt-3 space-y-3">
+        <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            <button className={btn} disabled={busy} onClick={syncNotifications}>Sync Alerts</button>
+            <button className={btn} disabled={busy} onClick={syncNotifications}><RefreshCw className="h-3.5 w-3.5" /> Sync Alerts</button>
             <select aria-label="Filter notifications by severity" className={inputCls} value={notifSeverity} onChange={e => setNotifSeverity(e.target.value)}>
               <option value="">All severities</option>
               {['critical', 'high', 'moderate', 'low'].map(s => <option key={s} value={s}>{s}</option>)}
             </select>
-            <span className="text-xs text-slate-600">In-app only. External SMS/email/WhatsApp/push disabled.</span>
+            <span className="text-xs text-[#737373]">In-app only · External SMS/email/WhatsApp/push disabled.</span>
           </div>
           <div className="space-y-2">
             {!notifs.notifications?.length ? (
-              <p className="text-sm text-slate-500">No notifications recorded.</p>
+              <div className="rounded-2xl border border-dashed border-[#E7D5C8] bg-[#FFF9F5] p-6 text-center text-xs text-[#737373]">
+                No notifications recorded.
+              </div>
             ) : notifs.notifications.map(n => (
-              <div key={n.id} className={`rounded border p-2.5 text-sm ${n.is_read ? 'bg-slate-50 text-slate-600' : 'bg-white'}`}>
+              <div key={n.id} className={`rounded-2xl border p-3.5 text-xs ${n.is_read ? 'border-[#F0E5DD] bg-[#FFF9F5] text-[#737373]' : 'border-[#F6B17A]/60 bg-white shadow-sm'}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <strong>{n.title}</strong>
+                  <strong className="text-sm text-[#202124]">{n.title}</strong>
                   <div className="flex items-center gap-2">
-                    <span className={`rounded border px-2 py-0.5 text-xs ${SEV_BADGE[n.severity] || SEV_BADGE.low}`}>{n.severity}</span>
+                    <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${SEV_BADGE[n.severity] || SEV_BADGE.low}`}>{n.severity}</span>
                     {!n.is_read && <button className={btnMuted} onClick={() => markRead(n.id)}>Mark read</button>}
                   </div>
                 </div>
-                <p className="mt-1 text-xs">{n.body}</p>
-                <p className="mt-0.5 text-[11px] text-slate-400">{n.created_at}</p>
+                <p className="mt-1">{n.body}</p>
+                <p className="mt-0.5 text-[11px] text-[#9A8F87]">{n.created_at}</p>
               </div>
             ))}
           </div>
-          <form onSubmit={savePrefs} className="flex flex-wrap items-end gap-2 border-t pt-3">
-            <label className="text-xs font-medium text-slate-700">
+          <form onSubmit={savePrefs} className="flex flex-wrap items-end gap-2 border-t border-[#F0E5DD] pt-3">
+            <label className="text-[11px] font-semibold uppercase tracking-wide text-[#737373]">
               Minimum Severity
-              <select className={`block ${inputCls}`} value={prefs.min_severity} onChange={e => setPrefs(p => ({ ...p, min_severity: e.target.value }))}>
+              <select className={`mt-1 block ${inputCls}`} value={prefs.min_severity} onChange={e => setPrefs(p => ({ ...p, min_severity: e.target.value }))}>
                 {['low', 'moderate', 'high', 'critical'].map(s => <option key={s} value={s}>{s}</option>)}
               </select>
             </label>
@@ -619,14 +616,12 @@ export default function IntelligencePanel({ user, token, expire, center = [80.94
       )}
 
       {tab === 'reports' && (
-        <div className="mt-3 space-y-2">
-          <p className="text-xs text-slate-600">
-            Branded PDF & formula-injection-safe CSV exports for your authorized scope. Private GPS trails, messages, and credentials are excluded.
-          </p>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="space-y-3">
+          <p className="text-xs text-[#737373]">Branded PDF &amp; formula-injection-safe CSV exports for your authorized scope. Private GPS trails, messages, and credentials are excluded.</p>
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
             {allowedReports.map(([key, label]) => (
-              <div key={key} className="flex items-center justify-between rounded border p-2.5 text-sm">
-                <span className="font-medium">{label}</span>
+              <div key={key} className="flex items-center justify-between rounded-2xl border border-[#F0E5DD] bg-[#FFF9F5] p-3.5 text-xs">
+                <span className="font-bold text-[#202124]">{label}</span>
                 <div className="flex gap-1.5">
                   <button className={btnMuted} disabled={busy} onClick={() => downloadReport(key, 'csv')}>CSV</button>
                   <button className={btn} disabled={busy} onClick={() => downloadReport(key, 'pdf')}>PDF</button>

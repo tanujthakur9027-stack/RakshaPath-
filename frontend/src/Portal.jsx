@@ -1,4 +1,21 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import {
+  ShieldCheck,
+  Radio,
+  RefreshCw,
+  LogOut,
+  Lock,
+  Activity,
+  AlertTriangle,
+  CloudSun,
+  Building2,
+  Bus,
+  Route,
+  Server,
+  Layers,
+  ShieldAlert,
+  Navigation,
+} from 'lucide-react';
 import { realtimeClient as socket } from './api/realtimeClient';
 
 const MapView = lazy(() => import('./components/MapView'));
@@ -8,14 +25,20 @@ const CoordinationPanel = lazy(() => import('./components/CoordinationPanel'));
 const IntelligencePanel = lazy(() => import('./components/IntelligencePanel'));
 
 function PanelFallback({ label = 'Loading module...' }) {
-  return <div role="status" className="my-3 rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-600">{label}</div>;
+  return (
+    <div role="status" className="raksha-card my-4 flex items-center gap-3 p-5 text-sm text-[#737373]">
+      <RefreshCw className="h-4 w-4 animate-spin text-[#E87532]" />
+      <span>{label}</span>
+    </div>
+  );
 }
 
 const staging = import.meta.env.VITE_APP_ENV === 'staging';
 const base = import.meta.env.VITE_API_BASE_URL;
 const center = [80.9462, 26.8467];
-const button = 'rounded bg-blue-700 px-4 py-2 text-white disabled:opacity-50';
-const field = 'rounded border p-2 bg-white text-slate-900 w-full';
+const button = 'raksha-btn-primary inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-50 cursor-pointer';
+const buttonMuted = 'inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#E7D5C8] bg-white px-3.5 py-2 text-sm font-medium text-[#202124] hover:bg-[#FCE9DD]/50 transition-colors disabled:opacity-50 cursor-pointer';
+const field = 'w-full rounded-xl border border-[#E7D5C8] bg-white px-3.5 py-2.5 text-sm text-[#202124] placeholder:text-[#9A8F87] focus:border-[#F28C45] focus:outline-none focus:ring-2 focus:ring-[#F28C45]/25 transition-all';
 const groups = {
   fleet: ['fleet_manager', 'company_admin', 'safety_officer'],
   incidents: ['dispatcher', 'district_officer', 'commander', 'gov_admin'],
@@ -27,14 +50,21 @@ const transportRoles = new Set(['transport_officer', 'depot_manager', 'district_
 async function request(path, token, body, signal) {
   if (!base) throw Error('API unavailable');
   const response = await fetch(base + path, {
-    method: body ? 'POST' : 'GET', cache: 'no-store',
+    method: body ? 'POST' : 'GET',
+    cache: 'no-store',
     signal: signal || AbortSignal.timeout(12000),
     headers: { 'Content-Type': 'application/json', ...(token && { Authorization: 'Bearer ' + token }) },
     body: JSON.stringify(body),
   });
   const data = await response.json();
-  if (!response.ok) throw Object.assign(Error(data.data_origin === 'stale' ? 'Stale snapshot' :
-    'Unavailable (HTTP ' + response.status + ')'), { status: response.status });
+  if (!response.ok) {
+    const msg = data.data_origin === 'stale'
+      ? 'Stale snapshot'
+      : path === '/auth/login' && response.status === 401
+        ? 'Invalid user ID or password'
+        : 'Unavailable (HTTP ' + response.status + ')';
+    throw Object.assign(Error(msg), { status: response.status });
+  }
   return data;
 }
 
@@ -73,18 +103,58 @@ function Snapshot({ user, token, expire }) {
     });
     return () => { active = false; controller.abort(); clearTimeout(timer); };
   }, [name, manual, version, token, status, expire]);
-  return <section className="my-3 space-y-2">
-    <p role="status">Realtime {status} | Sync events {version}</p>
-    <button className={button} disabled={status !== 'connected'}
-      onClick={() => socket.ws?.send(JSON.stringify({ type: 'sync' }))}>Sync sessions</button>
-    <button className={button} onClick={() => { update(null); reload(n => n + 1); }}>Reload snapshot</button>
-    {name ? <><h2>Staging test data | {name}</h2>
-      {!snapshot ? 'Loading...' : typeof snapshot === 'string' ? snapshot :
-        <><time>{new Date(snapshot.timestamp * 1000).toISOString()}</time>
-          {snapshot[name].map((row, i) => <p key={i}>{row.label}</p>)}
-          {!snapshot[name].length && 'No records'}</>}
-    </> : <p>No dashboard dataset available for this role</p>}
-  </section>;
+
+  const connected = status === 'connected';
+  return (
+    <section className="raksha-card p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold border ${
+            connected ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'
+          }`} role="status">
+            <Radio className={`h-3.5 w-3.5 ${connected ? 'animate-pulse' : ''}`} />
+            Realtime {status}
+          </span>
+          <span className="rounded-full bg-[#FCE9DD] px-2.5 py-1 text-xs font-medium text-[#9A3412]">
+            Sync events: {version}
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button className={buttonMuted} disabled={!connected}
+            onClick={() => socket.ws?.send(JSON.stringify({ type: 'sync' }))}>
+            <Radio className="h-3.5 w-3.5" /> Sync sessions
+          </button>
+          <button className={buttonMuted} onClick={() => { update(null); reload(n => n + 1); }}>
+            <RefreshCw className="h-3.5 w-3.5" /> Reload snapshot
+          </button>
+        </div>
+      </div>
+      <div className="mt-3 rounded-xl border border-[#F0E5DD] bg-[#FFF9F5] p-3 text-xs text-[#202124]">
+        {name ? (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+              <span className="capitalize">Staging Snapshot · {name}</span>
+              {snapshot && typeof snapshot !== 'string' && (
+                <time className="font-normal text-[#737373]">{new Date(snapshot.timestamp * 1000).toISOString()}</time>
+              )}
+            </div>
+            {!snapshot ? <p className="mt-1 text-[#737373]">Loading snapshot…</p> : typeof snapshot === 'string' ? (
+              <p className="mt-1 text-amber-800">{snapshot}</p>
+            ) : (
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {snapshot[name].map((row, i) => (
+                  <span key={i} className="rounded-lg border border-[#E7D5C8] bg-white px-2.5 py-1 text-[11px] font-medium">
+                    {row.label}
+                  </span>
+                ))}
+                {!snapshot[name].length && <span className="text-[#737373]">No records</span>}
+              </div>
+            )}
+          </>
+        ) : <p className="text-[#737373]">No snapshot dataset assigned to this role.</p>}
+      </div>
+    </section>
+  );
 }
 
 function Roads({ token, expire }) {
@@ -102,7 +172,7 @@ function Roads({ token, expire }) {
     event.preventDefault();
     clear();
     const form = new FormData(event.currentTarget);
-    const point = k => ({ lat: Number(form.get(k+'lat')), lon: Number(form.get(k+'lon')) });
+    const point = k => ({ lat: Number(form.get(k + 'lat')), lon: Number(form.get(k + 'lon')) });
     const controller = new AbortController();
     current.current = controller;
     report('Loading roads...');
@@ -112,34 +182,68 @@ function Roads({ token, expire }) {
       if (current.current !== controller) return;
       if (result.data_origin !== 'road_provider' || !result.routes?.length ||
         !result.routes.every(r => r.geometry?.type === 'LineString' && r.geometry.coordinates.length >= 2 &&
-          r.geometry.coordinates.every(([x,y]) => Number.isFinite(x) && Number.isFinite(y) &&
-            Math.abs(x)<=180 && Math.abs(y)<=90) && Number.isFinite(r.distance_m) && r.distance_m>0 &&
-            Number.isFinite(r.duration_s) && r.duration_s>0)) throw Error();
+          r.geometry.coordinates.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y) &&
+            Math.abs(x) <= 180 && Math.abs(y) <= 90) && Number.isFinite(r.distance_m) && r.distance_m > 0 &&
+            Number.isFinite(r.duration_s) && r.duration_s > 0)) throw Error();
       show(result.routes); report('');
     } catch (e) {
       if (controller !== current.current) return;
       if (e.status === 401) expire();
-      else report(controller.signal.aborted ? 'Request timed out' : 'Road routing unavailable');
+      else report(controller.signal.aborted ? 'Request timed out' : 'Road routing unavailable (dedicated OSRM server not configured)');
     } finally { clearTimeout(timeout); }
   }
   const route = routes[selected];
-  return <section>
-    <h2 className="text-xl font-bold">Road routes</h2>
-    <p>Hazard assessment unavailable. Road geometry only.</p>
-    <form onSubmit={submit} onChange={clear} className="grid grid-cols-2 gap-2 my-3">
-      {['start','end'].flatMap(k => ['lat','lon'].map(coord => {
-        const bound = coord === 'lat' ? 90 : 180;
-        return <label key={k+coord}>{k} {coord}<input className={field} type="number" step="any"
-          required min={-bound} max={bound} name={k+coord}/></label>;
-      }))}
-      <button className={button} disabled={status.startsWith('Loading')}>{status && !status.startsWith('Loading') ? 'Retry' : 'Find roads'}</button>
-      <span role="status">{status}</span>
-    </form>
-    {routes.map((r,i) => <button className={i === selected ? button : 'border p-2'} key={i}
-      aria-pressed={i===selected} onClick={() => select(i)}>OSRM {i+1} | {r.distance_m} m | {r.duration_s} s</button>)}
-    {route && <div className="relative h-96"><Suspense fallback={<PanelFallback label="Loading map..." />}><MapView roadOnly regionCenter={center}
-      routeData={{ safe_corridor: route.geometry }}/></Suspense></div>}
-  </section>;
+  return (
+    <section className="raksha-card p-5 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F0E5DD] pb-3">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FCE9DD] text-[#E87532]">
+            <Route className="h-5 w-5" />
+          </div>
+          <div>
+            <h2 className="text-lg font-bold text-[#202124]">Road Routes</h2>
+            <p className="text-xs text-[#737373]">Road geometry only · Hazard assessment unavailable · Requires dedicated OSRM server</p>
+          </div>
+        </div>
+      </div>
+      <form onSubmit={submit} onChange={clear} className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 rounded-xl border border-[#F0E5DD] bg-[#FFF9F5] p-4">
+        {['start', 'end'].flatMap(k => ['lat', 'lon'].map(coord => {
+          const bound = coord === 'lat' ? 90 : 180;
+          return (
+            <label key={k + coord} className="block text-xs font-semibold uppercase tracking-wide text-[#737373]">
+              {k} {coord}
+              <input className={`mt-1 ${field}`} type="number" step="any" placeholder={coord === 'lat' ? '26.8467' : '80.9462'}
+                required min={-bound} max={bound} name={k + coord} />
+            </label>
+          );
+        }))}
+        <div className="flex flex-wrap items-center gap-3 sm:col-span-2 lg:col-span-4">
+          <button className={button} disabled={status.startsWith('Loading')}>
+            <Navigation className="h-4 w-4" />
+            {status && !status.startsWith('Loading') ? 'Retry' : 'Find roads'}
+          </button>
+          {status && <span role="status" className="text-xs font-medium text-amber-800">{status}</span>}
+        </div>
+      </form>
+      {routes.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {routes.map((r, i) => (
+            <button className={i === selected ? button : buttonMuted} key={i}
+              aria-pressed={i === selected} onClick={() => select(i)}>
+              OSRM {i + 1} · {r.distance_m} m · {r.duration_s} s
+            </button>
+          ))}
+        </div>
+      )}
+      {route && (
+        <div className="relative h-96 overflow-hidden rounded-2xl border border-[#F0E5DD]">
+          <Suspense fallback={<PanelFallback label="Loading map..." />}>
+            <MapView roadOnly regionCenter={center} routeData={{ safe_corridor: route.geometry }} />
+          </Suspense>
+        </div>
+      )}
+    </section>
+  );
 }
 
 function LiveFeeds({ token, expire }) {
@@ -192,65 +296,143 @@ function LiveFeeds({ token, expire }) {
     return () => { active = false; controller.abort(); };
   }, [facCat, token, expire, rev]);
 
-  return <section className="my-3 space-y-2" aria-label="Live weather, hazards, facilities and transport">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="text-lg font-bold">Live feeds &amp; public infrastructure</h2>
-      <button className="rounded border bg-white px-3 py-1 text-sm hover:bg-slate-100" onClick={() => {
-        setWeather(null); setHazards(null); setFacilities(null); setTransport(null); setRev(n => n + 1);
-      }}>Refresh feeds</button>
-    </div>
-    <div className="grid gap-2 sm:grid-cols-2">
-    <div className="rounded border bg-white p-3">
-      <h3 className="font-semibold">Live weather | Open-Meteo (Lucknow)</h3>
-      {!weather ? <p>Loading...</p> : typeof weather === 'string' ? <p>{weather}</p> :
-        <div className="text-sm space-y-1">
-          <p>{weather.temperature_c ?? '—'} °C | Rain {weather.precipitation_mm ?? '—'} mm | Wind {weather.wind_speed_kmh ?? '—'} km/h | Vis {weather.visibility_m ?? '—'} m</p>
-          <p className="text-slate-600">Observed {weather.observed_at} | Age {weather.freshness_sec}s | Verified live</p>
-        </div>}
-    </div>
-    <div className="rounded border bg-white p-3">
-      <h3 className="font-semibold">Official alerts | NDMA SACHET (CAP)</h3>
-      {!hazards ? <p>Loading...</p> : typeof hazards === 'string' ? <p>{hazards}</p> :
-        <div className="text-sm space-y-1">
-          <p>{hazards.total_active} active sampled alert(s) | Age {hazards.freshness_sec}s</p>
-          {(hazards.alerts || []).slice(0, 3).map(a =>
-            <p key={a.identifier} className="border-t pt-1">
-              <strong>[{a.severity}]</strong> {a.event} — {a.area_desc || 'India'}
-            </p>
-          )}
-          {!hazards.alerts?.length && <p className="text-slate-600">No active alerts in sampled feed.</p>}
-        </div>}
-    </div>
-    <div className="rounded border bg-white p-3">
+  return (
+    <section className="space-y-3" aria-label="Live weather, hazards, facilities and transport">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-semibold">Emergency facilities | OSM</h3>
-        <select aria-label="Facility category" className="rounded border px-2 py-1 text-sm" value={facCat}
-          onChange={e => { setFacilities(null); setFacCat(e.target.value); }}>
-          {['all', 'hospital', 'police', 'fire_station', 'shelter'].map(c => <option key={c}>{c}</option>)}
-        </select>
+        <div className="flex items-center gap-2">
+          <CloudSun className="h-5 w-5 text-[#E87532]" />
+          <h2 className="text-lg font-bold text-[#202124]">Live Feeds &amp; Public Infrastructure</h2>
+        </div>
+        <button className={buttonMuted} onClick={() => {
+          setWeather(null); setHazards(null); setFacilities(null); setTransport(null); setRev(n => n + 1);
+        }}>
+          <RefreshCw className="h-3.5 w-3.5" /> Refresh feeds
+        </button>
       </div>
-      {!facilities ? <p>Loading...</p> : typeof facilities === 'string' ? <p>{facilities}</p> :
-        <div className="text-sm space-y-1 mt-1">
-          <p className="text-slate-600">{facilities.total} mapped | Availability unknown | {facilities.attribution}</p>
-          {(facilities.facilities || []).slice(0, 3).map(f =>
-            <p key={f.id} className="border-t pt-1">{f.name} ({f.category}) — {f.distance_m} m</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="raksha-card p-4 space-y-2">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
+              <CloudSun className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-[#202124]">Live Weather · Lucknow</h3>
+              <p className="text-[11px] text-[#737373]">Open-Meteo verified public feed</p>
+            </div>
+          </div>
+          {!weather ? <p className="text-xs text-[#737373]">Loading live weather…</p> : typeof weather === 'string' ? <p className="text-xs text-amber-800">{weather}</p> : (
+            <div className="space-y-2 pt-1">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div className="rounded-xl bg-[#FFF9F5] p-2 text-center border border-[#F0E5DD]">
+                  <div className="text-[10px] uppercase text-[#737373]">Temp</div>
+                  <div className="text-sm font-bold text-[#202124]">{weather.temperature_c ?? '—'}°C</div>
+                </div>
+                <div className="rounded-xl bg-[#FFF9F5] p-2 text-center border border-[#F0E5DD]">
+                  <div className="text-[10px] uppercase text-[#737373]">Rain</div>
+                  <div className="text-sm font-bold text-[#202124]">{weather.precipitation_mm ?? '—'} mm</div>
+                </div>
+                <div className="rounded-xl bg-[#FFF9F5] p-2 text-center border border-[#F0E5DD]">
+                  <div className="text-[10px] uppercase text-[#737373]">Wind</div>
+                  <div className="text-sm font-bold text-[#202124]">{weather.wind_speed_kmh ?? '—'} km/h</div>
+                </div>
+                <div className="rounded-xl bg-[#FFF9F5] p-2 text-center border border-[#F0E5DD]">
+                  <div className="text-[10px] uppercase text-[#737373]">Vis</div>
+                  <div className="text-sm font-bold text-[#202124]">{weather.visibility_m ?? '—'} m</div>
+                </div>
+              </div>
+              <p className="text-[11px] text-[#737373]">Observed {weather.observed_at} · Age {weather.freshness_sec}s</p>
+            </div>
           )}
-          {!facilities.facilities?.length && <p>No mapped facilities found.</p>}
-        </div>}
-    </div>
-    <div className="rounded border bg-white p-3">
-      <h3 className="font-semibold">Transport infrastructure | OSM</h3>
-      {!transport ? <p>Loading...</p> : typeof transport === 'string' ? <p>{transport}</p> :
-        <div className="text-sm space-y-1 mt-1">
-          <p className="text-slate-600">{transport.total} stop(s) | Static only — no live tracking | {transport.attribution}</p>
-          {(transport.stops || []).slice(0, 3).map(s =>
-            <p key={s.id} className="border-t pt-1">{s.name} ({s.category}) — {s.distance_m} m</p>
+        </div>
+
+        <div className="raksha-card p-4 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-[#202124]">Official Alerts · NDMA SACHET</h3>
+                <p className="text-[11px] text-[#737373]">Common Alerting Protocol (CAP 1.2)</p>
+              </div>
+            </div>
+            {hazards && typeof hazards !== 'string' && (
+              <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-900">
+                {hazards.total_active} active
+              </span>
+            )}
+          </div>
+          {!hazards ? <p className="text-xs text-[#737373]">Loading official alerts…</p> : typeof hazards === 'string' ? <p className="text-xs text-amber-800">{hazards}</p> : (
+            <div className="space-y-1.5 pt-1 text-xs">
+              {(hazards.alerts || []).slice(0, 3).map(a => (
+                <div key={a.identifier} className="rounded-xl border border-[#F0E5DD] bg-[#FFF9F5] p-2">
+                  <span className="mr-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-900">{a.severity}</span>
+                  <span className="font-semibold text-[#202124]">{a.event}</span>
+                  <span className="text-[#737373]"> — {a.area_desc || 'India'}</span>
+                </div>
+              ))}
+              {!hazards.alerts?.length && <p className="text-[#737373]">No active alerts in sampled feed.</p>}
+              <p className="text-[11px] text-[#737373]">Age {hazards.freshness_sec}s</p>
+            </div>
           )}
-          {!transport.stops?.length && <p>No mapped transport stops found.</p>}
-        </div>}
-    </div>
-    </div>
-  </section>;
+        </div>
+
+        <div className="raksha-card p-4 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                <Building2 className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-[#202124]">Emergency Facilities · OSM</h3>
+                <p className="text-[11px] text-[#737373]">Static map locations · Availability unknown</p>
+              </div>
+            </div>
+            <select aria-label="Facility category" className="rounded-xl border border-[#E7D5C8] bg-white px-2.5 py-1 text-xs font-medium text-[#202124]" value={facCat}
+              onChange={e => { setFacilities(null); setFacCat(e.target.value); }}>
+              {['all', 'hospital', 'police', 'fire_station', 'shelter'].map(c => <option key={c}>{c}</option>)}
+            </select>
+          </div>
+          {!facilities ? <p className="text-xs text-[#737373]">Loading facilities…</p> : typeof facilities === 'string' ? <p className="text-xs text-amber-800">{facilities}</p> : (
+            <div className="space-y-1.5 pt-1 text-xs">
+              <p className="font-medium text-[#737373]">{facilities.total} mapped · {facilities.attribution}</p>
+              {(facilities.facilities || []).slice(0, 3).map(f => (
+                <div key={f.id} className="flex items-center justify-between gap-2 rounded-xl border border-[#F0E5DD] bg-[#FFF9F5] px-2.5 py-1.5">
+                  <span className="truncate font-medium text-[#202124]">{f.name} <span className="text-[#737373]">({f.category})</span></span>
+                  <span className="shrink-0 font-semibold text-emerald-700">{f.distance_m} m</span>
+                </div>
+              ))}
+              {!facilities.facilities?.length && <p className="text-[#737373]">No mapped facilities found.</p>}
+            </div>
+          )}
+        </div>
+
+        <div className="raksha-card p-4 space-y-2">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+              <Bus className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-[#202124]">Transport Infrastructure · OSM</h3>
+              <p className="text-[11px] text-[#737373]">Static stops only — no live tracking</p>
+            </div>
+          </div>
+          {!transport ? <p className="text-xs text-[#737373]">Loading transport stops…</p> : typeof transport === 'string' ? <p className="text-xs text-amber-800">{transport}</p> : (
+            <div className="space-y-1.5 pt-1 text-xs">
+              <p className="font-medium text-[#737373]">{transport.total} stop(s) · {transport.attribution}</p>
+              {(transport.stops || []).slice(0, 3).map(s => (
+                <div key={s.id} className="flex items-center justify-between gap-2 rounded-xl border border-[#F0E5DD] bg-[#FFF9F5] px-2.5 py-1.5">
+                  <span className="truncate font-medium text-[#202124]">{s.name} <span className="text-[#737373]">({s.category})</span></span>
+                  <span className="shrink-0 font-semibold text-indigo-700">{s.distance_m} m</span>
+                </div>
+              ))}
+              {!transport.stops?.length && <p className="text-[#737373]">No mapped transport stops found.</p>}
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  );
 }
 
 function ReadOnlyFeeds({ user, token, expire }) {
@@ -302,28 +484,48 @@ function ReadOnlyFeeds({ user, token, expire }) {
     return () => { active = false; controller.abort(); };
   }, [hasCompany, hasTransport, token, user.jurisdiction_id, user.organization_id, expire]);
 
-  return <section className="my-3 grid gap-2 sm:grid-cols-2" aria-label="Read-only operational feeds">
-    {hasCompany && <div className="rounded border bg-white p-3">
-      <h3 className="font-semibold">Company fleet | {user.organization_id}</h3>
-      {!company ? <p>Loading...</p> : typeof company === 'string' ? <p>{company}</p> :
-        <p>Vehicles {company.summary?.registered_vehicles ?? 0} | Drivers {company.summary?.registered_drivers ?? 0} | Active {company.summary?.active_vehicles ?? 0}</p>}
-    </div>}
-    {hasTransport && <div className="rounded border bg-white p-3">
-      <h3 className="font-semibold">Gov transport | {user.jurisdiction_id}</h3>
-      {!transport ? <p>Loading...</p> : typeof transport === 'string' ? <p>{transport}</p> :
-        <p>Depots {transport.summary?.operating_depots ?? 0} | Active buses {transport.summary?.active_buses ?? 0}</p>}
-    </div>}
-    <div className="rounded border bg-white p-3">
-      <h3 className="font-semibold">Platform status</h3>
-      {!ops ? <p>Loading...</p> : typeof ops === 'string' ? <p>{ops}</p> :
-        <p>{ops.environment} | {ops.operating_mode?.mode} | {ops.api_status} | SHA {String(ops.build_sha || '').slice(0, 7)}</p>}
-    </div>
-    <div className="rounded border bg-white p-3">
-      <h3 className="font-semibold">Reference catalog</h3>
-      {!catalog ? <p>Loading...</p> :
-        <p>Vehicle profiles {catalog.vehicles} | Regions {catalog.regions}</p>}
-    </div>
-  </section>;
+  return (
+    <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Read-only operational feeds">
+      {hasCompany && (
+        <div className="raksha-card p-4">
+          <div className="text-xs font-semibold uppercase tracking-wide text-[#737373]">Company Fleet</div>
+          <div className="mt-1 text-sm font-bold text-[#202124]">{user.organization_id}</div>
+          {!company ? <p className="mt-1 text-xs text-[#737373]">Loading…</p> : typeof company === 'string' ? <p className="mt-1 text-xs text-amber-800">{company}</p> : (
+            <p className="mt-1 text-xs text-[#737373]">Vehicles {company.summary?.registered_vehicles ?? 0} · Drivers {company.summary?.registered_drivers ?? 0} · Active {company.summary?.active_vehicles ?? 0}</p>
+          )}
+        </div>
+      )}
+      {hasTransport && (
+        <div className="raksha-card p-4">
+          <div className="text-xs font-semibold uppercase tracking-wide text-[#737373]">Gov Transport</div>
+          <div className="mt-1 text-sm font-bold text-[#202124]">{user.jurisdiction_id}</div>
+          {!transport ? <p className="mt-1 text-xs text-[#737373]">Loading…</p> : typeof transport === 'string' ? <p className="mt-1 text-xs text-amber-800">{transport}</p> : (
+            <p className="mt-1 text-xs text-[#737373]">Depots {transport.summary?.operating_depots ?? 0} · Active buses {transport.summary?.active_buses ?? 0}</p>
+          )}
+        </div>
+      )}
+      <div className="raksha-card p-4">
+        <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[#737373]">
+          <Server className="h-3.5 w-3.5 text-emerald-600" /> Platform Status
+        </div>
+        {!ops ? <p className="mt-1.5 text-xs text-[#737373]">Loading…</p> : typeof ops === 'string' ? <p className="mt-1.5 text-xs text-amber-800">{ops}</p> : (
+          <p className="mt-1.5 text-xs font-medium text-[#202124]">
+            {ops.environment} · {ops.operating_mode?.mode} · <span className="text-emerald-700">{ops.api_status}</span> · {String(ops.build_sha || '').slice(0, 7)}
+          </p>
+        )}
+      </div>
+      <div className="raksha-card p-4">
+        <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[#737373]">
+          <Layers className="h-3.5 w-3.5 text-[#E87532]" /> Reference Catalog
+        </div>
+        {!catalog ? <p className="mt-1.5 text-xs text-[#737373]">Loading…</p> : (
+          <p className="mt-1.5 text-xs font-medium text-[#202124]">
+            Vehicle profiles: <strong>{catalog.vehicles}</strong> · Regions: <strong>{catalog.regions}</strong>
+          </p>
+        )}
+      </div>
+    </section>
+  );
 }
 
 function expire() {
@@ -339,13 +541,14 @@ export default function Portal() {
   const [error, warn] = useState('');
   const [selectedIncidentId, setSelectedIncidentId] = useState('');
   const share = location.hash.match(/^#\/share\/([^/?]+)/);
+
   useEffect(() => {
     if (!token) return;
     let active = true, timer;
     const controller = new AbortController();
-    request('/auth/me', token, undefined, controller.signal).then(({user}) => {
+    request('/auth/me', token, undefined, controller.signal).then(({ user }) => {
       if (!active) return;
-      timer = setTimeout(expire, Math.max(0, user.exp*1000 - Date.now()));
+      timer = setTimeout(expire, Math.max(0, user.exp * 1000 - Date.now()));
       identify(user);
     }).catch(() => {
       if (active && !controller.signal.aborted) {
@@ -357,10 +560,11 @@ export default function Portal() {
     });
     return () => { active = false; controller.abort(); clearTimeout(timer); };
   }, [token]);
+
   async function auth(path, body) {
     try {
       const payload = path === 'logout' && refreshToken ? { ...body, refresh_token: refreshToken } : body;
-      const result = await request('/auth/'+path, path === 'refresh' ? null : token, payload);
+      const result = await request('/auth/' + path, path === 'refresh' ? null : token, payload);
       if (path === 'logout') return expire();
       sessionStorage.setItem('rp-session', result.access_token);
       if (result.refresh_token) {
@@ -378,48 +582,185 @@ export default function Portal() {
       } else warn(e.status ? e.message : 'Authentication unavailable');
     }
   }
-  if (share) return <Suspense fallback={<PanelFallback label="Loading shared location..." />}><FamilyShareViewer token={share[1]} onBackHome={() => location.assign('/')}/></Suspense>;
-  return <main className="min-h-screen overflow-x-hidden bg-slate-50 text-slate-900 p-4 sm:p-6"><div className="max-w-5xl mx-auto space-y-4">
-    <header className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-sm">
-      <div>
-        <h1 className="text-xl sm:text-2xl font-bold text-slate-900">RakshaPath | {staging ? 'Staging test environment' : 'Road provider only'}</h1>
-        <p className="text-xs text-slate-600">Emergency Coordination &amp; Disaster Decision-Support Platform</p>
-      </div>
-      {user && (
-        <div className="flex flex-wrap items-center gap-2">
-          <select aria-label="Role" className="rounded border border-slate-300 bg-white px-2 py-1.5 text-sm" value={user.role} onChange={e => auth('switch-role',{role:e.target.value})}>
-            {user.roles.map(role => <option key={role}>{role}</option>)}
-          </select>
-          {refreshToken && <button className={button} onClick={() => auth('refresh', { refresh_token: refreshToken })}>Refresh session</button>}
-          <button className={button} onClick={() => auth('logout',{})}>Log out</button>
+
+  if (share) return (
+    <Suspense fallback={<PanelFallback label="Loading shared location..." />}>
+      <FamilyShareViewer token={share[1]} onBackHome={() => location.assign('/')} />
+    </Suspense>
+  );
+
+  const navItems = [
+    ['#rp-ops', 'Operations', Activity],
+    ['#rp-coord', 'Coordination', ShieldAlert],
+    ['#rp-intel', 'Intelligence', Layers],
+    ['#rp-live', 'Live Feeds', CloudSun],
+    ['#rp-roads', 'Roads', Route],
+  ];
+
+  return (
+    <div className="min-h-screen overflow-x-hidden bg-[#FFF9F5] text-[#202124]">
+      <header className="sticky top-0 z-40 border-b border-[#F0E5DD] bg-white/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#F28C45] to-[#E87532] shadow-sm">
+              <ShieldCheck className="h-5 w-5 text-white" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-lg font-extrabold tracking-tight text-[#202124] sm:text-xl">
+                  RakshaPath | {staging ? 'Staging test environment' : 'Road provider only'}
+                </h1>
+                <span className="rounded-full bg-[#FCE9DD] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#C2410C]">
+                  {staging ? 'Staging' : 'Live'}
+                </span>
+              </div>
+              <p className="text-xs text-[#737373]">Emergency Coordination &amp; Disaster Decision-Support Platform</p>
+            </div>
+          </div>
+
+          {user && (
+            <div className="flex flex-wrap items-center gap-2">
+              <select aria-label="Role" className="rounded-xl border border-[#E7D5C8] bg-[#FFF9F5] px-3 py-2 text-xs font-semibold text-[#202124] focus:border-[#F28C45] focus:outline-none focus:ring-2 focus:ring-[#F28C45]/25"
+                value={user.role} onChange={e => auth('switch-role', { role: e.target.value })}>
+                {user.roles.map(role => <option key={role}>{role}</option>)}
+              </select>
+              {refreshToken && (
+                <button className={buttonMuted} onClick={() => auth('refresh', { refresh_token: refreshToken })}>
+                  <RefreshCw className="h-3.5 w-3.5" /> Refresh
+                </button>
+              )}
+              <button className={button} onClick={() => auth('logout', {})}>
+                <LogOut className="h-3.5 w-3.5" /> Log out
+              </button>
+            </div>
+          )}
         </div>
-      )}
-    </header>
-    {error && <p role="alert" aria-live="polite" className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
-    {!token ? <form className="max-w-sm space-y-3 rounded-lg border border-slate-200 bg-white p-5 shadow-sm" onSubmit={e => {
-      e.preventDefault(); auth('login', Object.fromEntries(new FormData(e.currentTarget)));
-    }}>
-      <h2 className="text-lg font-semibold text-slate-900">Sign in</h2>
-      <label className="block text-sm font-medium text-slate-700">User ID<input className={field} required name="user_id"/></label>
-      <label className="block text-sm font-medium text-slate-700">Password<input className={field} required name="password" type="password"/></label>
-      <button className={button}>Sign in</button>
-    </form> : !user ? <PanelFallback label="Checking session..." /> : <>
-      <nav aria-label="Dashboard sections" className="flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
-        <span className="mr-2 font-medium text-slate-600">{user.sub} | {user.organization_id} | {user.jurisdiction_id}{user.facility_id ? ` | ${user.facility_id}` : ''}</span>
-        {[['#rp-ops','Operations'],['#rp-coord','Coordination'],['#rp-intel','Intelligence'],['#rp-live','Live Feeds'],['#rp-roads','Roads']].map(([href,label]) =>
-          <a key={href} href={href} className="rounded border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600">{label}</a>
+      </header>
+
+      <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6">
+        {error && (
+          <div role="alert" aria-live="polite" className="flex items-center gap-2.5 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
         )}
-      </nav>
-      {staging && <Snapshot key={`snap:${user.sub}:${user.role}`} user={user} token={token} expire={expire}/>}
-      <div id="rp-ops"><Suspense fallback={<PanelFallback label="Loading operations..." />}><OpsWorkflowPanel key={`ops:${user.sub}:${user.role}`} user={user} token={token} expire={expire} onSelectIncident={(id) => {
-        setSelectedIncidentId(id);
-        document.getElementById('rp-coord')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }}/></Suspense></div>
-      <div id="rp-coord"><Suspense fallback={<PanelFallback label="Loading coordination..." />}><CoordinationPanel key={`coord:${user.sub}:${user.role}`} user={user} token={token} expire={expire} selectedIncidentId={selectedIncidentId} onSelectIncidentId={setSelectedIncidentId}/></Suspense></div>
-      <div id="rp-intel"><Suspense fallback={<PanelFallback label="Loading intelligence..." />}><IntelligencePanel key={`intel:${user.sub}:${user.role}`} user={user} token={token} expire={expire} center={center}/></Suspense></div>
-      <div id="rp-live"><LiveFeeds key={`live:${user.sub}:${user.role}`} token={token} expire={expire}/></div>
-      <ReadOnlyFeeds key={`feeds:${user.sub}:${user.role}`} user={user} token={token} expire={expire}/>
-      <div id="rp-roads"><Roads key={`roads:${user.sub}:${user.role}`} token={token} expire={expire}/></div>
-    </>}
-  </div></main>;
+
+        {!token ? (
+          <div className="mx-auto mt-6 grid max-w-4xl gap-6 md:grid-cols-5 items-stretch">
+            <div className="raksha-peach-banner flex flex-col justify-between rounded-3xl p-7 md:col-span-3">
+              <div className="space-y-4">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/80 px-3 py-1 text-xs font-semibold text-[#C2410C] shadow-sm">
+                  <Lock className="h-3.5 w-3.5" /> Protected Operations Portal
+                </span>
+                <h2 className="text-3xl font-extrabold tracking-tight text-[#202124] sm:text-4xl">
+                  Unified Emergency Coordination &amp; Live Hazard Intelligence
+                </h2>
+                <p className="text-sm leading-relaxed text-[#5F5550]">
+                  Role-isolated command workflows for 22 emergency roles across disaster response, ambulances, hospitals, shelters, and public transport. Backed by live Open-Meteo weather, NDMA SACHET CAP alerts, and OpenStreetMap infrastructure.
+                </p>
+              </div>
+              <div className="mt-6 grid grid-cols-3 gap-3 text-center">
+                <div className="rounded-2xl bg-white/80 p-3 shadow-sm">
+                  <div className="text-xl font-extrabold text-[#E87532]">22</div>
+                  <div className="text-[11px] font-medium text-[#737373]">RBAC Roles</div>
+                </div>
+                <div className="rounded-2xl bg-white/80 p-3 shadow-sm">
+                  <div className="text-xl font-extrabold text-[#E87532]">Live</div>
+                  <div className="text-[11px] font-medium text-[#737373]">Weather &amp; CAP</div>
+                </div>
+                <div className="rounded-2xl bg-white/80 p-3 shadow-sm">
+                  <div className="text-xl font-extrabold text-[#E87532]">WAL</div>
+                  <div className="text-[11px] font-medium text-[#737373]">Audit Persisted</div>
+                </div>
+              </div>
+            </div>
+
+            <form className="raksha-card flex flex-col justify-center space-y-4 p-6 md:col-span-2" onSubmit={e => {
+              e.preventDefault();
+              auth('login', Object.fromEntries(new FormData(e.currentTarget)));
+            }}>
+              <div>
+                <h2 className="text-xl font-bold text-[#202124]">Sign in</h2>
+                <p className="mt-0.5 text-xs text-[#737373]">Enter your authorized RakshaPath credentials.</p>
+              </div>
+              <label className="block text-xs font-semibold text-[#5F5550]">
+                User ID
+                <input className={`mt-1.5 ${field}`} required name="user_id" autoComplete="username" placeholder="e.g. test-alpha-north-one-commander" />
+              </label>
+              <label className="block text-xs font-semibold text-[#5F5550]">
+                Password
+                <input className={`mt-1.5 ${field}`} required name="password" type="password" autoComplete="current-password" placeholder="Enter password" />
+              </label>
+              <button className={`${button} w-full py-2.5`} type="submit">
+                <Lock className="h-4 w-4" /> Sign in
+              </button>
+              <p className="text-[11px] text-[#737373]">
+                {staging ? 'Staging test environment · Real emergency dispatch is disabled.' : 'Live operational gateway.'}
+              </p>
+            </form>
+          </div>
+        ) : !user ? (
+          <PanelFallback label="Checking session..." />
+        ) : (
+          <>
+            <nav aria-label="Dashboard sections" className="raksha-card flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="rounded-full bg-[#FCE9DD] px-3 py-1 font-bold text-[#9A3412]">{user.sub}</span>
+                <span className="rounded-full border border-[#F0E5DD] bg-[#FFF9F5] px-2.5 py-1 font-medium text-[#5F5550]">
+                  Org: {user.organization_id}
+                </span>
+                <span className="rounded-full border border-[#F0E5DD] bg-[#FFF9F5] px-2.5 py-1 font-medium text-[#5F5550]">
+                  Region: {user.jurisdiction_id}{user.facility_id ? ` · Facility: ${user.facility_id}` : ''}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {navItems.map(([href, label, Icon]) => (
+                  <a key={href} href={href}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#F0E5DD] bg-white px-3 py-1.5 text-xs font-semibold text-[#202124] hover:border-[#F6B17A] hover:bg-[#FCE9DD]/60 focus:outline-none focus:ring-2 focus:ring-[#F28C45] transition-colors">
+                    <Icon className="h-3.5 w-3.5 text-[#E87532]" />
+                    {label}
+                  </a>
+                ))}
+              </div>
+            </nav>
+
+            {staging && <Snapshot key={`snap:${user.sub}:${user.role}`} user={user} token={token} expire={expire} />}
+
+            <div id="rp-ops" className="scroll-mt-20">
+              <Suspense fallback={<PanelFallback label="Loading operations..." />}>
+                <OpsWorkflowPanel key={`ops:${user.sub}:${user.role}`} user={user} token={token} expire={expire}
+                  onSelectIncident={(id) => {
+                    setSelectedIncidentId(id);
+                    document.getElementById('rp-coord')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }} />
+              </Suspense>
+            </div>
+
+            <div id="rp-coord" className="scroll-mt-20">
+              <Suspense fallback={<PanelFallback label="Loading coordination..." />}>
+                <CoordinationPanel key={`coord:${user.sub}:${user.role}`} user={user} token={token} expire={expire}
+                  selectedIncidentId={selectedIncidentId} onSelectIncidentId={setSelectedIncidentId} />
+              </Suspense>
+            </div>
+
+            <div id="rp-intel" className="scroll-mt-20">
+              <Suspense fallback={<PanelFallback label="Loading intelligence..." />}>
+                <IntelligencePanel key={`intel:${user.sub}:${user.role}`} user={user} token={token} expire={expire} center={center} />
+              </Suspense>
+            </div>
+
+            <div id="rp-live" className="scroll-mt-20">
+              <LiveFeeds key={`live:${user.sub}:${user.role}`} token={token} expire={expire} />
+            </div>
+
+            <ReadOnlyFeeds key={`feeds:${user.sub}:${user.role}`} user={user} token={token} expire={expire} />
+
+            <div id="rp-roads" className="scroll-mt-20">
+              <Roads key={`roads:${user.sub}:${user.role}`} token={token} expire={expire} />
+            </div>
+          </>
+        )}
+      </main>
+    </div>
+  );
 }
