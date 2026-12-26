@@ -2,7 +2,9 @@ import React, { Component } from 'react';
 import { createRoot } from 'react-dom/client';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './index.css';
-import App from './App.jsx';
+import Portal from './Portal';
+const demo = import.meta.env.VITE_APP_ENV === 'demo' && import.meta.env.VITE_ENABLE_DEMO_FALLBACKS === 'true';
+const App = demo ? React.lazy(() => import('./App.jsx')) : Portal;
 
 class ErrorBoundary extends Component {
   constructor(props) {
@@ -39,6 +41,11 @@ class ErrorBoundary extends Component {
 
 createRoot(document.getElementById('root')).render(
   <ErrorBoundary>
-    <App />
+    {import.meta.env.VITE_APP_ENV === 'staging' &&
+      <div role="status" style={{position:'fixed', bottom:0, left:0, zIndex:2147483647, background:'#422006', color:'white', pointerEvents:'none'}}>
+        STAGING TEST ONLY | Safety guidance unavailable | Dispatch disabled
+      </div>}
+    <React.Suspense fallback="Loading..."><App /></React.Suspense>
+    {demo && <strong style={{position:'fixed',bottom:0,background:'black',color:'white',zIndex:2147483647}}>DEMONSTRATION ONLY | Simulated data</strong>}
   </ErrorBoundary>
 );

@@ -1,6 +1,8 @@
 # 🛡️ RakshaPath 3.0 (रक्षापथ)
 ### Flood-Safe Emergency Routing, Field Crew Telemetry & Disaster Dispatch Platform
 
+> **Phase 7 Status (`codex/phase7-final-integration`):** Local release candidate `a53b249` verified (**291 passed, 0 failed, 1 warning**, Phase 7 frontend `oxlint` `0 warnings / 0 errors`, staging build `242.97 kB` entry JS, 5-viewport Chromium `PASS`). Live isolated staging remains aligned at `d0a6199` ([frontend](https://rakshapath-staging-frontend.vercel.app) / [backend](https://rakshapath-staging-backend-production.up.railway.app)) pending Railway staging workspace access ([FINAL_STAGING_DEPLOYMENT_REPORT.md](FINAL_STAGING_DEPLOYMENT_REPORT.md)). Dedicated OSRM road routing, 112/108 CAD, HMIS, GTFS-RT, and external SMS/push remain disabled/honestly unavailable ([REMAINING_EXTERNAL_DEPENDENCIES.md](REMAINING_EXTERNAL_DEPENDENCIES.md)). See [PHASE_7_FINAL_REPORT.md](PHASE_7_FINAL_REPORT.md), [PROJECT_COMPLETION_SUMMARY.md](PROJECT_COMPLETION_SUMMARY.md), [PRODUCTION_DEPLOYMENT_RUNBOOK.md](PRODUCTION_DEPLOYMENT_RUNBOOK.md), and [REMAINING_OWNER_ACTIONS.md](REMAINING_OWNER_ACTIONS.md).
+
 [![RakshaPath CI](https://github.com/tanujthakur9027-stack/RakshaPath-/actions/workflows/ci.yml/badge.svg)](https://github.com/tanujthakur9027-stack/RakshaPath-/actions/workflows/ci.yml)
 [![Vercel Deployment](https://img.shields.io/badge/Vercel-Edge%20Ready-black.svg?logo=vercel)](https://vercel.com)
 [![Python](https://img.shields.io/badge/Python-3.11-blue)](https://python.org)

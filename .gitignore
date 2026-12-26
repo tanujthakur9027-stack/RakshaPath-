@@ -23,7 +23,9 @@ saferoute.db
 .env.*.local
 venv/
 .venv/
+.venv*/
 env/
+pytest-cache-files-*/
 
 # OS & Editor
 .DS_Store

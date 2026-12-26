@@ -1,4 +1,4 @@
-import { VEHICLE_PROFILES } from './embeddedEngine';
+import { VEHICLE_PROFILES } from './embeddedEngine.js';
 
 /**
  * Derive exact vehicle profile from a fleet unit object (fixes AMB-01 showing Car 22cm).

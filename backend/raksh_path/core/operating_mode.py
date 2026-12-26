@@ -10,17 +10,17 @@ import logging
 logger = logging.getLogger("raksh_path.mode")
 
 VALID_MODES = ("simulation", "live", "hybrid")
-VALID_ENVIRONMENTS = ("production", "development", "testing", "demonstration")
+VALID_ENVIRONMENTS = ("production", "staging", "development", "testing", "demonstration")
 
 
 class OperatingModeManager:
     def __init__(self, initial_mode: Optional[str] = None):
         env_name = os.environ.get("RAKSHAPATH_ENV", "development").strip().lower()
         self.environment: str = env_name if env_name in VALID_ENVIRONMENTS else "development"
-        default_mode = "live" if self.environment == "production" else "hybrid"
+        default_mode = "live" if self.environment in ("production", "staging") else "hybrid"
         chosen_mode = initial_mode or os.environ.get("RAKSHAPATH_MODE", default_mode).strip().lower()
         self.mode: str = chosen_mode if chosen_mode in VALID_MODES else default_mode
-        if self.environment == "production":
+        if self.environment in ("production", "staging"):
             self.mode = "live"
         self.changed_at: str = datetime.now(timezone.utc).isoformat()
         self.changed_by: str = "system_startup"
@@ -38,7 +38,7 @@ class OperatingModeManager:
     def set_mode(self, new_mode: str, actor: str = "operator", reason: str = "") -> Dict[str, Any]:
         if new_mode not in VALID_MODES:
             raise ValueError(f"Invalid mode '{new_mode}'. Must be one of {VALID_MODES}")
-        if self.environment == "production" and new_mode != "live":
+        if self.environment in ("production", "staging") and new_mode != "live":
             raise ValueError("Cannot enable simulation/hybrid mode in production environment.")
         old_mode = self.mode
         self.mode = new_mode

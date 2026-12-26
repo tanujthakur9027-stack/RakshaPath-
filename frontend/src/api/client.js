@@ -1,7 +1,7 @@
 /**
  * RakshaPath 3.0 Unified API Client
  * Communicates with FastAPI backend (with Bearer auth & WebSocket sync) and
- * provides transparent Embedded Engine fallback for standalone Vercel Edge demos.
+ * permits Embedded Engine fallbacks only when explicitly enabled for demos.
  */
 import {
   NETWORK_NODES,
@@ -14,8 +14,13 @@ import {
 import { realtimeClient } from './realtimeClient';
 import { haversineKm, computeConsistentEta } from './reportUtils';
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+const CONFIGURED_API_BASE = import.meta.env.VITE_API_BASE_URL?.trim().replace(/\/+$/, '');
+if (import.meta.env.PROD && !CONFIGURED_API_BASE) {
+  throw new Error('VITE_API_BASE_URL is required for production builds.');
+}
+const API_BASE = CONFIGURED_API_BASE || 'http://localhost:8000';
 const OSRM_BASE = import.meta.env.VITE_OSRM_BASE_URL || 'https://router.project-osrm.org';
+const DEMO_FALLBACKS_ENABLED = import.meta.env.VITE_ENABLE_DEMO_FALLBACKS === 'true';
 const AUTH_STORAGE_KEY = 'rakshapath_auth_session';
 const OFFLINE_REPORTS_KEY = 'rakshapath_offline_field_reports';
 const OSRM_ROUTE_CACHE = new Map();
@@ -65,7 +70,10 @@ async function apiFetch(path, options = {}, timeoutMs = 5000) {
     headers: authHeaders(options.headers || {}),
     signal: options.signal || AbortSignal.timeout(timeoutMs),
   });
-  const data = await res.json().catch(() => ({}));
+  const data = res.status === 204 ? null : await res.json().catch(error => {
+    if (res.ok) throw error;
+    return {};
+  });
   if (!res.ok) {
     const err = new Error(data.detail || `HTTP ${res.status}`);
     err.status = res.status;
@@ -82,15 +90,19 @@ const localFieldReports = [];
 const localActivityFeed = [];
 
 export const api = {
+  baseUrl: API_BASE,
+  getAuthHeaders: authHeaders,
   getSession: () => getStoredSession(),
 
-  login: async ({ userId, role, displayName, unitId }) => {
+  login: async ({ password, signup, userId, role, displayName, unitId }) => {
     try {
-      const data = await apiFetch('/auth/token', {
+      if (signup && !DEMO_FALLBACKS_ENABLED) throw new Error('Registration unavailable. Use an existing account.');
+      const data = await apiFetch(DEMO_FALLBACKS_ENABLED ? '/auth/token' : '/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           user_id: userId,
+          password: DEMO_FALLBACKS_ENABLED ? undefined : password,
           role,
           display_name: displayName || userId,
           unit_id: unitId || null,
@@ -99,7 +111,8 @@ export const api = {
       const session = { access_token: data.access_token, user: data.user };
       saveStoredSession(session);
       return session;
-    } catch {
+    } catch (error) {
+      if (!DEMO_FALLBACKS_ENABLED) throw error;
       const fallbackSession = {
         access_token: null,
         user: {
@@ -117,6 +130,9 @@ export const api = {
   },
 
   logout: () => {
+    if (getStoredSession()?.access_token) {
+      apiFetch('/auth/logout', { method: 'POST' }).catch(() => window.alert('Signed out locally. Server revocation could not be confirmed.'));
+    }
     saveStoredSession(null);
   },
 
@@ -226,6 +242,7 @@ export const api = {
         beds_general_avail: h.general_beds_available ?? h.beds_general_avail ?? 60,
       }));
     } catch {
+      if (!DEMO_FALLBACKS_ENABLED) return [];
       const preset = CITY_PRESETS.find((p) => p.id === region) || CITY_PRESETS[2];
       const SEED_CAPACITIES = {
         UP_AGRA_HOSP: { trauma: 24, icu: 28, general: 128 },
@@ -261,6 +278,7 @@ export const api = {
       const data = await apiFetch(`/shelters${q}`, {}, 1500);
       return data.shelters || [];
     } catch {
+      if (!DEMO_FALLBACKS_ENABLED) return [];
       const preset = CITY_PRESETS.find((p) => p.id === regionId) || null;
       if (!preset) return [];
       return Object.entries(NETWORK_NODES)
@@ -293,6 +311,7 @@ export const api = {
       const data = await apiFetch(`/fleet?region_id=${region}`, {}, 1200);
       return Array.isArray(data) ? data : (data.fleet || []);
     } catch {
+      if (!DEMO_FALLBACKS_ENABLED) return [];
       const preset = CITY_PRESETS.find((p) => p.id === region) || CITY_PRESETS[1];
       return INITIAL_RESCUE_FLEET.filter((u) => u.state === preset.state || u.district === preset.district).map((u) => ({
         ...u,
@@ -310,6 +329,7 @@ export const api = {
       const data = await apiFetch(`/incidents?region_id=${region}&disaster_type=${disasterType}`, {}, 1500);
       return Array.isArray(data) ? data : (data.incidents || []);
     } catch {
+      if (!DEMO_FALLBACKS_ENABLED) return [];
       const preset = CITY_PRESETS.find((p) => p.id === region);
       if (!preset) return [];
       return dynamicIncidents.filter(
@@ -335,6 +355,7 @@ export const api = {
       });
       return data.incident || data;
     } catch {
+      if (!DEMO_FALLBACKS_ENABLED) throw new Error('Incident submission unavailable.');
       const newInc = {
         id: `LOC-${dynamicIncidents.length + 1}`,
         ...incidentData,
@@ -758,6 +779,7 @@ export const api = {
             dest_lat: destLat,
             dest_lon: destLon,
             vehicle_type: backendVehicle,
+            travel_mode: options?.travelMode || 'auto',
             disaster_type: disasterType === 'auto' || disasterType === 'multi-hazard' || disasterType === 'not_sure' ? 'flood' : disasterType,
             severity: options?.severity || 3,
             water_depth_cm: waterDepth,
@@ -793,8 +815,9 @@ export const api = {
             },
           };
         }
-      } catch {
-        // try OSRM real road geometry next
+        if (!DEMO_FALLBACKS_ENABLED) throw new Error('Verified route unavailable');
+      } catch (error) {
+        if (!DEMO_FALLBACKS_ENABLED) throw error;
       }
 
       // 2. OSRM road-snapped routing with retry + backoff + cache
@@ -889,7 +912,11 @@ export const api = {
         };
       }
 
-      // Straight-line degraded fallback when both backend & OSRM fail
+      if (!DEMO_FALLBACKS_ENABLED) {
+        throw new Error(`Live routing is unavailable (OSRM: ${osrmError || 'unavailable'}).`);
+      }
+
+      // Explicit demo-only straight-line fallback when both backend & OSRM fail
       const fallback = computeUnifiedRoute(source, target, vehicle, waterDepth, damage, debris, incidents || dynamicIncidents);
       return {
         ...fallback,
@@ -901,6 +928,10 @@ export const api = {
         osrm_error: osrmError || 'osrm_unavailable',
         banner: 'Road routing unavailable. Straight-line reference only',
       };
+    }
+
+    if (!DEMO_FALLBACKS_ENABLED) {
+      throw new Error('Live routing requires valid origin and destination coordinates.');
     }
 
     const fallback = computeUnifiedRoute(source, target, vehicle, waterDepth, damage, debris, incidents || dynamicIncidents);

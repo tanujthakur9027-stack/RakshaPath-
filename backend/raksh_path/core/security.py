@@ -227,6 +227,7 @@ def create_refresh_token(user_id: str, role: str, ttl_hours: int = 24) -> str:
         "sub": user_id,
         "role": normalize_role(role),
         "type": "refresh",
+        "jti": uuid.uuid4().hex,
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(hours=ttl_hours)).timestamp()),
     }
@@ -234,7 +235,7 @@ def create_refresh_token(user_id: str, role: str, ttl_hours: int = 24) -> str:
 
 
 def verify_refresh_token(token: str) -> Dict[str, Any]:
-    decoded = verify_access_token(token)
+    decoded = _decode_token(token)
     if decoded.get("type") != "refresh":
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token")
     return decoded
@@ -350,6 +351,9 @@ def authenticate_user(
         "role": chosen_role,
         "roles": allowed_roles,
         "unit_id": rec.get("unit_id"),
+        "organization_id": rec.get("organization_id"),
+        "jurisdiction_id": rec.get("jurisdiction_id"),
+        "facility_id": rec.get("facility_id"),
         "is_demo": bool(rec.get("is_demo", False)),
     }
 
@@ -430,6 +434,13 @@ def revoke_token_jti(jti: Optional[str]) -> None:
 
 
 def verify_access_token(token: str) -> Dict[str, Any]:
+    claims = _decode_token(token)
+    if not claims.get("jti") or claims.get("type") == "refresh" or not claims.get("exp"):
+        raise HTTPException(401, "Access token required")
+    return claims
+
+
+def _decode_token(token: str) -> Dict[str, Any]:
     try:
         decoded = jwt.decode(token, _DEFAULT_DEV_SECRET, algorithms=[JWT_ALGORITHM])
         jti = decoded.get("jti")
@@ -640,3 +651,8 @@ async def validate_and_save_upload(
 
     dest_path.write_bytes(content)
     return f"uploads/{dest_name}"
+
+
+from raksh_path.staging_fixtures import staging_accounts
+
+USER_STORE.update(staging_accounts(ROLES, hash_password))

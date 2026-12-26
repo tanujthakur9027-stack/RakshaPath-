@@ -215,6 +215,9 @@ class IoTSensorRegistry:
         self._seeded = False
 
     def ensure_seeded(self) -> None:
+        from raksh_path.core.operating_mode import mode_manager
+        if not mode_manager.synthetic_scenarios_active:
+            return
         if self._seeded:
             return
         existing = {n["id"] for n in get_sensor_nodes()}

@@ -1,0 +1,3 @@
+VITE_API_BASE_URL=https://backend.invalid
+VITE_APP_ENV=staging
+VITE_ENABLE_DEMO_FALLBACKS=false

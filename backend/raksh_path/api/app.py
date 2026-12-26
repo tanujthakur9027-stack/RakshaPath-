@@ -28,9 +28,17 @@ from fastapi import (
     Form,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
-from raksh_path.config import SCENARIOS_CONFIG, DATA_DIR, DEFAULT_REGION_ID
+from raksh_path.config import (
+    SCENARIOS_CONFIG,
+    DATA_DIR,
+    DEFAULT_REGION_ID,
+    APP_ENV,
+    BUILD_SHA,
+    CORS_ORIGINS,
+    validate_runtime_config,
+)
 from raksh_path.regions import region_manager
 from raksh_path.core.road_graph import graph_nodes_to_geojson_features
 from raksh_path.core.flood_model import flood_model
@@ -120,6 +128,8 @@ _WORKER_STATUS: Dict[str, Any] = {
 
 
 async def _background_sensor_sync_loop() -> None:
+    if mode_manager.environment == "staging":
+        return
     _WORKER_STATUS["running"] = True
     try:
         while True:
@@ -138,10 +148,14 @@ async def _background_sensor_sync_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
+    validate_runtime_config()
     init_db()
+    if mode_manager.environment == "staging":
+        yield
+        return
     iot_registry.ensure_seeded()
     emergency_services.ensure_shelters_seeded()
-    if not flood_model.load():
+    if not flood_model.load() and mode_manager.synthetic_scenarios_active:
         logger.info("Training initial flood model on startup...")
         flood_model.train_and_evaluate(n_samples=2500)
     worker_task = asyncio.create_task(_background_sensor_sync_loop())
@@ -163,9 +177,55 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+from raksh_path.api import coordination, intelligence, live_data, ops_workflows, road, staging
+
+app.include_router(road.router)
+app.include_router(live_data.router)
+app.include_router(ops_workflows.router)
+app.include_router(coordination.router)
+app.include_router(intelligence.router)
+
+# Scenario-backed endpoints have no validated live provider yet.
+_SCENARIO_PATHS = {
+    "/routes", "/api/route", "/api/v1/mountain/trails", "/api/v1/coastal/evacuation",
+    "/api/v1/routes/risk", "/api/v1/routes/alternatives", "/api/v1/vehicles/accessibility",
+    "/api/v1/zones/risk", "/api/v1/transport/route-assessment", "/simulation/results",
+}
+_STAGING_PATHS = {
+    "/routing/road", "/routing/health",
+    "/live/weather", "/live/hazards", "/live/route-risk",
+    "/live/facilities", "/live/transport", "/live/health",
+    "/", "/healthz", "/readyz", "/ops/status", "/mode", "/auth/login", "/auth/me", "/auth/logout",
+    "/auth/refresh", "/auth/switch-role", "/shares", "/vehicles", "/regions",
+    "/api/v1/company/dashboard", "/api/v1/transport/dashboard",
+}
+
+
+@app.middleware("http")
+async def add_security_headers(request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "geolocation=(self), camera=(), microphone=()")
+    return response
+
+
+@app.middleware("http")
+async def enforce_release_boundaries(request, call_next):
+    path = request.url.path.rstrip("/") or "/"
+    if mode_manager.environment == "staging" and path in staging.READS:
+        return await asyncio.to_thread(staging.read_snapshot, request, path)
+    if mode_manager.requires_live_only() and path in _SCENARIO_PATHS:
+        return JSONResponse({"detail": "Verified live data unavailable"}, status_code=503)
+    if mode_manager.environment == "staging" and path not in _STAGING_PATHS and not path.startswith(("/shares/", "/ops/incidents", "/ops/facilities", "/ops/audit", "/coord/", "/intel/")):
+        return JSONResponse({"detail": "Disabled in isolated staging"}, status_code=403)
+    return await call_next(request)
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -175,11 +235,28 @@ from raksh_path.api.v1_router import v1_router
 app.include_router(v1_router)
 
 
+@app.get("/healthz")
+def healthz():
+    return {"status": "ok", "environment": APP_ENV, "build_sha": BUILD_SHA}
+
+
+@app.get("/readyz")
+def readyz():
+    try:
+        with ops_workflows._conn() as conn:
+            conn.execute("SELECT 1").fetchone()
+        return {"status": "ready", "db": "ok", "environment": APP_ENV, "build_sha": BUILD_SHA}
+    except Exception:
+        return JSONResponse({"status": "unavailable", "db": "error"}, status_code=503)
+
+
 @app.get("/")
 def root():
     return {
         "app": "Raksh Path",
         "version": "3.0.0",
+        "environment": APP_ENV,
+        "build_sha": BUILD_SHA,
         "description": "Predictive Emergency Routing & Real-Time Collaborative Disaster Response Platform",
         "pilot_region": "Prayagraj, Uttar Pradesh, India",
         "operating_mode": mode_manager.mode,
@@ -265,6 +342,9 @@ def login_with_credentials(payload: Dict[str, Any], request: Request):
         roles=auth_user["roles"],
         display_name=auth_user["display_name"],
         unit_id=auth_user.get("unit_id"),
+        organization_id=auth_user.get("organization_id"),
+        jurisdiction_id=auth_user.get("jurisdiction_id"),
+        facility_id=auth_user.get("facility_id"),
         is_demo=auth_user.get("is_demo", False),
     )
     refresh_tok = create_refresh_token(auth_user["user_id"], auth_user["role"])
@@ -302,13 +382,20 @@ def refresh_auth_token(payload: Dict[str, Any]):
     rec = USER_STORE.get(decoded["sub"])
     if not rec or rec.get("status") != "active":
         raise HTTPException(status_code=401, detail="Account disabled or missing")
+    if mode_manager.requires_live_only() and rec.get("is_demo", False):
+        raise HTTPException(status_code=403, detail="Demo accounts are disabled in LIVE mode")
     role = decoded.get("role", rec["roles"][0])
+    if role not in rec["roles"]:
+        raise HTTPException(status_code=403, detail="Role removed")
     token, claims = create_access_token(
         user_id=rec["user_id"],
         role=role,
         roles=rec["roles"],
         display_name=rec["display_name"],
         unit_id=rec.get("unit_id"),
+        organization_id=rec.get("organization_id"),
+        jurisdiction_id=rec.get("jurisdiction_id"),
+        facility_id=rec.get("facility_id"),
         is_demo=bool(rec.get("is_demo", False)),
     )
     return {"success": True, "access_token": token, "token_type": "bearer", "user": claims}
@@ -342,8 +429,12 @@ def switch_assigned_role(
         roles=assigned,
         display_name=user.get("display_name"),
         unit_id=user.get("unit_id"),
+        organization_id=user.get("organization_id"),
+        jurisdiction_id=user.get("jurisdiction_id"),
+        facility_id=user.get("facility_id"),
         is_demo=bool(user.get("is_demo", False)),
     )
+    refresh_tok = create_refresh_token(user["sub"], target_role)
     append_chained_audit(
         actor_id=user["sub"],
         actor_role=target_role,
@@ -355,7 +446,7 @@ def switch_assigned_role(
         data_mode=mode_manager.mode,
         ip_address=request.client.host if request.client else None,
     )
-    return {"success": True, "access_token": token, "user": claims}
+    return {"success": True, "access_token": token, "refresh_token": refresh_tok, "user": claims}
 
 
 @app.get("/admin/users")
@@ -406,7 +497,7 @@ def create_user_admin(
 def issue_auth_token(req: AuthLoginRequest, request: Request):
     enforce_rate_limit(request, scope="auth", limit=30)
     canonical_role = normalize_role(req.role)
-    if (mode_manager.environment == "production" or mode_manager.requires_live_only()) and canonical_role != "citizen":
+    if (mode_manager.environment == "production" or mode_manager.requires_live_only()):
         raise HTTPException(
             status_code=403,
             detail="Uncredentialed /auth/token role selection is disabled in production/LIVE mode. Use /auth/login.",
@@ -463,9 +554,20 @@ def get_auth_me(user: Dict[str, Any] = Depends(get_current_user)):
 
 
 @app.post("/auth/logout")
-def logout_session(user: Dict[str, Any] = Depends(get_current_user)):
-    from raksh_path.core.security import revoke_token_jti
+def logout_session(
+    payload: Optional[Dict[str, Any]] = None,
+    user: Dict[str, Any] = Depends(get_current_user),
+):
+    from raksh_path.core.security import revoke_token_jti, verify_refresh_token
     revoke_token_jti(user.get("jti"))
+    rt = (payload or {}).get("refresh_token") if isinstance(payload, dict) else None
+    if rt:
+        try:
+            decoded = verify_refresh_token(str(rt))
+            if decoded.get("sub") == user.get("sub"):
+                revoke_token_jti(decoded.get("jti"))
+        except HTTPException:
+            pass
     return {"success": True, "message": "Session revoked."}
 
 
@@ -501,6 +603,8 @@ def get_gov_transport_dashboard(
     from raksh_path.core.security import require_jurisdiction_access
     if region_id:
         require_jurisdiction_access(user, region_id)
+    if not mode_manager.synthetic_scenarios_active:
+        raise HTTPException(status_code=503, detail="Live transport feed unavailable")
     return get_transport_dashboard(region_id)
 
 
@@ -531,6 +635,8 @@ def get_operational_status(user: Optional[Dict[str, Any]] = Depends(get_optional
         "success": True,
         "api_status": "healthy",
         "version": "3.0.0",
+        "environment": APP_ENV,
+        "build_sha": BUILD_SHA,
         "operating_mode": mode_manager.get_state(),
         "model": {
             "version": "flood_lightgbm_v2.1",
@@ -681,6 +787,8 @@ async def websocket_endpoint(
     token: Optional[str] = Query(default=None),
     region_id: Optional[str] = Query(default=None),
 ):
+    if mode_manager.environment == "staging":
+        return await staging.socket(websocket, region_id, CORS_ORIGINS)
     try:
         conn = await ws_manager.connect(websocket, token=token, region_id=region_id)
     except HTTPException:
@@ -993,7 +1101,7 @@ async def get_live_weather_and_river(region_id: str = Query("prayagraj")):
 
 @app.post("/routes")
 @app.post("/api/route")
-def compute_backend_route(payload: Dict[str, Any]):
+def compute_backend_route(payload: Dict[str, Any], user: Optional[Dict[str, Any]] = Depends(get_optional_user)):
     """
     Computes flood-safe emergency corridor vs naive shortest route on the backend road graph.
     Accepts either lat/lon coordinates or region node coordinates.
@@ -1023,7 +1131,14 @@ def compute_backend_route(payload: Dict[str, Any]):
             status_code=422,
             detail=f"Invalid destination type '{dest_type}' for ambulance dispatch. Allowed: incident, hospital, shelter.",
         )
-    disaster_type = payload.get("disaster_type", "flood")
+    from raksh_path.core.travel_modes import detect_travel_context
+    context = detect_travel_context(
+        str(payload.get("travel_mode") or "auto"), region_id, origin_lat, origin_lon,
+        dest_lat, dest_lon, (user or {}).get("role", "citizen"),
+    )
+    disaster_type = payload.get("disaster_type")
+    if disaster_type in (None, "auto", "not_sure"):
+        disaster_type = {"mountain": "landslide", "coastal": "cyclone"}.get(context["selected_mode"], "flood")
     res = router.compute_dual_routes(
         origin_lat=float(origin_lat),
         origin_lon=float(origin_lon),
@@ -1063,6 +1178,7 @@ def compute_backend_route(payload: Dict[str, Any]):
         "both_routes_closed": False,
         "source": "fastapi_backend_router",
         "graph_source": graph_source,
+        "travel_context": context,
         "is_road_verified": is_road_verified,
         "has_distinct_backup": bool(res.get("has_distinct_backup", False)),
         "shared_crossings": res.get("shared_crossings", []),
@@ -2206,7 +2322,16 @@ def create_family_trip_share(payload: Dict[str, Any]):
     lon = payload.get("lon")
     if lat is None or lon is None:
         raise HTTPException(status_code=400, detail="lat and lon are required")
-    duration_min = max(5, min(240, int(payload.get("duration_minutes") or 60)))
+    try:
+        lat, lon = float(lat), float(lon)
+        accuracy = float(payload["accuracy_m"]) if payload.get("accuracy_m") is not None else None
+        duration_min = max(5, min(240, int(payload.get("duration_minutes") or 60)))
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(status_code=422, detail="Invalid share parameters")
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180) or (
+        accuracy is not None and not 0 <= accuracy < float("inf")
+    ):
+        raise HTTPException(status_code=422, detail="Invalid position")
     now = datetime.now(timezone.utc)
     token = secrets.token_urlsafe(24)
     record = upsert_location_share({
@@ -2214,7 +2339,7 @@ def create_family_trip_share(payload: Dict[str, Any]):
         "sos_id": None,
         "lat": float(lat),
         "lon": float(lon),
-        "accuracy_m": float(payload["accuracy_m"]) if payload.get("accuracy_m") is not None else None,
+        "accuracy_m": accuracy,
         "authorized_contacts": payload.get("contacts") or [],
         "active": True,
         "updated_at": now.isoformat(),
@@ -2254,8 +2379,7 @@ def get_family_trip_share(share_id: str):
 
 @app.patch("/shares/{share_id}")
 def update_family_trip_share(share_id: str, req: LocationShareUpdateRequest):
-    share = emergency_services.get_live_share(share_id)
-    if not share or not share.get("active"):
+    if not isinstance(get_family_trip_share(share_id), dict):
         raise HTTPException(status_code=410, detail="Share link has been stopped or expired")
     updated = emergency_services.update_live_share(
         token=share_id, lat=req.lat, lon=req.lon, accuracy_m=req.accuracy_m, active=req.active

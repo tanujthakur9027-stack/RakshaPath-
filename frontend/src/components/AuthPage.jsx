@@ -86,9 +86,8 @@ export default function AuthPage({
         (trimmedId.includes('@') ? trimmedId.split('@')[0] : trimmedId);
       const displayName = formatDisplayName(rawName, role);
 
-      // Authenticate using existing FastAPI /auth/token JWT pipeline; password is never stored client-side
       const session = await api.login({
-        userId: trimmedId,
+        userId: trimmedId, password, signup: authTab === 'signup',
         role,
         displayName,
         unitId: role === 'field_crew' ? unitId.trim() || 'AMB-01' : null,

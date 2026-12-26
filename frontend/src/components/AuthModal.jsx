@@ -10,6 +10,7 @@ export default function AuthModal({
   onSelectView = () => {},
 }) {
   const [activeTab, setActiveTab] = useState('commander');
+  const [password, setPassword] = useState('');
   const [userId, setUserId] = useState('NDRF-7701');
   const [displayName, setDisplayName] = useState('NDRF Tactical Lead');
   const [unitId, setUnitId] = useState('AMB-01');
@@ -32,6 +33,7 @@ export default function AuthModal({
     setLoading(true);
     try {
       const session = await api.login({
+        password,
         userId: userId || activeTab,
         role: activeTab,
         displayName: displayName || activeCfg.defaultName,
@@ -102,6 +104,11 @@ export default function AuthModal({
             />
           </div>
 
+          {import.meta.env.VITE_ENABLE_DEMO_FALLBACKS !== 'true' && (
+            <label>Password
+              <input type="password" autoComplete="current-password" required className="w-full border rounded-xl p-3" value={password} onChange={e => setPassword(e.target.value)} />
+            </label>
+          )}
           <div>
             <label className="text-[#202124] font-semibold block mb-1">Display Name / Callsign</label>
             <input
