@@ -62,7 +62,9 @@ async function request(path, token, body, signal) {
       ? 'Stale snapshot'
       : path === '/auth/login' && response.status === 401
         ? 'Invalid user ID or password'
-        : 'Unavailable (HTTP ' + response.status + ')';
+        : path === '/auth/register' && typeof data.detail === 'string'
+          ? data.detail
+          : 'Unavailable (HTTP ' + response.status + ')';
     throw Object.assign(Error(msg), { status: response.status });
   }
   return data;
@@ -539,6 +541,7 @@ export default function Portal() {
   const [refreshToken, setRefreshToken] = useState(() => sessionStorage.getItem('rp-refresh'));
   const [user, identify] = useState(null);
   const [error, warn] = useState('');
+  const [authMode, setAuthMode] = useState('login');
   const [selectedIncidentId, setSelectedIncidentId] = useState('');
   const share = location.hash.match(/^#\/share\/([^/?]+)/);
 
@@ -677,22 +680,54 @@ export default function Portal() {
 
             <form className="raksha-card flex flex-col justify-center space-y-4 p-6 md:col-span-2" onSubmit={e => {
               e.preventDefault();
-              auth('login', Object.fromEntries(new FormData(e.currentTarget)));
+              auth(authMode, Object.fromEntries(new FormData(e.currentTarget)));
             }}>
-              <div>
-                <h2 className="text-xl font-bold text-[#202124]">Sign in</h2>
-                <p className="mt-0.5 text-xs text-[#737373]">Enter your authorized RakshaPath credentials.</p>
+              <div className="grid grid-cols-2 gap-1 rounded-xl border border-[#F0E5DD] bg-[#FFF9F5] p-1">
+                <button type="button" onClick={() => { setAuthMode('login'); warn(''); }}
+                  className={`rounded-lg py-1.5 text-xs font-semibold transition-all cursor-pointer ${authMode === 'login' ? 'bg-white text-[#E87532] shadow-sm' : 'text-[#737373] hover:text-[#202124]'}`}>
+                  Sign in
+                </button>
+                <button type="button" onClick={() => { setAuthMode('register'); warn(''); }}
+                  className={`rounded-lg py-1.5 text-xs font-semibold transition-all cursor-pointer ${authMode === 'register' ? 'bg-white text-[#E87532] shadow-sm' : 'text-[#737373] hover:text-[#202124]'}`}>
+                  Register
+                </button>
               </div>
+              <div>
+                <h2 className="text-xl font-bold text-[#202124]">{authMode === 'login' ? 'Sign in' : 'Create account'}</h2>
+                <p className="mt-0.5 text-xs text-[#737373]">
+                  {authMode === 'login' ? 'Enter your authorized RakshaPath credentials.' : 'New accounts are created with the Citizen role.'}
+                </p>
+              </div>
+              {authMode === 'register' && (
+                <label className="block text-xs font-semibold text-[#5F5550]">
+                  Full name (optional)
+                  <input className={`mt-1.5 ${field}`} name="display_name" placeholder="e.g. Aarav Sharma" />
+                </label>
+              )}
               <label className="block text-xs font-semibold text-[#5F5550]">
                 User ID
-                <input className={`mt-1.5 ${field}`} required name="user_id" autoComplete="username" placeholder="e.g. test-alpha-north-one-commander" />
+                <input className={`mt-1.5 ${field}`} required name="user_id" autoComplete="username"
+                  placeholder={authMode === 'login' ? 'e.g. test-alpha-north-one-commander' : 'e.g. aarav_01 (3-40 chars)'} />
               </label>
+              {authMode === 'register' && (
+                <label className="block text-xs font-semibold text-[#5F5550]">
+                  Region
+                  <select className={`mt-1.5 ${field}`} name="region" defaultValue="north">
+                    <option value="north">North</option>
+                    <option value="south">South</option>
+                    <option value="lucknow">Lucknow</option>
+                  </select>
+                </label>
+              )}
               <label className="block text-xs font-semibold text-[#5F5550]">
                 Password
-                <input className={`mt-1.5 ${field}`} required name="password" type="password" autoComplete="current-password" placeholder="Enter password" />
+                <input className={`mt-1.5 ${field}`} required name="password" type="password"
+                  minLength={authMode === 'register' ? 8 : undefined}
+                  autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
+                  placeholder={authMode === 'login' ? 'Enter password' : 'Minimum 8 characters'} />
               </label>
               <button className={`${button} w-full py-2.5`} type="submit">
-                <Lock className="h-4 w-4" /> Sign in
+                <Lock className="h-4 w-4" /> {authMode === 'login' ? 'Sign in' : 'Create account'}
               </button>
               <p className="text-[11px] text-[#737373]">
                 {staging ? 'Staging test environment · Real emergency dispatch is disabled.' : 'Live operational gateway.'}

@@ -170,3 +170,34 @@ def test_phase7_all_22_roles_across_both_orgs(client):
             assert client.get("/coord/sos", headers=h).status_code == 200
             assert client.get("/coord/resources", headers=h).status_code == 200
             assert client.get("/intel/analytics?range=7d", headers=h).status_code == 200
+
+
+def test_phase7_citizen_self_registration(client):
+    # Weak password rejected
+    assert client.post("/auth/register", json={"user_id": "newuser_1", "password": "short"}).status_code == 422
+
+    # Valid registration forces lowest-privilege citizen role (ignores attempted role escalation)
+    r = client.post(
+        "/auth/register",
+        json={
+            "user_id": "newuser_1",
+            "password": "secure-password-123",
+            "display_name": "New Citizen",
+            "region": "north",
+            "role": "admin",
+        },
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["user"]["role"] == "citizen"
+    assert body["user"]["roles"] == ["citizen"]
+    assert body["user"]["organization_id"] == "public"
+
+    # Duplicate rejected with 409
+    assert client.post("/auth/register", json={"user_id": "newuser_1", "password": "secure-password-123"}).status_code == 409
+
+    # Can log in immediately
+    lg = client.post("/auth/login", json={"user_id": "newuser_1", "password": "secure-password-123"})
+    assert lg.status_code == 200
+    assert lg.json()["user"]["role"] == "citizen"
+

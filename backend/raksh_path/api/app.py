@@ -195,7 +195,7 @@ _STAGING_PATHS = {
     "/routing/road", "/routing/health",
     "/live/weather", "/live/hazards", "/live/route-risk",
     "/live/facilities", "/live/transport", "/live/health",
-    "/", "/healthz", "/readyz", "/ops/status", "/mode", "/auth/login", "/auth/me", "/auth/logout",
+    "/", "/healthz", "/readyz", "/ops/status", "/mode", "/auth/login", "/auth/register", "/auth/me", "/auth/logout",
     "/auth/refresh", "/auth/switch-role", "/shares", "/vehicles", "/regions",
     "/api/v1/company/dashboard", "/api/v1/transport/dashboard",
 }
@@ -306,10 +306,130 @@ def _compute_live_preflight() -> Dict[str, Any]:
     }
 
 
+def _ensure_registered_users_table(conn) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS registered_users (
+            user_id TEXT PRIMARY KEY,
+            display_name TEXT NOT NULL,
+            role TEXT NOT NULL,
+            organization_id TEXT NOT NULL,
+            jurisdiction_id TEXT NOT NULL,
+            password_hash TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+
+
+def _load_registered_user(user_id: str) -> None:
+    if user_id in USER_STORE:
+        return
+    try:
+        with ops_workflows._conn() as conn:
+            _ensure_registered_users_table(conn)
+            row = conn.execute("SELECT * FROM registered_users WHERE user_id=?", (user_id,)).fetchone()
+            if row:
+                USER_STORE[row["user_id"]] = {
+                    "user_id": row["user_id"],
+                    "display_name": row["display_name"],
+                    "roles": ["citizen"],
+                    "unit_id": None,
+                    "organization_id": row["organization_id"],
+                    "jurisdiction_id": row["jurisdiction_id"],
+                    "facility_id": None,
+                    "status": "active",
+                    "is_demo": False,
+                    "password_hash": row["password_hash"],
+                }
+    except Exception:
+        pass
+
+
+@app.post("/auth/register")
+def register_citizen(payload: Dict[str, Any], request: Request):
+    import re
+    enforce_rate_limit(request, scope="auth_register", limit=15)
+    user_id = str(payload.get("user_id") or "").strip().lower()
+    password = str(payload.get("password") or "")
+    display_name = str(payload.get("display_name") or user_id).strip()[:80] or user_id
+    region = str(payload.get("region") or "north").strip().lower()
+    if region not in {"north", "south", "lucknow"}:
+        region = "north"
+    if not re.fullmatch(r"[a-z0-9._-]{3,40}", user_id):
+        raise HTTPException(422, "User ID must be 3-40 characters (letters, numbers, ., _, -)")
+    if len(password) < 8 or len(password) > 128:
+        raise HTTPException(422, "Password must be at least 8 characters")
+    _load_registered_user(user_id)
+    if user_id in USER_STORE:
+        raise HTTPException(409, "User ID already exists")
+    pw_hash = hash_password(password)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with ops_workflows._conn() as conn:
+        _ensure_registered_users_table(conn)
+        existing = conn.execute("SELECT 1 FROM registered_users WHERE user_id=?", (user_id,)).fetchone()
+        if existing:
+            raise HTTPException(409, "User ID already exists")
+        conn.execute(
+            "INSERT INTO registered_users (user_id, display_name, role, organization_id, jurisdiction_id, password_hash, created_at) VALUES (?,?,?,?,?,?,?)",
+            (user_id, display_name, "citizen", "public", region, pw_hash, now_iso),
+        )
+        conn.commit()
+    USER_STORE[user_id] = {
+        "user_id": user_id,
+        "display_name": display_name,
+        "roles": ["citizen"],
+        "unit_id": None,
+        "organization_id": "public",
+        "jurisdiction_id": region,
+        "facility_id": None,
+        "status": "active",
+        "is_demo": False,
+        "password_hash": pw_hash,
+    }
+    token, claims = create_access_token(
+        user_id=user_id,
+        role="citizen",
+        roles=["citizen"],
+        display_name=display_name,
+        organization_id="public",
+        jurisdiction_id=region,
+        is_demo=False,
+    )
+    refresh_tok = create_refresh_token(user_id, "citizen")
+    append_chained_audit(
+        actor_id=user_id,
+        actor_role="citizen",
+        action="auth.register",
+        target_type="user",
+        target_id=user_id,
+        data_mode=mode_manager.mode,
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent"),
+    )
+    return {
+        "access_token": token,
+        "refresh_token": refresh_tok,
+        "token_type": "bearer",
+        "user": {
+            "sub": claims["sub"],
+            "role": claims["role"],
+            "roles": claims["roles"],
+            "display_name": claims["display_name"],
+            "organization_id": claims["organization_id"],
+            "jurisdiction_id": claims["jurisdiction_id"],
+            "facility_id": claims["facility_id"],
+            "exp": claims["exp"],
+        },
+    }
+
+
 @app.post("/auth/login")
 def login_with_credentials(payload: Dict[str, Any], request: Request):
     enforce_rate_limit(request, scope="auth", limit=30)
     user_id = str(payload.get("user_id") or "").strip()
+    _load_registered_user(user_id.lower())
+    _load_registered_user(user_id)
     password = str(payload.get("password") or "")
     requested_role = payload.get("role")
     ip = request.client.host if request.client else None
