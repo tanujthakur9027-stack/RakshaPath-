@@ -409,7 +409,49 @@ export default function RouteOutputView({
 
         {/* Primary & Secondary Action Buttons */}
         <div className="space-y-2.5">
-          {routeStatus.allowNavigation && !routeStatus.isBlocked && !routeData?.both_routes_closed ? (
+          {!destCoords && !routeData ? (
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-800 space-y-2">
+              <div className="font-bold">No destination chosen</div>
+              <p className="text-xs text-slate-600">Select a destination to check route options and available hazard data.</p>
+              <button
+                type="button"
+                onClick={onBackToHome}
+                className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-slate-300 text-slate-800 font-bold text-xs"
+              >
+                Choose destination
+              </button>
+            </div>
+          ) : isRefreshing ? (
+            <div role="status" className="p-3.5 rounded-2xl bg-blue-50 border border-blue-200 text-sm text-blue-900 font-semibold flex items-center gap-2">
+              <RefreshCw className="w-4 h-4 animate-spin" />
+              <span>Checking routes and available hazard data...</span>
+            </div>
+          ) : routeStatus.isBlocked ? (
+            <div className="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-sm text-red-900 space-y-2">
+              <div className="font-bold">
+                {routeStatus.bothBlocked
+                  ? 'Both primary and backup routes are confirmed blocked — turn guidance stopped.'
+                  : 'Primary route is confirmed blocked — review alternatives or choose another destination.'}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <a
+                  href="tel:112"
+                  className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 text-white font-bold text-xs"
+                >
+                  <PhoneCall className="w-4 h-4" />
+                  <span>Call 112</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={handleRecalc}
+                  className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-red-300 text-red-900 font-bold text-xs"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  <span>Retry</span>
+                </button>
+              </div>
+            </div>
+          ) : routeStatus.allowNavigation && !routeData?.both_routes_closed ? (
             <div className="flex gap-2">
               <button
                 type="button"
@@ -424,29 +466,40 @@ export default function RouteOutputView({
                   }
                 }}
                 disabled={!safe}
-                className="flex-1 py-3.5 rounded-2xl raksha-btn-primary font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-50"
+                className="flex-1 min-h-[44px] py-3 rounded-2xl raksha-btn-primary font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 {isNavigating ? <Square className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}
                 <span>{isNavigating ? 'End Trip' : 'Start Journey'}</span>
               </button>
               <a
                 href="tel:112"
-                className="px-4 py-3.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shrink-0"
+                className="min-h-[44px] px-4 py-3 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shrink-0"
               >
                 <PhoneCall className="w-4 h-4" />
-                <span>112</span>
+                <span>Call 112</span>
               </a>
             </div>
           ) : (
-            <div className="p-3 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-900 space-y-2">
-              <div className="font-bold">Both primary and backup routes are blocked — turn guidance stopped.</div>
-              <a
-                href="tel:112"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-600 text-white font-bold text-xs"
-              >
-                <PhoneCall className="w-3.5 h-3.5" />
-                <span>Call 112 Emergency</span>
-              </a>
+            <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-sm text-amber-950 space-y-2">
+              <div className="font-bold">Safety cannot be checked for this route right now.</div>
+              <p className="text-xs text-amber-900">{routeStatus.reason}</p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handleRecalc}
+                  className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-amber-400 text-amber-950 font-bold text-xs"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  <span>Retry</span>
+                </button>
+                <a
+                  href="tel:112"
+                  className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 text-white font-bold text-xs"
+                >
+                  <PhoneCall className="w-4 h-4" />
+                  <span>Call 112</span>
+                </a>
+              </div>
             </div>
           )}
 

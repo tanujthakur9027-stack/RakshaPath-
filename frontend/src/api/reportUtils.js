@@ -343,17 +343,33 @@ export function filterFacilitiesNearRoute(items = [], routeCoords = [], fallback
  * Single source of truth for route status badge, ETA visibility, and alerts.
  */
 export function deriveRouteStatus(routeData) {
+  if (routeData == null) {
+    return {
+      code: 'no_destination',
+      label: 'No destination chosen',
+      reason: 'Choose a destination to check route availability and hazard warnings.',
+      isBlocked: false,
+      bothBlocked: false,
+      isUnavailable: false,
+      showEta: false,
+      allowNavigation: false,
+      isEstimated: false,
+      badgeClass: 'bg-slate-100 text-slate-700 border-slate-300',
+    };
+  }
   const safe = routeData?.safe_corridor;
   if (!safe) {
     return {
       code: 'unavailable',
-      label: 'Unavailable',
-      reason: 'No passable route metrics available for this pair.',
-      isBlocked: true,
+      label: 'Routing service unavailable',
+      reason: 'Safety cannot be checked because the routing service is unavailable. Retry or call 112 in an emergency.',
+      isBlocked: false,
+      bothBlocked: false,
+      isUnavailable: true,
       showEta: false,
       allowNavigation: false,
       isEstimated: true,
-      badgeClass: 'bg-red-50 text-red-700 border-red-200',
+      badgeClass: 'bg-amber-50 text-amber-900 border-amber-300',
     };
   }
 
@@ -380,11 +396,16 @@ export function deriveRouteStatus(routeData) {
     (isCrossCity && !routeData?.is_road_verified);
 
   if (safe.is_fully_passable === false) {
+    const bothBlocked =
+      routeData?.both_routes_closed === true ||
+      routeData?.shortest_naive?.is_fully_passable === false;
     return {
       code: 'blocked',
-      label: 'Route Blocked',
+      label: bothBlocked ? 'Both routes blocked' : 'Route Blocked',
       reason: safe.status_reason || 'One or more road segments exceed vehicle safety limits.',
       isBlocked: true,
+      bothBlocked,
+      isUnavailable: false,
       showEta: false,
       allowNavigation: false,
       hasDistanceMismatch,

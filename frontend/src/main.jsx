@@ -41,11 +41,46 @@ class ErrorBoundary extends Component {
 
 createRoot(document.getElementById('root')).render(
   <ErrorBoundary>
-    {import.meta.env.VITE_APP_ENV === 'staging' &&
-      <div role="status" style={{position:'fixed', bottom:0, left:0, zIndex:2147483647, background:'#422006', color:'white', pointerEvents:'none'}}>
-        STAGING TEST ONLY | Safety guidance unavailable | Dispatch disabled
-      </div>}
-    <React.Suspense fallback="Loading..."><App /></React.Suspense>
-    {demo && <strong style={{position:'fixed',bottom:0,background:'black',color:'white',zIndex:2147483647}}>DEMONSTRATION ONLY | Simulated data</strong>}
+    <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100dvh' }}>
+      {import.meta.env.VITE_APP_ENV === 'staging' && (
+        <div
+          role="status"
+          style={{
+            width: '100%',
+            padding: '4px 12px',
+            fontSize: '12px',
+            lineHeight: 1.4,
+            fontWeight: 600,
+            textAlign: 'center',
+            background: '#422006',
+            color: '#fff',
+            flexShrink: 0,
+          }}
+        >
+          STAGING TEST ONLY | Safety guidance unavailable | Dispatch disabled
+        </div>
+      )}
+      {demo && (
+        <div
+          role="status"
+          style={{
+            width: '100%',
+            padding: '4px 12px',
+            fontSize: '12px',
+            lineHeight: 1.4,
+            fontWeight: 700,
+            textAlign: 'center',
+            background: '#111827',
+            color: '#fef3c7',
+            flexShrink: 0,
+          }}
+        >
+          DEMONSTRATION ONLY | Simulated data — do not rely on this for emergencies
+        </div>
+      )}
+      <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+        <React.Suspense fallback={<div style={{ padding: '24px', fontSize: '14px' }}>Loading...</div>}><App /></React.Suspense>
+      </div>
+    </div>
   </ErrorBoundary>
 );

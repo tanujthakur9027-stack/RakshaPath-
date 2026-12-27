@@ -20,7 +20,17 @@
     background-color: #FFF9F5;
     color: #202124;
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
     overflow-x: hidden;
+  }
+
+  /* Enforce minimum 12px legible text across compact badges/labels */
+  .text-\[9px\],
+  .text-\[10px\],
+  .text-\[11px\] {
+    font-size: 12px !important;
+    line-height: 1.35 !important;
   }
 
   h1, h2, h3 {

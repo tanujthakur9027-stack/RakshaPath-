@@ -12,7 +12,7 @@ import MapView from './MapView';
 import CivilianSafetyCard from './CivilianSafetyCard';
 import { VEHICLE_PROFILES } from '../api/embeddedEngine';
 import { api } from '../api/client';
-import { getDisplayEta, getRouteState, haversineKm } from '../api/reportUtils';
+import { deriveUnifiedAlerts, getDisplayEta, getRouteState, haversineKm } from '../api/reportUtils';
 
 export default function CitizenPortalView({
   focusSection = 'alerts',
@@ -37,6 +37,24 @@ export default function CitizenPortalView({
   const [safetySummary, setSafetySummary] = useState(null);
   const [shelters, setShelters] = useState([]);
   const [searchOtherAreas, setSearchOtherAreas] = useState(false);
+  const [showAllAlerts, setShowAllAlerts] = useState(false);
+
+  const unifiedAlerts = React.useMemo(
+    () =>
+      deriveUnifiedAlerts({
+        routeAlerts: { alerts: safetySummary?.nearby_warnings || [] },
+        incidents,
+        district: selectedDistrict || currentCityId,
+      }),
+    [safetySummary?.nearby_warnings, incidents, selectedDistrict, currentCityId]
+  );
+  const visibleWarnings = showAllAlerts
+    ? unifiedAlerts.predictive
+    : unifiedAlerts.predictive.slice(0, 4);
+  const riskLabel =
+    unifiedAlerts.predictive.length > 0 && safetySummary?.local_risk_level
+      ? String(safetySummary.local_risk_level)
+      : 'Unknown';
 
   const refCoords = React.useMemo(() => {
     if (Array.isArray(originCoords) && originCoords.length >= 2) return originCoords;
@@ -169,28 +187,47 @@ export default function CitizenPortalView({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className={`${focusSection === 'nearby' ? 'hidden' : focusSection === 'alerts' ? 'lg:col-span-12' : 'lg:col-span-7'} space-y-4`}>
             <div className="raksha-card p-4 space-y-2.5">
-              <div className="font-bold text-sm text-[#202124] flex items-center justify-between">
+              <div className="font-bold text-sm text-[#202124] flex flex-wrap items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5">
                   <AlertTriangle className="w-4 h-4 text-[#E87532]" />
-                  Active Alerts &amp; Warnings ({safetySummary?.nearby_warnings?.length || 0})
+                  Active Alerts &amp; Warnings ({unifiedAlerts.totalCount})
                 </span>
-                <span className="text-[11px] text-[#737373]">
-                  Risk level: <b className="text-[#202124] uppercase">{safetySummary?.nearby_warnings?.length > 0 ? safetySummary.local_risk_level : 'Unknown (no trigger)'}</b>
+                <span className="text-xs text-[#737373]">
+                  Risk level: <b className="text-[#202124] uppercase">{riskLabel}</b>
                 </span>
               </div>
-              {safetySummary?.nearby_warnings?.length > 0 ? (
-                <div className="space-y-2 text-xs">
-                  {safetySummary.nearby_warnings.slice(0, 4).map((w) => (
+              {unifiedAlerts.predictive.length > 0 ? (
+                <div className="space-y-2 text-sm">
+                  {visibleWarnings.map((w) => (
                     <div key={w.alert_id} className="p-3 rounded-xl bg-orange-50 border border-orange-200">
+                      <span className="inline-block mr-2 px-2 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-950 text-xs font-bold">
+                        {w.is_live_verified ? 'Official' : 'Estimate / Demo'}
+                      </span>
                       <span className="font-bold text-[#202124]">{w.affected_corridor}:</span>{' '}
                       <span className="text-[#737373]">{w.summary}</span>{' '}
-                      <span className="text-emerald-700 font-semibold">({w.recommended_alternative_route})</span>
+                      {w.recommended_alternative_route && (
+                        <span className="text-emerald-700 font-semibold">({w.recommended_alternative_route})</span>
+                      )}
                     </div>
                   ))}
+                  {unifiedAlerts.predictive.length > 4 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllAlerts((v) => !v)}
+                      className="min-h-[44px] px-4 py-2 rounded-xl border border-[#F0E5DD] bg-white text-xs font-bold text-[#E87532] hover:bg-[#FFF9F5]"
+                    >
+                      {showAllAlerts ? 'Show less' : `Show all (${unifiedAlerts.predictive.length})`}
+                    </button>
+                  )}
                 </div>
               ) : (
-                <p className="text-xs text-[#737373]">
+                <p className="text-sm text-[#737373]">
                   No active predictive corridor closure alerts in {selectedDistrict} right now.
+                </p>
+              )}
+              {unifiedAlerts.incidents.length > 0 && (
+                <p className="text-xs text-[#737373] pt-1 border-t border-[#F0E5DD]">
+                  Active reported incidents in area: <b>{unifiedAlerts.incidents.length}</b>
                 </p>
               )}
             </div>
@@ -277,11 +314,22 @@ export default function CitizenPortalView({
                         {sh.address || sh.district || 'Address unknown'}
                         {sh.distanceKm != null && ` • ${sh.distanceKm.toFixed(1)} km`}
                       </div>
-                      <div className="text-[11px] text-[#737373]">
-                        Capacity: <b className="text-[#E87532]">{sh.capacity_available ?? 'Unknown'}</b> / {sh.capacity_total ?? 'Unknown'} •
-                        Water: <b>{sh.drinking_water ?? 'Unknown'}</b> • Food: <b>{sh.food_available ?? 'Unknown'}</b> •
-                        Washroom: <b>{sh.washroom ?? 'Unknown'}</b> • Medical: <b>{sh.medical_assistance ?? 'Unknown'}</b> •
-                        Wheelchair: <b>{sh.wheelchair_accessible ?? 'Unknown'}</b>
+                      <div className="text-xs text-[#737373]">
+                        Capacity: <b className="text-[#E87532]">{sh.capacity_available ?? 'Unknown'}</b> / {sh.capacity_total ?? 'Unknown'}
+                      </div>
+                      <div className="text-xs text-amber-900 font-medium">
+                        {(() => {
+                          const amenities = [
+                            sh.drinking_water,
+                            sh.food_available,
+                            sh.washroom,
+                            sh.medical_assistance,
+                            sh.wheelchair_accessible,
+                          ];
+                          const verified = amenities.some((v) => v != null && String(v).toLowerCase() !== 'unknown');
+                          if (!verified) return 'Facilities not verified';
+                          return `Water: ${sh.drinking_water ?? 'Unknown'} • Food: ${sh.food_available ?? 'Unknown'} • Washroom: ${sh.washroom ?? 'Unknown'}`;
+                        })()}
                       </div>
                       <div className="flex items-center justify-between pt-1 text-[11px]">
                         <span className="text-[#737373]">

@@ -370,11 +370,11 @@ export default function MapView({
       const popup = new maplibregl.Popup({ offset: 15, closeButton: false }).setHTML(`
         <div style="background:#0f172a; color:#f8fafc; padding:10px 14px; border-radius:10px; border:1px solid #1e293b; font-family:sans-serif; min-width:200px;">
           <div style="font-weight:700; font-size:13px; color:#34d399; margin-bottom:4px;">${h.name}</div>
-          <div style="font-size:11px; color:#94a3b8; margin-bottom:6px;">Emergency Relief & Medical Hub</div>
-          <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px; font-size:11px;">
-            <div style="background:#1e293b; padding:4px 6px; border-radius:4px;">Trauma Beds: <b style="color:#38bdf8;">${h.beds_trauma_avail ?? 12}</b></div>
-            <div style="background:#1e293b; padding:4px 6px; border-radius:4px;">ICU Beds: <b style="color:#a78bfa;">${h.beds_icu_avail ?? 15}</b></div>
-            <div style="background:#1e293b; padding:4px 6px; border-radius:4px; grid-column:span 2;">General Beds: <b style="color:#4ade80;">${h.beds_general_avail ?? 60}</b></div>
+          <div style="font-size:12px; color:#94a3b8; margin-bottom:6px;">Emergency Relief & Medical Hub</div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px; font-size:12px;">
+            <div style="background:#1e293b; padding:4px 6px; border-radius:4px;">Trauma Beds: <b style="color:#38bdf8;">${h.beds_trauma_avail ?? 'Unknown'}</b></div>
+            <div style="background:#1e293b; padding:4px 6px; border-radius:4px;">ICU Beds: <b style="color:#a78bfa;">${h.beds_icu_avail ?? 'Unknown'}</b></div>
+            <div style="background:#1e293b; padding:4px 6px; border-radius:4px; grid-column:span 2;">General Beds: <b style="color:#4ade80;">${h.beds_general_avail ?? 'Unknown'}</b></div>
           </div>
         </div>
       `);
