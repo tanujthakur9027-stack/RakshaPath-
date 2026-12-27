@@ -167,7 +167,7 @@ export default function CitizenPortalView({
 
       <div className="max-w-7xl mx-auto px-4 sm:px-8 pb-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className={`${focusSection === 'nearby' ? 'hidden lg:block lg:col-span-5' : 'lg:col-span-12'} space-y-4`}>
+          <div className={`${focusSection === 'nearby' ? 'hidden' : focusSection === 'alerts' ? 'lg:col-span-12' : 'lg:col-span-7'} space-y-4`}>
             <div className="raksha-card p-4 space-y-2.5">
               <div className="font-bold text-sm text-[#202124] flex items-center justify-between">
                 <span className="flex items-center gap-1.5">
@@ -241,7 +241,7 @@ export default function CitizenPortalView({
             />
           </div>
 
-          <div className={`${focusSection === 'alerts' ? 'hidden lg:block lg:col-span-5' : 'lg:col-span-7'} space-y-5`}>
+          <div className={`${focusSection === 'alerts' ? 'hidden' : focusSection === 'nearby' ? 'lg:col-span-12' : 'lg:col-span-5'} space-y-5`}>
             <div className="raksha-card p-5 space-y-3">
               <div className="flex items-center justify-between border-b border-[#F0E5DD] pb-2.5 gap-2">
                 <div className="flex items-center gap-2">

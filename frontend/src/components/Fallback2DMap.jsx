@@ -139,10 +139,13 @@ export default function Fallback2DMap({
           {(incidents || []).slice(0, 15).map((inc, i) => {
             if (inc.lon == null || inc.lat == null) return null;
             const [cx, cy] = project([inc.lon, inc.lat]);
+            const rc = String(inc.risk_category || (inc.severity === 'Critical' || inc.severity === 'P1' ? 'RED' : inc.severity === 'High' || inc.severity === 'P2' ? 'ORANGE' : 'YELLOW')).toUpperCase();
+            const colorMap = { RED: '#DC2626', ORANGE: '#EA580C', YELLOW: '#CA8A04', GREEN: '#16A34A', GREY: '#6B7280' };
+            const symMap = { RED: '✖', ORANGE: '▲', YELLOW: '◆', GREEN: '●', GREY: '?' };
             return (
               <g key={`inc-${i}`} transform={`translate(${cx},${cy})`}>
-                <circle r="7" fill="#DC2626" stroke="#fff" strokeWidth="2" />
-                <text x="0" y="3.5" textAnchor="middle" fill="#fff" fontSize="9" fontWeight="bold">!</text>
+                <circle r="8" fill={colorMap[rc] || '#6B7280'} stroke="#fff" strokeWidth="2" />
+                <text x="0" y="3.5" textAnchor="middle" fill="#fff" fontSize="9" fontWeight="bold">{symMap[rc] || '?'}</text>
               </g>
             );
           })}
@@ -177,6 +180,14 @@ export default function Fallback2DMap({
             );
           })()}
         </svg>
+        <div className="px-3 py-1.5 bg-[#FFF9F5] border-t border-[#F0E5DD] flex flex-wrap items-center gap-2 text-[10px] font-bold">
+          <span className="text-[#737373] uppercase">Road Risk Key:</span>
+          <span className="text-red-700">✖ Closed/High</span>
+          <span className="text-orange-700">▲ Hazard</span>
+          <span className="text-yellow-800">◆ Caution</span>
+          <span className="text-emerald-700">● Clear Data</span>
+          <span className="text-slate-600">? Unknown</span>
+        </div>
       </div>
 
       {/* Text-Based Route Directions Fallback */}

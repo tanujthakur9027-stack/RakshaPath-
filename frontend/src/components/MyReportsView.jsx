@@ -547,12 +547,17 @@ export default function MyReportsView({
             <div className="space-y-3">
               {reports.map((r) => {
                 const statusMap = {
+                  submitted: 'Submitted',
                   pending: 'Submitted',
                   under_verification: 'Under Verification',
                   community_confirmed: 'Community Confirmed',
+                  field_verified: 'Field Verified',
+                  authority_verified: 'Authority Verified',
                   verified: 'Authority Verified',
+                  assigned_to_department: 'Assigned to Department',
                   action_in_progress: 'Action in Progress',
                   resolved: 'Resolved',
+                  reopened: 'Reopened',
                   rejected: 'Rejected',
                   duplicate: 'Duplicate',
                 };
